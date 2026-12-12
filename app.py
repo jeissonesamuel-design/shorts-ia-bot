@@ -252,9 +252,9 @@ def dibujar_sunburst(d, w, h, c1, c2, angulo_offset):
         p2 = (cx + int(math.cos(a1) * radio), cy + int(math.sin(a1) * radio))
         p3 = (cx + int(math.cos(a2) * radio), cy + int(math.sin(a2) * radio))
         d.polygon([p1, p2, p3], fill=color)
-        def dibujar_personaje_nacho_style(d, px, py, t_norm, accion="hablar"):
+def dibujar_personaje_nacho_style(d, px, py, t_norm, accion="hablar"):
     # Movimiento continuo y suave (interpolación sinusoidal completa de 0.0 a 1.0)
-    fase = t_norm * 2 * math.pi
+    fase =     t_norm * 2 * math.pi
     respiracion = math.sin(fase) * 4.5
     balanceo = math.sin(fase * 0.5) * 5.0
     py_c = int(py - abs(respiracion))
