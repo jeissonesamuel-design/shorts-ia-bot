@@ -14,10 +14,10 @@ from flask import Flask, request, jsonify
 app = Flask(__name__)
 
 BOT_TOKEN = "9103296553:AAH8ZMBJbT-3_EMSBLKle9vWFNaeo8TmMlE"
-VOZ = "es-CO-GonzaloNeural"
+VOZ = "es-US-AlonsoNeural"
 
 async def crear_audio(texto, ruta_mp3):
-    communicate = edge_tts.Communicate(texto, VOZ, rate="+4%", pitch="-3Hz")
+    communicate = edge_tts.Communicate(texto, VOZ, rate="+6%")
     await communicate.save(ruta_mp3)
 
 def formato_tiempo_srt(segundos):
@@ -33,7 +33,7 @@ def generar_srt_dinamico(escenas, dur_escena, ruta_srt):
         for idx, esc in enumerate(escenas):
             inicio_esc = idx * dur_escena
             palabras = esc["narracion"].split()
-            bloques = [" ".join(palabras[i:i+2]) for i in range(0, len(palabras), 2)]
+            bloques = [" ".join(palabras[i:i+3]) for i in range(0, len(palabras), 3)]
             if not bloques:
                 continue
             dur_bloque = dur_escena / len(bloques)
@@ -45,16 +45,16 @@ def generar_srt_dinamico(escenas, dur_escena, ruta_srt):
 
 def obtener_escenas(tema):
     prompt_sistema = (
-        f"Crea un guion estilo curiosidad historica o dato viral de 60 segundos (unas 170 palabras) para TikTok sobre: '{tema}'. "
+        f"Crea un guion estilo curiosidad historica o dato viral de 60 segundos (unas 175 palabras) para TikTok sobre: '{tema}'. "
         "Responde SOLO en JSON valido sin texto extra: "
-        '{"escenas": [{"narracion": "frase corta y atrapante de unas 12 palabras", "banner": "TITULO EN MAYUSCULAS DE 2 O 3 PALABRAS", "emocion": "sorpresa"}]} '
-        "Usa exactamente 15 escenas. En emocion usa solo: sorpresa, golpe, duelo, victoria, duda."
+        '{"escenas": [{"narracion": "frase natural y atrapante de unas 12 palabras", "banner": "TITULO EN MAYUSCULAS DE 2 O 3 PALABRAS", "escena": "palacio"}]} '
+        "Usa exactamente 15 escenas. En escena usa solo: palacio, barco, congreso, puente, vitrina, lluvia, rayos_amarillos, rayos_rojos."
     )
     url_texto = "https://text.pollinations.ai/" + urllib.parse.quote(prompt_sistema)
-    emociones_def = [
-        "golpe", "sorpresa", "duda", "duelo", "sorpresa",
-        "golpe", "victoria", "duelo", "victoria", "sorpresa",
-        "golpe", "victoria", "duda", "sorpresa", "victoria"
+    escenas_def = [
+        "palacio", "congreso", "barco", "palacio", "rayos_rojos",
+        "barco", "lluvia", "rayos_amarillos", "puente", "palacio",
+        "rayos_rojos", "vitrina", "congreso", "rayos_amarillos", "rayos_rojos"
     ]
     for _ in range(2):
         try:
@@ -69,12 +69,12 @@ def obtener_escenas(tema):
                     if isinstance(item, dict):
                         narr = item.get("narracion") or item.get("narration") or item.get("text")
                         ban = item.get("banner") or f"DATO #{idx+1}"
-                        emo = item.get("emocion") or emociones_def[idx % 15]
+                        esc_tipo = item.get("escena") or escenas_def[idx % 15]
                         if narr:
                             escenas_limpias.append({
                                 "narracion": str(narr),
                                 "banner": str(ban).upper()[:24],
-                                "emocion": str(emo).lower()
+                                "escena": str(esc_tipo).lower()
                             })
                 if len(escenas_limpias) >= 12:
                     return escenas_limpias
@@ -82,21 +82,21 @@ def obtener_escenas(tema):
             time.sleep(1)
 
     return [
-        {"narracion": f"¿Sabias lo que realmente ocurrio detras de {tema}?", "banner": "¡NO LO CREERÁS!", "emocion": "sorpresa"},
-        {"narracion": "Todo comenzo cuando nadie esperaba un giro tan inesperado.", "banner": "EL INICIO", "emocion": "duda"},
-        {"narracion": "En cuestion de segundos la situacion cambio por completo.", "banner": "¡GOLPE CLAVE!", "emocion": "golpe"},
-        {"narracion": "Muchos pensaron que todo estaba perdido en ese momento.", "banner": "MOMENTO CRÍTICO", "emocion": "duelo"},
-        {"narracion": "Sin embargo, un detalle oculto lo cambio absolutamente todo.", "banner": "EL SECRETO", "emocion": "sorpresa"},
-        {"narracion": "Nadie en esa epoca podia creer lo que estaba pasando.", "banner": "¡IMPOSIBLE!", "emocion": "golpe"},
-        {"narracion": "Pero espera, que aqui viene la parte mas sorprendente.", "banner": "PERO ESPERA...", "emocion": "duda"},
-        {"narracion": "Años despues la historia volvio a repetirse frente a todos.", "banner": "AÑOS DESPUÉS", "emocion": "sorpresa"},
-        {"narracion": "Un gesto silencioso dejo a todos completamente sin palabras.", "banner": "SE QUEDÓ QUIETO", "emocion": "duelo"},
-        {"narracion": "El simbolo seguia intacto demostrando quien tenia la razon.", "banner": "LA PRUEBA", "emocion": "victoria"},
-        {"narracion": "Por eso hoy en dia sigue siendo un recuerdo inolvidable.", "banner": "HISTORIA PURA", "emocion": "victoria"},
-        {"narracion": "Cada detalle escondia un mensaje que pocos lograron notar.", "banner": "EL MENSAJE", "emocion": "sorpresa"},
-        {"narracion": "Al final el destino puso cada pieza en su lugar.", "banner": "EL FINAL", "emocion": "victoria"},
-        {"narracion": "Dime en los comentarios que otra curiosidad quieres ver.", "banner": "¿QUÉ OPINAS?", "emocion": "duda"},
-        {"narracion": "Siguenos y comenta quiero para recibir mas historias asi.", "banner": "COMENTA: QUIERO", "emocion": "victoria"}
+        {"narracion": f"¿Sabias lo que realmente ocurrio detras de {tema}?", "banner": "¡NO LO CREERÁS!", "escena": "palacio"},
+        {"narracion": "Todo comenzo frente a todos cuando nadie esperaba ese golpe.", "banner": "EL INICIO", "escena": "congreso"},
+        {"narracion": "Cruzo el oceano muy joven buscando un destino diferente.", "banner": "EL VIAJE", "escena": "barco"},
+        {"narracion": "En medio del juego ocurrio un accidente que marco la historia.", "banner": "¡PUM!", "escena": "palacio"},
+        {"narracion": "Nadie en la corte podia creer lo que acababa de pasar.", "banner": "LO CONTABA ÉL MISMO", "escena": "rayos_rojos"},
+        {"narracion": "Poco tiempo despues emprendio el regreso lleno de ilusiones.", "banner": "EL REGRESO", "escena": "barco"},
+        {"narracion": "Pero una perdida inesperada cambio su caracter para siempre.", "banner": "AÑOS DESPUÉS", "escena": "lluvia"},
+        {"narracion": "Ese dolor lo impulso a luchar sin descanso por su objetivo.", "banner": "EL LIBERTADOR", "escena": "rayos_amarillos"},
+        {"narracion": "Cruzo puentes y montañas hasta lograr una victoria decisiva.", "banner": "LA BATALLA CLAVE", "escena": "puente"},
+        {"narracion": "Desde ese dia la historia de todo un continente cambio.", "banner": "NUEVA ERA", "escena": "palacio"},
+        {"narracion": "Su simbolo quedo guardado como prueba de aquella hazaña.", "banner": "EL SÍMBOLO", "escena": "rayos_rojos"},
+        {"narracion": "Durante decadas estuvo protegido bajo llave como un tesoro.", "banner": "BAJO LLAVE", "escena": "vitrina"},
+        {"narracion": "Años mas tarde volvio a aparecer frente a todos los lideres.", "banner": "¡TODOS DE PIE!", "escena": "congreso"},
+        {"narracion": "Dos siglos despues el recuerdo sigue mas vivo que nunca.", "banner": "200 AÑOS DESPUÉS", "escena": "rayos_amarillos"},
+        {"narracion": "Dime en los comentarios que otra curiosidad quieres descubrir.", "banner": "COMENTA: QUIERO", "escena": "rayos_rojos"}
     ]
 
 def cargar_fuente(tam):
@@ -111,7 +111,7 @@ def cargar_fuente(tam):
 
 def dibujar_sunburst(d, w, h, c1, c2, angulo_offset):
     cx, cy = w // 2, h // 2
-    radio = 900
+    radio = 950
     num_rayos = 24
     paso = (2 * math.pi) / num_rayos
     for i in range(num_rayos):
@@ -123,105 +123,192 @@ def dibujar_sunburst(d, w, h, c1, c2, angulo_offset):
         p3 = (cx + int(math.cos(a2) * radio), cy + int(math.sin(a2) * radio))
         d.polygon([p1, p2, p3], fill=color)
 
-def dibujar_escena_quecurioso(ruta_destino, idx, banner, emocion, f_idx):
-    w, h = 580, 1030
-    img = Image.new("RGB", (w, h), (240, 180, 50))
-    d = ImageDraw.Draw(img)
+def dibujar_personaje_principal(d, px, py, f_idx, con_capa=True, con_espada=True):
+    rebote = int(math.sin(f_idx * 1.1) * 4)
+    py = py + rebote
 
-    tipo_fondo = idx % 4
-    rotacion = f_idx * 0.04
+    # Capa roja
+    if con_capa:
+        d.polygon([(px - 30, py - 25), (px - 108, py + 120), (px - 20, py + 120)], fill=(205, 42, 42), outline=(25, 25, 25))
 
-    if tipo_fondo == 0:
-        dibujar_sunburst(d, w, h, (248, 192, 52), (235, 138, 38), rotacion)
-    elif tipo_fondo == 1:
-        d.rectangle([0, 0, w, h], fill=(125, 192, 245))
-        d.ellipse([430, 90, 520, 160], fill=(255, 255, 255))
-        d.polygon([(30, 380), (290, 230), (550, 380)], fill=(242, 224, 192), outline=(45, 45, 45))
-        d.ellipse([265, 295, 315, 345], fill=(242, 192, 55), outline=(45, 45, 45), width=4)
-        d.rectangle([30, 380, 550, 740], fill=(246, 232, 206), outline=(45, 45, 45), width=4)
-        for col_x in range(65, 500, 75):
-            d.rounded_rectangle([col_x, 420, col_x + 42, 510], radius=18, fill=(135, 185, 235), outline=(45, 45, 45), width=4)
-            d.rounded_rectangle([col_x, 540, col_x + 42, 630], radius=18, fill=(135, 185, 235), outline=(45, 45, 45), width=4)
-        for arb_x in range(40, 560, 85):
-            d.pieslice([arb_x, 695, arb_x + 95, 785], start=180, end=360, fill=(75, 165, 75), outline=(45, 45, 45), width=4)
-        d.rectangle([0, 740, w, h], fill=(216, 184, 132))
-        d.line([0, 740, w, 740], fill=(45, 45, 45), width=4)
-    elif tipo_fondo == 2:
-        dibujar_sunburst(d, w, h, (218, 88, 62), (188, 62, 42), -rotacion)
-    else:
-        d.rectangle([0, 0, w, h], fill=(24, 38, 68))
-        d.polygon([(220, 0), (360, 0), (490, h), (90, h)], fill=(42, 62, 102))
-        for r_i in range(28):
-            rx = (r_i * 73 + f_idx * 25) % w
-            ry = (r_i * 119 + f_idx * 95) % h
-            d.line([rx, ry, rx - 8, ry + 26], fill=(135, 175, 225), width=3)
-
-    rebote = int(math.sin(f_idx * 1.4) * 5)
-    px = 365 if tipo_fondo == 1 else 290
-    py = 655 + rebote
-
-    if emocion in ("victoria", "sorpresa") and tipo_fondo != 1:
-        d.polygon([(px - 30, py - 25), (px - 105, py + 115), (px - 20, py + 115)], fill=(205, 42, 42), outline=(25, 25, 25))
-
-    d.rectangle([px - 28, py + 75, px - 4, py + 155], fill=(235, 232, 222), outline=(25, 25, 25), width=4)
-    d.rectangle([px + 4, py + 75, px + 28, py + 155], fill=(235, 232, 222), outline=(25, 25, 25), width=4)
+    # Piernas y zapatos
+    d.rectangle([px - 28, py + 75, px - 4, py + 155], fill=(238, 235, 225), outline=(25, 25, 25), width=4)
+    d.rectangle([px + 4, py + 75, px + 28, py + 155], fill=(238, 235, 225), outline=(25, 25, 25), width=4)
     d.pieslice([px - 38, py + 142, px - 2, py + 172], start=180, end=360, fill=(45, 32, 25), outline=(25, 25, 25), width=4)
     d.pieslice([px + 2, py + 142, px + 38, py + 172], start=180, end=360, fill=(45, 32, 25), outline=(25, 25, 25), width=4)
 
+    # Casaca azul con botones y hombreras doradas
     d.rounded_rectangle([px - 36, py - 25, px + 36, py + 80], radius=12, fill=(38, 68, 155), outline=(25, 25, 25), width=4)
     for by in [py - 5, py + 18, py + 41, py + 62]:
         d.ellipse([px - 5, by - 4, px + 5, by + 4], fill=(245, 200, 55))
     d.ellipse([px - 48, py - 30, px - 24, py - 12], fill=(245, 200, 55), outline=(25, 25, 25), width=3)
     d.ellipse([px + 24, py - 30, px + 48, py - 12], fill=(245, 200, 55), outline=(25, 25, 25), width=3)
 
-    gesto_izq = int(math.sin(f_idx * 1.6) * 14)
+    # Brazo izquierdo gesticulando
+    gesto_izq = int(math.sin(f_idx * 1.3) * 14)
     d.line([px - 36, py - 10, px - 78, py + 35 + gesto_izq], fill=(38, 68, 155), width=14)
     d.ellipse([px - 88, py + 25 + gesto_izq, px - 68, py + 45 + gesto_izq], fill=(235, 185, 145), outline=(25, 25, 25), width=3)
 
-    d.line([px + 36, py - 10, px + 62, py - 65], fill=(38, 68, 155), width=14)
-    sx, sy = px + 62, py - 65
-    d.polygon([(sx - 7, sy - 10), (sx + 7, sy - 10), (sx, sy - 235)], fill=(235, 240, 248), outline=(25, 25, 25))
-    d.line([sx - 24, sy - 10, sx + 24, sy - 10], fill=(245, 195, 50), width=8)
-    for est_y in [sy - 75, sy - 115, sy - 155]:
-        d.ellipse([sx - 4, est_y - 4, sx + 4, est_y + 4], fill=(245, 195, 50))
-    brillo_y = sy - 40 - (f_idx * 32)
-    d.ellipse([sx - 12, brillo_y - 12, sx + 12, brillo_y + 12], fill=(255, 255, 255))
+    # Brazo derecho + Espada
+    if con_espada:
+        d.line([px + 36, py - 10, px + 62, py - 65], fill=(38, 68, 155), width=14)
+        sx, sy = px + 62, py - 65
+        d.polygon([(sx - 7, sy - 10), (sx + 7, sy - 10), (sx, sy - 230)], fill=(235, 240, 248), outline=(25, 25, 25))
+        d.line([sx - 24, sy - 10, sx + 24, sy - 10], fill=(245, 195, 50), width=8)
+        for est_y in [sy - 75, sy - 115, sy - 155]:
+            d.ellipse([sx - 4, est_y - 4, sx + 4, est_y + 4], fill=(245, 195, 50))
+        brillo_y = sy - 35 - ((f_idx % 8) * 24)
+        d.ellipse([sx - 11, brillo_y - 11, sx + 11, brillo_y + 11], fill=(255, 255, 255))
+    else:
+        d.line([px + 36, py - 10, px + 76, py + 35 - gesto_izq], fill=(38, 68, 155), width=14)
+        d.ellipse([px + 66, py + 25 - gesto_izq, px + 86, py + 45 - gesto_izq], fill=(235, 185, 145), outline=(25, 25, 25), width=3)
 
+    # Cabeza con rizos y patillas
     hx, hy = px, py - 72
     for rx_p, ry_p in [(-36, -24), (-22, -40), (0, -44), (22, -40), (36, -24), (-38, -4), (38, -4)]:
         d.ellipse([hx + rx_p - 16, hy + ry_p - 16, hx + rx_p + 16, hy + ry_p + 16], fill=(42, 28, 22), outline=(25, 25, 25), width=3)
     d.ellipse([hx - 36, hy - 36, hx + 36, hy + 36], fill=(235, 185, 145), outline=(25, 25, 25), width=4)
 
+    # Ojos y boca hablando
     d.ellipse([hx - 22, hy - 14, hx - 4, hy + 6], fill=(255, 255, 255), outline=(25, 25, 25), width=3)
     d.ellipse([hx + 4, hy - 14, hx + 22, hy + 6], fill=(255, 255, 255), outline=(25, 25, 25), width=3)
     d.ellipse([hx - 16, hy - 8, hx - 8, hy], fill=(25, 25, 25))
     d.ellipse([hx + 10, hy - 8, hx + 18, hy], fill=(25, 25, 25))
-
     if f_idx % 2 == 1:
         d.ellipse([hx - 10, hy + 12, hx + 10, hy + 26], fill=(185, 55, 55), outline=(25, 25, 25), width=3)
     else:
         d.arc([hx - 14, hy + 10, hx + 14, hy + 24], start=0, end=180, fill=(25, 25, 25), width=4)
 
-    if tipo_fondo == 1:
-        rx, ry = 175, 655 - rebote
+def dibujar_escena_identica(ruta_destino, idx, banner, tipo_escena, f_idx):
+    w, h = 580, 1030
+    img = Image.new("RGB", (w, h), (240, 180, 50))
+    d = ImageDraw.Draw(img)
+
+    # --- 1. ESCENARIOS IDENTICOS AL VIDEO DE REFERENCIA ---
+    if "palacio" in tipo_escena:
+        # Cielo azul + nube + palacio con fronton triangular y ventanas arqueadas
+        d.rectangle([0, 0, w, h], fill=(125, 192, 245))
+        d.ellipse([420 + f_idx * 3, 75, 520 + f_idx * 3, 145], fill=(255, 255, 255))
+        d.polygon([(30, 390), (290, 240), (550, 390)], fill=(242, 224, 192), outline=(45, 45, 45))
+        d.ellipse([265, 305, 315, 355], fill=(242, 192, 55), outline=(45, 45, 45), width=4)
+        d.rectangle([30, 390, 550, 750], fill=(246, 232, 206), outline=(45, 45, 45), width=4)
+        for col_x in range(65, 500, 75):
+            d.rounded_rectangle([col_x, 430, col_x + 42, 520], radius=18, fill=(135, 185, 235), outline=(45, 45, 45), width=4)
+            d.rounded_rectangle([col_x, 550, col_x + 42, 640], radius=18, fill=(135, 185, 235), outline=(45, 45, 45), width=4)
+        for arb_x in range(40, 560, 85):
+            d.pieslice([arb_x, 705, arb_x + 95, 795], start=180, end=360, fill=(75, 165, 75), outline=(45, 45, 45), width=4)
+        d.rectangle([0, 750, w, h], fill=(216, 184, 132))
+        d.line([0, 750, w, 750], fill=(45, 45, 45), width=4)
+
+        # Dos personajes frente a frente
+        dibujar_personaje_principal(d, 385, 665, f_idx, con_capa=False, con_espada=False)
+        # Principe con corona y estrellas girando
+        rx, ry = 175, 665
         d.rectangle([rx - 26, ry + 75, rx - 4, ry + 155], fill=(225, 222, 212), outline=(25, 25, 25), width=4)
         d.rectangle([rx + 4, ry + 75, rx + 26, ry + 155], fill=(225, 222, 212), outline=(25, 25, 25), width=4)
         d.rounded_rectangle([rx - 34, ry - 25, rx + 34, ry + 80], radius=12, fill=(215, 48, 48), outline=(25, 25, 25), width=4)
         d.ellipse([rx - 34, ry - 108, rx + 34, ry - 40], fill=(242, 196, 162), outline=(25, 25, 25), width=4)
         d.polygon([(rx - 20, ry - 105), (rx - 24, ry - 132), (rx - 8, ry - 116), (rx, ry - 136), (rx + 8, ry - 116), (rx + 24, ry - 132), (rx + 20, ry - 105)], fill=(248, 200, 50), outline=(25, 25, 25))
         for s_i in range(3):
-            ang_s = f_idx * 0.9 + s_i * 2.1
+            ang_s = f_idx * 0.8 + s_i * 2.1
             sx_e = rx + int(math.cos(ang_s) * 48)
             sy_e = ry - 135 + int(math.sin(ang_s) * 14)
             d.ellipse([sx_e - 8, sy_e - 8, sx_e + 8, sy_e + 8], fill=(250, 210, 55), outline=(25, 25, 25), width=2)
 
+    elif "barco" in tipo_escena:
+        # Cielo degradado atardecer + mar azul con olas + isla con palmeras + barco navegando
+        for y in range(0, 580, 6):
+            t = y / 580.0
+            r = int(115 * (1 - t) + 245 * t)
+            g = int(175 * (1 - t) + 205 * t)
+            b = int(225 * (1 - t) + 145 * t)
+            d.rectangle([0, y, w, y + 6], fill=(r, g, b))
+        d.rectangle([0, 580, w, h], fill=(32, 118, 188))
+        for wy in range(610, h, 45):
+            for wx in range(30, w - 40, 95):
+                ox = (wx + f_idx * 12) % (w - 40)
+                d.line([ox, wy, ox + 32, wy], fill=(145, 215, 250), width=4)
+        # Isla verde con palmera a la izquierda
+        d.pieslice([-60, 515, 190, 645], start=180, end=360, fill=(85, 175, 75), outline=(35, 35, 35), width=4)
+        d.line([75, 520, 60, 415], fill=(135, 85, 45), width=10)
+        for ang_p in [-2.5, -1.8, -0.8, -0.2]:
+            d.line([60, 415, 60 + int(math.cos(ang_p) * 55), 415 + int(math.sin(ang_p) * 35)], fill=(65, 155, 65), width=8)
+        # Barco con velas blancas moviendose
+        bx = 210 + f_idx * 10
+        by = 560 + int(math.sin(f_idx) * 4)
+        d.rectangle([bx + 45, by - 135, bx + 53, by], fill=(95, 60, 35))
+        d.rectangle([bx + 115, by - 155, bx + 123, by], fill=(95, 60, 35))
+        d.polygon([(bx + 53, by - 130), (bx + 108, by - 95), (bx + 53, by - 35)], fill=(250, 250, 248), outline=(35, 35, 35))
+        d.polygon([(bx + 123, by - 145), (bx + 185, by - 105), (bx + 123, by - 35)], fill=(250, 250, 248), outline=(35, 35, 35))
+        d.polygon([(bx, by), (bx + 225, by), (bx + 195, by + 48), (bx + 30, by + 48)], fill=(155, 98, 52), outline=(35, 35, 35))
+
+    elif "congreso" in tipo_escena:
+        # Columnas verticales del congreso + bancas con personajes + circulo rojo enfocando
+        d.rectangle([0, 0, w, h], fill=(228, 224, 214))
+        for col_x in range(15, w, 46):
+            d.rectangle([col_x, 0, col_x + 24, 660], fill=(246, 244, 238), outline=(45, 45, 45), width=3)
+        d.rectangle([0, 520, w, 680], fill=(175, 118, 68), outline=(35, 35, 35), width=4)
+        d.rectangle([0, 680, w, h], fill=(216, 198, 168))
+        # Bancas y asistentes
+        colores_traje = [(45, 85, 165), (75, 75, 85), (215, 55, 115), (95, 75, 55)]
+        for i_p in range(4):
+            cx_p = 80 + i_p * 140
+            d.rounded_rectangle([cx_p - 48, 535, cx_p + 48, 665], radius=12, fill=(215, 155, 65), outline=(35, 35, 35), width=4)
+            d.rounded_rectangle([cx_p - 34, 595, cx_p + 34, 665], radius=10, fill=colores_traje[i_p], outline=(35, 35, 35), width=3)
+            d.ellipse([cx_p - 28, 542, cx_p + 28, 598], fill=(235, 188, 152), outline=(35, 35, 35), width=3)
+            d.ellipse([cx_p - 14, 560, cx_p - 4, 570], fill=(25, 25, 25))
+            d.ellipse([cx_p + 4, 560, cx_p + 14, 570], fill=(25, 25, 25))
+        # Circulo rojo resaltando al personaje 2
+        d.ellipse([160, 515, 285, 680], outline=(225, 42, 42), width=7)
+
+    elif "puente" in tipo_escena:
+        # Cielo azul + colinas verdes + puente de piedra + rio azul abajo
+        d.rectangle([0, 0, w, h], fill=(135, 198, 245))
+        d.pieslice([-80, 420, 360, 680], start=180, end=360, fill=(85, 165, 72), outline=(35, 35, 35), width=4)
+        d.pieslice([220, 400, 660, 680], start=180, end=360, fill=(72, 148, 62), outline=(35, 35, 35), width=4)
+        d.rectangle([0, 620, w, 740], fill=(198, 168, 128), outline=(35, 35, 35), width=4)
+        d.pieslice([170, 675, 410, 810], start=180, end=360, fill=(45, 125, 195), outline=(35, 35, 35), width=4)
+        d.rectangle([0, 740, w, h], fill=(45, 125, 195))
+        dibujar_personaje_principal(d, 290, 470, f_idx, con_capa=True, con_espada=True)
+
+    elif "vitrina" in tipo_escena:
+        # Sala oscura con haz de luz + vitrina de cristal con espada sobre pedestal
+        d.rectangle([0, 0, w, h], fill=(32, 34, 56))
+        d.polygon([(210, 0), (370, 0), (490, h), (90, h)], fill=(65, 62, 95))
+        d.rectangle([205, 430, 375, 730], fill=(95, 92, 125), outline=(220, 225, 235), width=4)
+        d.rectangle([190, 730, 390, 845], fill=(135, 85, 45), outline=(25, 25, 25), width=4)
+        # Espada vertical en el centro
+        sx, sy = 290, 695
+        d.polygon([(sx - 8, sy - 40), (sx + 8, sy - 40), (sx, sy - 245)], fill=(235, 240, 248), outline=(25, 25, 25))
+        d.line([sx - 28, sy - 40, sx + 28, sy - 40], fill=(245, 195, 50), width=9)
+
+    elif "lluvia" in tipo_escena:
+        # Noche azul con haz de luz y lluvia cayendo
+        d.rectangle([0, 0, w, h], fill=(24, 38, 68))
+        d.polygon([(220, 0), (360, 0), (480, h), (100, h)], fill=(42, 62, 102))
+        for r_i in range(30):
+            rx = (r_i * 73 + f_idx * 22) % w
+            ry = (r_i * 119 + f_idx * 85) % h
+            d.line([rx, ry, rx - 8, ry + 26], fill=(135, 175, 225), width=3)
+        dibujar_personaje_principal(d, 290, 650, f_idx, con_capa=False, con_espada=False)
+
+    elif "rayos_rojos" in tipo_escena:
+        dibujar_sunburst(d, w, h, (218, 88, 62), (188, 62, 42), -f_idx * 0.03)
+        dibujar_personaje_principal(d, 290, 660, f_idx, con_capa=True, con_espada=True)
+
+    else:
+        # rayos_amarillos
+        dibujar_sunburst(d, w, h, (248, 192, 52), (235, 138, 38), f_idx * 0.03)
+        dibujar_personaje_principal(d, 290, 660, f_idx, con_capa=True, con_espada=True)
+
+    # --- 2. BANNER TITULAR EN CAJA CON BORDE NEGRO (justo debajo del subtitulo superior) ---
     f_banner = cargar_fuente(30)
     bbox = d.textbbox((0, 0), banner, font=f_banner)
     tw = bbox[2] - bbox[0]
     th = bbox[3] - bbox[1]
     pad_x, pad_y = 24, 14
     bx1 = (w - tw) // 2 - pad_x
-    by1 = 295
+    by1 = 215
     bx2 = (w + tw) // 2 + pad_x
     by2 = by1 + th + pad_y * 2
 
@@ -257,75 +344,14 @@ def generar_short(chat_id, tema):
 
         clips = []
         for i, esc in enumerate(escenas):
-            for f_num in range(6):
+            for f_num in range(8):
                 f_path = f"{work_dir}/img_{i}_{f_num}.jpg"
-                dibujar_escena_quecurioso(f_path, i, esc["banner"], esc["emocion"], f_num)
+                dibujar_escena_identica(f_path, i, esc["banner"], esc["escena"], f_num)
 
             clip_path = f"{work_dir}/clip_{i}.mp4"
             if i % 2 == 1:
-                filtro_cam = "fps=18,crop=510:906:x='35+12*sin(t*1.6)':y='55+10*cos(t*1.3)',scale=540:960"
+                filtro_cam = "fps=20,crop=510:906:x='35+10*sin(t*1.5)':y='55+8*cos(t*1.2)',scale=540:960"
             else:
-                filtro_cam = "fps=18,crop=540:960:x='20+8*sin(t*1.4)':y='35+8*cos(t*1.2)'"
+                filtro_cam = "fps=20,crop=540:960:x='20+8*sin(t*1.4)':y='35+8*cos(t*1.2)'"
 
-            subprocess.run([
-                "ffmpeg", "-y", "-stream_loop", "-1", "-framerate", "5",
-                "-i", f"{work_dir}/img_{i}_%d.jpg",
-                "-vf", filtro_cam,
-                "-c:v", "libx264", "-preset", "ultrafast",
-                "-threads", "1", "-t", str(dur_escena), "-pix_fmt", "yuv420p", clip_path
-            ], check=True)
-            clips.append(clip_path)
-
-        lista_txt = f"{work_dir}/lista.txt"
-        with open(lista_txt, "w") as f:
-            for c in clips:
-                f.write(f"file '{c}'\n")
-
-        video_sin_subs = f"{work_dir}/raw.mp4"
-        subprocess.run([
-            "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", lista_txt,
-            "-i", ruta_mp3, "-c:v", "copy", "-c:a", "aac", "-shortest", video_sin_subs
-        ], check=True)
-
-        video_final = f"{work_dir}/final.mp4"
-        estilo_subs = (
-            "FontName=DejaVu Sans,FontSize=23,Bold=1,"
-            "PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,"
-            "BorderStyle=1,Outline=3,Shadow=1,Alignment=6,MarginV=145"
-        )
-        subprocess.run([
-            "ffmpeg", "-y", "-i", video_sin_subs,
-            "-vf", f"subtitles={ruta_srt}:force_style='{estilo_subs}'",
-            "-c:v", "libx264", "-preset", "ultrafast", "-crf", "28",
-            "-threads", "1", "-c:a", "copy", video_final
-        ], check=True)
-
-        with open(video_final, "rb") as f:
-            requests.post(
-                f"https://api.telegram.org/bot{BOT_TOKEN}/sendVideo",
-                data={"chat_id": chat_id, "caption": f"Short estilo Qué Curioso listo: {tema}"},
-                files={"video": f},
-                timeout=120
-            )
-    except Exception as e:
-        requests.post(
-            f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage",
-            data={"chat_id": chat_id, "text": f"Error generando el Short: {str(e)[:200]}"}
-        )
-
-@app.route("/", methods=["GET"])
-def home():
-    return "Generador de Shorts Virales activo", 200
-
-@app.route("/short", methods=["POST"])
-def short():
-    data = request.json or {}
-    chat_id = data.get("chat_id")
-    tema = data.get("tema")
-    if not chat_id or not tema:
-        return jsonify({"ok": False}), 400
-    threading.Thread(target=generar_short, args=(chat_id, tema)).start()
-    return jsonify({"ok": True}), 200
-
-if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=7860)
+      
