@@ -14,10 +14,10 @@ from flask import Flask, request, jsonify
 app = Flask(__name__)
 
 BOT_TOKEN = "9103296553:AAH8ZMBJbT-3_EMSBLKle9vWFNaeo8TmMlE"
-VOZ = "es-MX-JorgeNeural"
+VOZ = "es-CO-GonzaloNeural"
 
 async def crear_audio(texto, ruta_mp3):
-    communicate = edge_tts.Communicate(texto, VOZ, rate="+6%")
+    communicate = edge_tts.Communicate(texto, VOZ, rate="+4%", pitch="-3Hz")
     await communicate.save(ruta_mp3)
 
 def formato_tiempo_srt(segundos):
@@ -33,7 +33,7 @@ def generar_srt_dinamico(escenas, dur_escena, ruta_srt):
         for idx, esc in enumerate(escenas):
             inicio_esc = idx * dur_escena
             palabras = esc["narracion"].split()
-            bloques = [" ".join(palabras[i:i+3]) for i in range(0, len(palabras), 3)]
+            bloques = [" ".join(palabras[i:i+2]) for i in range(0, len(palabras), 2)]
             if not bloques:
                 continue
             dur_bloque = dur_escena / len(bloques)
@@ -45,14 +45,17 @@ def generar_srt_dinamico(escenas, dur_escena, ruta_srt):
 
 def obtener_escenas(tema):
     prompt_sistema = (
-        f"Crea un guion estilo storytime explicativo de 60 segundos (unas 165 palabras) para TikTok sobre: '{tema}'. "
+        f"Crea un guion estilo curiosidad historica o dato viral de 60 segundos (unas 170 palabras) para TikTok sobre: '{tema}'. "
         "Responde SOLO en JSON valido sin texto extra: "
-        '{"escenas": [{"narracion": "frase dinamica de unas 17 palabras", "emocion": "cansado", "etiqueta": "2 palabras clave"}]} '
-        "Usa exactamente 10 escenas. En emocion usa solo: cansado, sorpresa, enojado, explicar, feliz. "
-        "En etiqueta pon 1 o 2 palabras cortas que resuman la escena (ej: 'Paso 1', 'Error fatal', 'Truco clave')."
+        '{"escenas": [{"narracion": "frase corta y atrapante de unas 12 palabras", "banner": "TITULO EN MAYUSCULAS DE 2 O 3 PALABRAS", "emocion": "sorpresa"}]} '
+        "Usa exactamente 15 escenas. En emocion usa solo: sorpresa, golpe, duelo, victoria, duda."
     )
     url_texto = "https://text.pollinations.ai/" + urllib.parse.quote(prompt_sistema)
-    emociones_def = ["cansado", "explicar", "sorpresa", "enojado", "explicar", "sorpresa", "cansado", "feliz", "explicar", "feliz"]
+    emociones_def = [
+        "golpe", "sorpresa", "duda", "duelo", "sorpresa",
+        "golpe", "victoria", "duelo", "victoria", "sorpresa",
+        "golpe", "victoria", "duda", "sorpresa", "victoria"
+    ]
     for _ in range(2):
         try:
             resp_txt = requests.get(url_texto, timeout=35).text.strip()
@@ -62,33 +65,38 @@ def obtener_escenas(tema):
                 data = json.loads(resp_txt[ini_obj:fin_obj])
                 lista = data.get("escenas") or next((v for v in data.values() if isinstance(v, list)), [])
                 escenas_limpias = []
-                for idx, item in enumerate(lista[:10]):
+                for idx, item in enumerate(lista[:15]):
                     if isinstance(item, dict):
                         narr = item.get("narracion") or item.get("narration") or item.get("text")
-                        emo = item.get("emocion") or emociones_def[idx % 10]
-                        etiq = item.get("etiqueta") or f"Dato #{idx+1}"
+                        ban = item.get("banner") or f"DATO #{idx+1}"
+                        emo = item.get("emocion") or emociones_def[idx % 15]
                         if narr:
                             escenas_limpias.append({
                                 "narracion": str(narr),
-                                "emocion": str(emo).lower(),
-                                "etiqueta": str(etiq)[:18]
+                                "banner": str(ban).upper()[:24],
+                                "emocion": str(emo).lower()
                             })
-                if len(escenas_limpias) >= 8:
+                if len(escenas_limpias) >= 12:
                     return escenas_limpias
         except Exception:
             time.sleep(1)
 
     return [
-        {"narracion": f"Esto es lo que absolutamente nadie te explica sobre {tema}, y hoy vas a descubrir la verdad completa.", "emocion": "cansado", "etiqueta": "El problema"},
-        {"narracion": "Al principio todo parece completamente normal y piensas que tienes cada detalle bajo control en tu rutina.", "emocion": "explicar", "etiqueta": "Todo normal"},
-        {"narracion": "Sin embargo, cuando prestas atencion a las pequeñas señales ocultas, te das cuenta de que algo falla.", "emocion": "sorpresa", "etiqueta": "Alerta"},
-        {"narracion": "De un segundo a otro la situacion se sale de control y empiezan a pasar cosas que nadie esperaba.", "emocion": "enojado", "etiqueta": "¡Error grave!"},
-        {"narracion": "Los expertos llevan años analizando este fenomeno y descubrieron un patron que se repite una y otra vez.", "emocion": "explicar", "etiqueta": "El secreto"},
-        {"narracion": "Lo mas impresionante es que nuestro cerebro reacciona de forma automatica sin que siquiera nos demos cuenta.", "emocion": "sorpresa", "etiqueta": "Sin darte cuenta"},
-        {"narracion": "Por eso tantas personas caen en el mismo error todos los dias pensando que hacen lo correcto.", "emocion": "cansado", "etiqueta": "Error comun"},
-        {"narracion": "Cuando entiendes como funciona este mecanismo por dentro, tu forma de resolverlo cambia para siempre.", "emocion": "feliz", "etiqueta": "¡Solucionado!"},
-        {"narracion": "Ahora ya tienes la informacion clave que la mayoria ignora y puedes aplicarla a tu favor desde hoy.", "emocion": "explicar", "etiqueta": "Paso clave"},
-        {"narracion": "Guarda este video antes de que se pierda y comenta abajo si alguna vez te paso algo parecido.", "emocion": "feliz", "etiqueta": "Comenta abajo"}
+        {"narracion": f"¿Sabias lo que realmente ocurrio detras de {tema}?", "banner": "¡NO LO CREERÁS!", "emocion": "sorpresa"},
+        {"narracion": "Todo comenzo cuando nadie esperaba un giro tan inesperado.", "banner": "EL INICIO", "emocion": "duda"},
+        {"narracion": "En cuestion de segundos la situacion cambio por completo.", "banner": "¡GOLPE CLAVE!", "emocion": "golpe"},
+        {"narracion": "Muchos pensaron que todo estaba perdido en ese momento.", "banner": "MOMENTO CRÍTICO", "emocion": "duelo"},
+        {"narracion": "Sin embargo, un detalle oculto lo cambio absolutamente todo.", "banner": "EL SECRETO", "emocion": "sorpresa"},
+        {"narracion": "Nadie en esa epoca podia creer lo que estaba pasando.", "banner": "¡IMPOSIBLE!", "emocion": "golpe"},
+        {"narracion": "Pero espera, que aqui viene la parte mas sorprendente.", "banner": "PERO ESPERA...", "emocion": "duda"},
+        {"narracion": "Años despues la historia volvio a repetirse frente a todos.", "banner": "AÑOS DESPUÉS", "emocion": "sorpresa"},
+        {"narracion": "Un gesto silencioso dejo a todos completamente sin palabras.", "banner": "SE QUEDÓ QUIETO", "emocion": "duelo"},
+        {"narracion": "El simbolo seguia intacto demostrando quien tenia la razon.", "banner": "LA PRUEBA", "emocion": "victoria"},
+        {"narracion": "Por eso hoy en dia sigue siendo un recuerdo inolvidable.", "banner": "HISTORIA PURA", "emocion": "victoria"},
+        {"narracion": "Cada detalle escondia un mensaje que pocos lograron notar.", "banner": "EL MENSAJE", "emocion": "sorpresa"},
+        {"narracion": "Al final el destino puso cada pieza en su lugar.", "banner": "EL FINAL", "emocion": "victoria"},
+        {"narracion": "Dime en los comentarios que otra curiosidad quieres ver.", "banner": "¿QUÉ OPINAS?", "emocion": "duda"},
+        {"narracion": "Siguenos y comenta quiero para recibir mas historias asi.", "banner": "COMENTA: QUIERO", "emocion": "victoria"}
     ]
 
 def cargar_fuente(tam):
@@ -101,146 +109,131 @@ def cargar_fuente(tam):
             return ImageFont.truetype(r, tam)
     return ImageFont.load_default()
 
-def dibujar_escena_skillpedia(ruta_destino, idx, emocion, etiqueta, frame_num):
+def dibujar_sunburst(d, w, h, c1, c2, angulo_offset):
+    cx, cy = w // 2, h // 2
+    radio = 900
+    num_rayos = 24
+    paso = (2 * math.pi) / num_rayos
+    for i in range(num_rayos):
+        a1 = i * paso + angulo_offset
+        a2 = (i + 1) * paso + angulo_offset
+        color = c1 if i % 2 == 0 else c2
+        p1 = (cx, cy)
+        p2 = (cx + int(math.cos(a1) * radio), cy + int(math.sin(a1) * radio))
+        p3 = (cx + int(math.cos(a2) * radio), cy + int(math.sin(a2) * radio))
+        d.polygon([p1, p2, p3], fill=color)
+
+def dibujar_escena_quecurioso(ruta_destino, idx, banner, emocion, f_idx):
     w, h = 580, 1030
-    # Paletas minimalistas suaves iguales al estilo @skillpedia.es
-    fondos = [
-        ((216, 222, 238), (195, 203, 224)),
-        ((218, 232, 214), (194, 214, 189)),
-        ((236, 226, 212), (218, 204, 186)),
-        ((222, 228, 238), (198, 208, 224)),
-    ]
-    c_top, c_bot = fondos[idx % len(fondos)]
-    img = Image.new("RGB", (w, h), c_top)
+    img = Image.new("RGB", (w, h), (240, 180, 50))
     d = ImageDraw.Draw(img)
 
-    # Degradado vertical suave
-    for y in range(0, h, 4):
-        t = y / h
-        r = int(c_top[0] * (1 - t) + c_bot[0] * t)
-        g = int(c_top[1] * (1 - t) + c_bot[1] * t)
-        b = int(c_top[2] * (1 - t) + c_bot[2] * t)
-        d.rectangle([0, y, w, y + 4], fill=(r, g, b))
+    tipo_fondo = idx % 4
+    rotacion = f_idx * 0.04
 
-    f_titulo = cargar_fuente(20)
-    f_badge = cargar_fuente(22)
-    f_chat = cargar_fuente(19)
-
-    # --- 1. VENTANA FLOTANTE SUPERIOR (estilo navegador/app) ---
-    wx, wy, ww, wh = 55, 235, 325, 195
-    d.rounded_rectangle([wx, wy, wx + ww, wy + wh], radius=14, fill=(252, 252, 250), outline=(45, 45, 45), width=4)
-    d.line([wx, wy + 34, wx + ww, wy + 34], fill=(45, 45, 45), width=3)
-    # 3 puntitos de ventana
-    d.ellipse([wx + 14, wy + 12, wx + 24, wy + 22], fill=(235, 95, 85))
-    d.ellipse([wx + 30, wy + 12, wx + 40, wy + 22], fill=(245, 190, 65))
-    d.ellipse([wx + 46, wy + 12, wx + 56, wy + 22], fill=(95, 200, 105))
-    d.text((wx + 70, wy + 7), "IA Assistant", fill=(60, 60, 60), font=f_titulo)
-
-    # Burbuja de accion dentro de la ventana
-    color_pill = (225, 75, 65) if "enojado" in emocion else (55, 125, 235)
-    d.rounded_rectangle([wx + 125, wy + 52, wx + ww - 16, wy + 92], radius=14, fill=color_pill)
-    d.text((wx + 138, wy + 61), etiqueta, fill=(255, 255, 255), font=f_chat)
-
-    # Mascotita cuadrada naranja dentro de la ventana (estilo Claude)
-    mx, my = wx + 55, wy + 125 + (-4 if frame_num == 1 else 0)
-    d.rounded_rectangle([mx - 28, my - 24, mx + 28, my + 24], radius=8, fill=(224, 122, 95), outline=(40, 40, 40), width=3)
-    # Patitas
-    for px in [-18, -6, 6, 18]:
-        d.line([mx + px, my + 24, mx + px, my + 34], fill=(40, 40, 40), width=3)
-    # Brazos mascotita
-    brazo_m = -14 if frame_num == 1 else 6
-    d.line([mx - 28, my, mx - 42, my + brazo_m], fill=(40, 40, 40), width=3)
-    d.line([mx + 28, my, mx + 42, my - brazo_m], fill=(40, 40, 40), width=3)
-    # Ojos mascotita
-    d.rectangle([mx - 14, my - 8, mx - 6, my + 2], fill=(35, 35, 35))
-    d.rectangle([mx + 6, my - 8, mx + 14, my + 2], fill=(35, 35, 35))
-
-    # --- 2. CONTADOR / BADGE NEGRO ARRIBA A LA DERECHA ---
-    bx, by = 400, 235
-    d.rounded_rectangle([bx, by, bx + 130, by + 48], radius=12, fill=(25, 25, 28))
-    d.ellipse([bx + 14, by + 13, bx + 34, by + 33], fill=(245, 200, 75))
-    d.text((bx + 44, by + 12), f"0{idx+1}:00", fill=(255, 255, 255), font=f_badge)
-
-    # Icono carpeta amarilla
-    fx, fy = 425, 315
-    d.rounded_rectangle([fx, fy + 8, fx + 78, fy + 56], radius=6, fill=(242, 192, 65), outline=(45, 45, 45), width=3)
-    d.rounded_rectangle([fx, fy, fx + 34, fy + 16], radius=4, fill=(242, 192, 65), outline=(45, 45, 45), width=3)
-    d.text((fx + 14, fy + 22), "datos", fill=(35, 35, 35), font=f_chat)
-
-    # --- 3. LINEA DE SUELO ONDULADA MINIMALISTA ---
-    suelo_y = 655
-    puntos_suelo = []
-    for x in range(40, w - 40, 8):
-        onda = math.sin(x * 0.08 + frame_num) * 3
-        puntos_suelo.append((x, suelo_y + onda))
-    d.line(puntos_suelo, fill=(145, 150, 160), width=4)
-
-    # --- 4. PERSONAJE HUMANO EN ESCRITORIO (IZQUIERDA) ---
-    px, py = 175, 535 + (-3 if frame_num == 1 else 0)
-    # Silla respaldo
-    d.rounded_rectangle([px - 44, py - 45, px + 44, py + 35], radius=12, fill=(85, 92, 105), outline=(35, 35, 35), width=4)
-    # Torso sueter azul
-    d.rounded_rectangle([px - 42, py - 5, px + 42, py + 45], radius=16, fill=(75, 110, 155), outline=(35, 35, 35), width=4)
-
-    # Cabeza
-    hx, hy = px, py - 42
-    d.ellipse([hx - 34, hy - 34, hx + 34, hy + 34], fill=(242, 194, 155), outline=(35, 35, 35), width=4)
-    # Cabello castaño
-    d.pieslice([hx - 36, hy - 40, hx + 36, hy + 5], start=180, end=360, fill=(92, 56, 36), outline=(35, 35, 35), width=4)
-
-    # Expresiones del personaje
-    if "enojado" in emocion:
-        d.line([hx - 20, hy - 12, hx - 6, hy - 6], fill=(35, 35, 35), width=4)
-        d.line([hx + 20, hy - 12, hx + 6, hy - 6], fill=(35, 35, 35), width=4)
-        d.ellipse([hx - 14, hy + 6, hx + 14, hy + 24], fill=(195, 65, 65), outline=(35, 35, 35), width=3)
-        # Manos en la cabeza
-        d.line([px - 42, py + 5, hx - 38, hy - 15], fill=(75, 110, 155), width=9)
-        d.line([px + 42, py + 5, hx + 38, hy - 15], fill=(75, 110, 155), width=9)
-    elif "sorpresa" in emocion:
-        d.ellipse([hx - 16, hy - 10, hx - 8, hy - 2], fill=(35, 35, 35))
-        d.ellipse([hx + 8, hy - 10, hx + 16, hy - 2], fill=(35, 35, 35))
-        d.ellipse([hx - 10, hy + 8, hx + 10, hy + 24], fill=(195, 65, 65), outline=(35, 35, 35), width=3)
-    elif "cansado" in emocion:
-        d.line([hx - 18, hy - 6, hx - 6, hy - 6], fill=(35, 35, 35), width=4)
-        d.line([hx + 6, hy - 6, hx + 18, hy - 6], fill=(35, 35, 35), width=4)
-        d.line([hx - 10, hy + 14, hx + 10, hy + 14], fill=(35, 35, 35), width=4)
+    if tipo_fondo == 0:
+        dibujar_sunburst(d, w, h, (248, 192, 52), (235, 138, 38), rotacion)
+    elif tipo_fondo == 1:
+        d.rectangle([0, 0, w, h], fill=(125, 192, 245))
+        d.ellipse([430, 90, 520, 160], fill=(255, 255, 255))
+        d.polygon([(30, 380), (290, 230), (550, 380)], fill=(242, 224, 192), outline=(45, 45, 45))
+        d.ellipse([265, 295, 315, 345], fill=(242, 192, 55), outline=(45, 45, 45), width=4)
+        d.rectangle([30, 380, 550, 740], fill=(246, 232, 206), outline=(45, 45, 45), width=4)
+        for col_x in range(65, 500, 75):
+            d.rounded_rectangle([col_x, 420, col_x + 42, 510], radius=18, fill=(135, 185, 235), outline=(45, 45, 45), width=4)
+            d.rounded_rectangle([col_x, 540, col_x + 42, 630], radius=18, fill=(135, 185, 235), outline=(45, 45, 45), width=4)
+        for arb_x in range(40, 560, 85):
+            d.pieslice([arb_x, 695, arb_x + 95, 785], start=180, end=360, fill=(75, 165, 75), outline=(45, 45, 45), width=4)
+        d.rectangle([0, 740, w, h], fill=(216, 184, 132))
+        d.line([0, 740, w, 740], fill=(45, 45, 45), width=4)
+    elif tipo_fondo == 2:
+        dibujar_sunburst(d, w, h, (218, 88, 62), (188, 62, 42), -rotacion)
     else:
-        d.arc([hx - 18, hy - 12, hx - 6, hy - 2], start=180, end=360, fill=(35, 35, 35), width=4)
-        d.arc([hx + 6, hy - 12, hx + 18, hy - 2], start=180, end=360, fill=(35, 35, 35), width=4)
-        if frame_num == 1:
-            d.ellipse([hx - 10, hy + 8, hx + 10, hy + 22], fill=(195, 65, 65), outline=(35, 35, 35), width=3)
-        else:
-            d.arc([hx - 14, hy + 6, hx + 14, hy + 20], start=0, end=180, fill=(35, 35, 35), width=4)
+        d.rectangle([0, 0, w, h], fill=(24, 38, 68))
+        d.polygon([(220, 0), (360, 0), (490, h), (90, h)], fill=(42, 62, 102))
+        for r_i in range(28):
+            rx = (r_i * 73 + f_idx * 25) % w
+            ry = (r_i * 119 + f_idx * 95) % h
+            d.line([rx, ry, rx - 8, ry + 26], fill=(135, 175, 225), width=3)
 
-    # Escritorio marron
-    d.rectangle([75, 575, 285, 655], fill=(166, 112, 72), outline=(35, 35, 35), width=4)
-    # Laptop plateada sobre el escritorio
-    d.rounded_rectangle([125, 535, 225, 575], radius=6, fill=(215, 220, 228), outline=(35, 35, 35), width=4)
-    # Taza de cafe
-    d.rectangle([240, 550, 262, 575], fill=(250, 250, 250), outline=(35, 35, 35), width=3)
+    rebote = int(math.sin(f_idx * 1.4) * 5)
+    px = 365 if tipo_fondo == 1 else 290
+    py = 655 + rebote
 
-    # --- 5. PERRO COMPAÑERO CON LENTES OSCUROS (DERECHA) ---
-    dx, dy = 415, 555 + (-6 if frame_num == 1 else 0)
-    # Patitas
-    d.line([dx - 12, dy + 45, dx - 12, 655], fill=(35, 35, 35), width=5)
-    d.line([dx + 12, dy + 45, dx + 12, 655], fill=(35, 35, 35), width=5)
-    # Cuerpo perro marron
-    d.rounded_rectangle([dx - 22, dy - 10, dx + 22, dy + 50], radius=14, fill=(196, 128, 68), outline=(35, 35, 35), width=4)
-    # Bolso cruzado
-    d.line([dx - 18, dy - 5, dx + 18, dy + 35], fill=(40, 40, 40), width=5)
-    # Brazo animado del perro
-    gesto_perro = -32 if frame_num == 1 else 12
-    d.line([dx - 22, dy + 5, dx - 52, dy + gesto_perro], fill=(196, 128, 68), width=8)
-    # Cabeza y orejas
-    d.polygon([(dx - 20, dy - 42), (dx - 12, dy - 75), (dx - 2, dy - 42)], fill=(196, 128, 68), outline=(35, 35, 35))
-    d.polygon([(dx + 2, dy - 42), (dx + 12, dy - 75), (dx + 20, dy - 42)], fill=(196, 128, 68), outline=(35, 35, 35))
-    d.rounded_rectangle([dx - 24, dy - 48, dx + 24, dy - 8], radius=14, fill=(196, 128, 68), outline=(35, 35, 35), width=4)
-    # Lentes oscuros
-    d.rectangle([dx - 20, dy - 36, dx - 3, dy - 22], fill=(25, 25, 28))
-    d.rectangle([dx + 3, dy - 36, dx + 20, dy - 22], fill=(25, 25, 28))
-    d.line([dx - 3, dy - 32, dx + 3, dy - 32], fill=(25, 25, 28), width=3)
+    if emocion in ("victoria", "sorpresa") and tipo_fondo != 1:
+        d.polygon([(px - 30, py - 25), (px - 105, py + 115), (px - 20, py + 115)], fill=(205, 42, 42), outline=(25, 25, 25))
 
-    img.save(ruta_destino, "JPEG", quality=92)
+    d.rectangle([px - 28, py + 75, px - 4, py + 155], fill=(235, 232, 222), outline=(25, 25, 25), width=4)
+    d.rectangle([px + 4, py + 75, px + 28, py + 155], fill=(235, 232, 222), outline=(25, 25, 25), width=4)
+    d.pieslice([px - 38, py + 142, px - 2, py + 172], start=180, end=360, fill=(45, 32, 25), outline=(25, 25, 25), width=4)
+    d.pieslice([px + 2, py + 142, px + 38, py + 172], start=180, end=360, fill=(45, 32, 25), outline=(25, 25, 25), width=4)
+
+    d.rounded_rectangle([px - 36, py - 25, px + 36, py + 80], radius=12, fill=(38, 68, 155), outline=(25, 25, 25), width=4)
+    for by in [py - 5, py + 18, py + 41, py + 62]:
+        d.ellipse([px - 5, by - 4, px + 5, by + 4], fill=(245, 200, 55))
+    d.ellipse([px - 48, py - 30, px - 24, py - 12], fill=(245, 200, 55), outline=(25, 25, 25), width=3)
+    d.ellipse([px + 24, py - 30, px + 48, py - 12], fill=(245, 200, 55), outline=(25, 25, 25), width=3)
+
+    gesto_izq = int(math.sin(f_idx * 1.6) * 14)
+    d.line([px - 36, py - 10, px - 78, py + 35 + gesto_izq], fill=(38, 68, 155), width=14)
+    d.ellipse([px - 88, py + 25 + gesto_izq, px - 68, py + 45 + gesto_izq], fill=(235, 185, 145), outline=(25, 25, 25), width=3)
+
+    d.line([px + 36, py - 10, px + 62, py - 65], fill=(38, 68, 155), width=14)
+    sx, sy = px + 62, py - 65
+    d.polygon([(sx - 7, sy - 10), (sx + 7, sy - 10), (sx, sy - 235)], fill=(235, 240, 248), outline=(25, 25, 25))
+    d.line([sx - 24, sy - 10, sx + 24, sy - 10], fill=(245, 195, 50), width=8)
+    for est_y in [sy - 75, sy - 115, sy - 155]:
+        d.ellipse([sx - 4, est_y - 4, sx + 4, est_y + 4], fill=(245, 195, 50))
+    brillo_y = sy - 40 - (f_idx * 32)
+    d.ellipse([sx - 12, brillo_y - 12, sx + 12, brillo_y + 12], fill=(255, 255, 255))
+
+    hx, hy = px, py - 72
+    for rx_p, ry_p in [(-36, -24), (-22, -40), (0, -44), (22, -40), (36, -24), (-38, -4), (38, -4)]:
+        d.ellipse([hx + rx_p - 16, hy + ry_p - 16, hx + rx_p + 16, hy + ry_p + 16], fill=(42, 28, 22), outline=(25, 25, 25), width=3)
+    d.ellipse([hx - 36, hy - 36, hx + 36, hy + 36], fill=(235, 185, 145), outline=(25, 25, 25), width=4)
+
+    d.ellipse([hx - 22, hy - 14, hx - 4, hy + 6], fill=(255, 255, 255), outline=(25, 25, 25), width=3)
+    d.ellipse([hx + 4, hy - 14, hx + 22, hy + 6], fill=(255, 255, 255), outline=(25, 25, 25), width=3)
+    d.ellipse([hx - 16, hy - 8, hx - 8, hy], fill=(25, 25, 25))
+    d.ellipse([hx + 10, hy - 8, hx + 18, hy], fill=(25, 25, 25))
+
+    if f_idx % 2 == 1:
+        d.ellipse([hx - 10, hy + 12, hx + 10, hy + 26], fill=(185, 55, 55), outline=(25, 25, 25), width=3)
+    else:
+        d.arc([hx - 14, hy + 10, hx + 14, hy + 24], start=0, end=180, fill=(25, 25, 25), width=4)
+
+    if tipo_fondo == 1:
+        rx, ry = 175, 655 - rebote
+        d.rectangle([rx - 26, ry + 75, rx - 4, ry + 155], fill=(225, 222, 212), outline=(25, 25, 25), width=4)
+        d.rectangle([rx + 4, ry + 75, rx + 26, ry + 155], fill=(225, 222, 212), outline=(25, 25, 25), width=4)
+        d.rounded_rectangle([rx - 34, ry - 25, rx + 34, ry + 80], radius=12, fill=(215, 48, 48), outline=(25, 25, 25), width=4)
+        d.ellipse([rx - 34, ry - 108, rx + 34, ry - 40], fill=(242, 196, 162), outline=(25, 25, 25), width=4)
+        d.polygon([(rx - 20, ry - 105), (rx - 24, ry - 132), (rx - 8, ry - 116), (rx, ry - 136), (rx + 8, ry - 116), (rx + 24, ry - 132), (rx + 20, ry - 105)], fill=(248, 200, 50), outline=(25, 25, 25))
+        for s_i in range(3):
+            ang_s = f_idx * 0.9 + s_i * 2.1
+            sx_e = rx + int(math.cos(ang_s) * 48)
+            sy_e = ry - 135 + int(math.sin(ang_s) * 14)
+            d.ellipse([sx_e - 8, sy_e - 8, sx_e + 8, sy_e + 8], fill=(250, 210, 55), outline=(25, 25, 25), width=2)
+
+    f_banner = cargar_fuente(30)
+    bbox = d.textbbox((0, 0), banner, font=f_banner)
+    tw = bbox[2] - bbox[0]
+    th = bbox[3] - bbox[1]
+    pad_x, pad_y = 24, 14
+    bx1 = (w - tw) // 2 - pad_x
+    by1 = 295
+    bx2 = (w + tw) // 2 + pad_x
+    by2 = by1 + th + pad_y * 2
+
+    es_rojo = idx % 2 == 1
+    bg_ban = (212, 42, 42) if es_rojo else (255, 255, 255)
+    txt_ban = (255, 255, 255) if es_rojo else (25, 25, 25)
+
+    d.rounded_rectangle([bx1 + 5, by1 + 6, bx2 + 5, by2 + 6], radius=12, fill=(20, 20, 20))
+    d.rounded_rectangle([bx1, by1, bx2, by2], radius=12, fill=bg_ban, outline=(20, 20, 20), width=5)
+    d.text(((w - tw) // 2, by1 + pad_y - 3), banner, fill=txt_ban, font=f_banner)
+
+    img.save(ruta_destino, "JPEG", quality=90)
 
 def generar_short(chat_id, tema):
     work_dir = f"/tmp/job_{chat_id}_{int(time.time())}"
@@ -264,19 +257,20 @@ def generar_short(chat_id, tema):
 
         clips = []
         for i, esc in enumerate(escenas):
-            f0 = f"{work_dir}/img_{i}_0.jpg"
-            f1 = f"{work_dir}/img_{i}_1.jpg"
-            dibujar_escena_skillpedia(f0, i, esc["emocion"], esc["etiqueta"], 0)
-            dibujar_escena_skillpedia(f1, i, esc["emocion"], esc["etiqueta"], 1)
+            for f_num in range(6):
+                f_path = f"{work_dir}/img_{i}_{f_num}.jpg"
+                dibujar_escena_quecurioso(f_path, i, esc["banner"], esc["emocion"], f_num)
 
             clip_path = f"{work_dir}/clip_{i}.mp4"
-            filtro_anim = (
-                "fps=16,crop=540:960:x='20+10*sin(t*1.5)':y='35+8*cos(t*1.2)'"
-            )
+            if i % 2 == 1:
+                filtro_cam = "fps=18,crop=510:906:x='35+12*sin(t*1.6)':y='55+10*cos(t*1.3)',scale=540:960"
+            else:
+                filtro_cam = "fps=18,crop=540:960:x='20+8*sin(t*1.4)':y='35+8*cos(t*1.2)'"
+
             subprocess.run([
-                "ffmpeg", "-y", "-stream_loop", "-1", "-framerate", "4",
+                "ffmpeg", "-y", "-stream_loop", "-1", "-framerate", "5",
                 "-i", f"{work_dir}/img_{i}_%d.jpg",
-                "-vf", filtro_anim,
+                "-vf", filtro_cam,
                 "-c:v", "libx264", "-preset", "ultrafast",
                 "-threads", "1", "-t", str(dur_escena), "-pix_fmt", "yuv420p", clip_path
             ], check=True)
@@ -294,23 +288,22 @@ def generar_short(chat_id, tema):
         ], check=True)
 
         video_final = f"{work_dir}/final.mp4"
-        # Subtitulos abajo limpios estilo @skillpedia.es (letra negra nitida debajo de la linea del suelo)
         estilo_subs = (
-            "FontName=DejaVu Sans,FontSize=21,Bold=1,"
-            "PrimaryColour=&H001E1E1E,OutlineColour=&H00FFFFFF,"
-            "BorderStyle=1,Outline=2,Shadow=0,Alignment=2,MarginV=235"
+            "FontName=DejaVu Sans,FontSize=23,Bold=1,"
+            "PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,"
+            "BorderStyle=1,Outline=3,Shadow=1,Alignment=6,MarginV=145"
         )
         subprocess.run([
             "ffmpeg", "-y", "-i", video_sin_subs,
             "-vf", f"subtitles={ruta_srt}:force_style='{estilo_subs}'",
-            "-c:v", "libx264", "-preset", "ultrafast", "-threads", "1",
-            "-c:a", "copy", video_final
+            "-c:v", "libx264", "-preset", "ultrafast", "-crf", "28",
+            "-threads", "1", "-c:a", "copy", video_final
         ], check=True)
 
         with open(video_final, "rb") as f:
             requests.post(
                 f"https://api.telegram.org/bot{BOT_TOKEN}/sendVideo",
-                data={"chat_id": chat_id, "caption": f"Short animado listo (1 min): {tema}"},
+                data={"chat_id": chat_id, "caption": f"Short estilo Qué Curioso listo: {tema}"},
                 files={"video": f},
                 timeout=120
             )
