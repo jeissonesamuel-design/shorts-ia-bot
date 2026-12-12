@@ -1,6 +1,7 @@
 import os
 import json
 import math
+import shutil
 import asyncio
 import urllib.parse
 import subprocess
@@ -67,7 +68,6 @@ def obtener_escenas(tema):
     prompt_sistema = (
         f"Escribe una historia real continua, lineal y bien cerrada de 60 segundos (unas 180 palabras) para TikTok sobre: '{tema}'. "
         "REGLA CRITICA: Cuenta UNA SOLA anécdota o suceso de principio a fin con hilo conductor. NO saltes de un dato a otro ni dejes ideas a medias. "
-        "Estructura obligatoria: Escenas 1-3 gancho y contexto; Escenas 4-9 desarrollo paso a paso del conflicto; Escenas 10-13 climax y resolucion concreta; Escenas 14-15 moraleja final y llamado a comentar. "
         "Responde SOLO en JSON valido sin texto extra: "
         '{"escenas": [{"narracion": "oracion conectada con la anterior (12-14 palabras)", "banner": "TITULO EN MAYUSCULAS DE 2 O 3 PALABRAS", "escena": "palacio"}]} '
         "Usa exactamente 15 escenas. En escena usa solo: palacio, barco, congreso, puente, vitrina, lluvia, rayos_amarillos, rayos_rojos."
@@ -80,7 +80,7 @@ def obtener_escenas(tema):
     ]
     for _ in range(2):
         try:
-            resp_txt = requests.get(url_texto, timeout=35).text.strip()
+            resp_txt = requests.get(url_texto, timeout=30).text.strip()
             ini_obj = resp_txt.find("{")
             fin_obj = resp_txt.rfind("}") + 1
             if ini_obj != -1 and fin_obj > ini_obj:
@@ -146,7 +146,7 @@ def dibujar_sunburst(d, w, h, c1, c2, angulo_offset):
         d.polygon([p1, p2, p3], fill=color)
 
 def dibujar_personaje_principal(d, px, py, f_idx, con_capa=True, con_espada=True):
-    rebote = int(math.sin(f_idx * 1.1) * 4)
+    rebote = int(math.sin(f_idx * 1.5) * 5)
     py = py + rebote
 
     if con_capa:
@@ -163,7 +163,7 @@ def dibujar_personaje_principal(d, px, py, f_idx, con_capa=True, con_espada=True
     d.ellipse([px - 48, py - 30, px - 24, py - 12], fill=(245, 200, 55), outline=(25, 25, 25), width=3)
     d.ellipse([px + 24, py - 30, px + 48, py - 12], fill=(245, 200, 55), outline=(25, 25, 25), width=3)
 
-    gesto_izq = int(math.sin(f_idx * 1.3) * 14)
+    gesto_izq = int(math.sin(f_idx * 1.8) * 16)
     d.line([px - 36, py - 10, px - 78, py + 35 + gesto_izq], fill=(38, 68, 155), width=14)
     d.ellipse([px - 88, py + 25 + gesto_izq, px - 68, py + 45 + gesto_izq], fill=(235, 185, 145), outline=(25, 25, 25), width=3)
 
@@ -174,7 +174,7 @@ def dibujar_personaje_principal(d, px, py, f_idx, con_capa=True, con_espada=True
         d.line([sx - 24, sy - 10, sx + 24, sy - 10], fill=(245, 195, 50), width=8)
         for est_y in [sy - 75, sy - 115, sy - 155]:
             d.ellipse([sx - 4, est_y - 4, sx + 4, est_y + 4], fill=(245, 195, 50))
-        brillo_y = sy - 35 - ((f_idx % 8) * 24)
+        brillo_y = sy - 35 - ((f_idx % 4) * 48)
         d.ellipse([sx - 11, brillo_y - 11, sx + 11, brillo_y + 11], fill=(255, 255, 255))
     else:
         d.line([px + 36, py - 10, px + 76, py + 35 - gesto_izq], fill=(38, 68, 155), width=14)
@@ -201,7 +201,7 @@ def dibujar_escena_identica(ruta_destino, idx, banner, tipo_escena, f_idx):
 
     if "palacio" in tipo_escena:
         d.rectangle([0, 0, w, h], fill=(125, 192, 245))
-        d.ellipse([420 + f_idx * 3, 75, 520 + f_idx * 3, 145], fill=(255, 255, 255))
+        d.ellipse([420 + f_idx * 5, 75, 520 + f_idx * 5, 145], fill=(255, 255, 255))
         d.polygon([(30, 390), (290, 240), (550, 390)], fill=(242, 224, 192), outline=(45, 45, 45))
         d.ellipse([265, 305, 315, 355], fill=(242, 192, 55), outline=(45, 45, 45), width=4)
         d.rectangle([30, 390, 550, 750], fill=(246, 232, 206), outline=(45, 45, 45), width=4)
@@ -221,29 +221,29 @@ def dibujar_escena_identica(ruta_destino, idx, banner, tipo_escena, f_idx):
         d.ellipse([rx - 34, ry - 108, rx + 34, ry - 40], fill=(242, 196, 162), outline=(25, 25, 25), width=4)
         d.polygon([(rx - 20, ry - 105), (rx - 24, ry - 132), (rx - 8, ry - 116), (rx, ry - 136), (rx + 8, ry - 116), (rx + 24, ry - 132), (rx + 20, ry - 105)], fill=(248, 200, 50), outline=(25, 25, 25))
         for s_i in range(3):
-            ang_s = f_idx * 0.8 + s_i * 2.1
+            ang_s = f_idx * 1.2 + s_i * 2.1
             sx_e = rx + int(math.cos(ang_s) * 48)
             sy_e = ry - 135 + int(math.sin(ang_s) * 14)
             d.ellipse([sx_e - 8, sy_e - 8, sx_e + 8, sy_e + 8], fill=(250, 210, 55), outline=(25, 25, 25), width=2)
 
     elif "barco" in tipo_escena:
-        for y in range(0, 580, 6):
+        for y in range(0, 580, 10):
             t = y / 580.0
             r = int(115 * (1 - t) + 245 * t)
             g = int(175 * (1 - t) + 205 * t)
             b = int(225 * (1 - t) + 145 * t)
-            d.rectangle([0, y, w, y + 6], fill=(r, g, b))
+            d.rectangle([0, y, w, y + 10], fill=(r, g, b))
         d.rectangle([0, 580, w, h], fill=(32, 118, 188))
-        for wy in range(610, h, 45):
-            for wx in range(30, w - 40, 95):
-                ox = (wx + f_idx * 12) % (w - 40)
+        for wy in range(610, h, 55):
+            for wx in range(30, w - 40, 105):
+                ox = (wx + f_idx * 18) % (w - 40)
                 d.line([ox, wy, ox + 32, wy], fill=(145, 215, 250), width=4)
         d.pieslice([-60, 515, 190, 645], start=180, end=360, fill=(85, 175, 75), outline=(35, 35, 35), width=4)
         d.line([75, 520, 60, 415], fill=(135, 85, 45), width=10)
         for ang_p in [-2.5, -1.8, -0.8, -0.2]:
             d.line([60, 415, 60 + int(math.cos(ang_p) * 55), 415 + int(math.sin(ang_p) * 35)], fill=(65, 155, 65), width=8)
-        bx = 210 + f_idx * 10
-        by = 560 + int(math.sin(f_idx) * 4)
+        bx = 210 + f_idx * 16
+        by = 560 + int(math.sin(f_idx * 1.5) * 5)
         d.rectangle([bx + 45, by - 135, bx + 53, by], fill=(95, 60, 35))
         d.rectangle([bx + 115, by - 155, bx + 123, by], fill=(95, 60, 35))
         d.polygon([(bx + 53, by - 130), (bx + 108, by - 95), (bx + 53, by - 35)], fill=(250, 250, 248), outline=(35, 35, 35))
@@ -287,23 +287,11 @@ def dibujar_escena_identica(ruta_destino, idx, banner, tipo_escena, f_idx):
     elif "lluvia" in tipo_escena:
         d.rectangle([0, 0, w, h], fill=(24, 38, 68))
         d.polygon([(220, 0), (360, 0), (480, h), (100, h)], fill=(42, 62, 102))
-        for r_i in range(30):
-            rx = (r_i * 73 + f_idx * 22) % w
-            ry = (r_i * 119 + f_idx * 85) % h
+        for r_i in range(25):
+            rx = (r_i * 73 + f_idx * 35) % w
+            ry = (r_i * 119 + f_idx * 120) % h
             d.line([rx, ry, rx - 8, ry + 26], fill=(135, 175, 225), width=3)
         dibujar_personaje_principal(d, 290, 650, f_idx, con_capa=False, con_espada=False)
 
     elif "rayos_rojos" in tipo_escena:
-        dibujar_sunburst(d, w, h, (218, 88, 62), (188, 62, 42), -f_idx * 0.03)
-        dibujar_personaje_principal(d, 290, 660, f_idx, con_capa=True, con_espada=True)
-
-    else:
-        dibujar_sunburst(d, w, h, (248, 192, 52), (235, 138, 38), f_idx * 0.03)
-        dibujar_personaje_principal(d, 290, 660, f_idx, con_capa=True, con_espada=True)
-
-    f_banner = cargar_fuente(30)
-    bbox = d.textbbox((0, 0), banner, font=f_banner)
-    tw = bbox[2] - bbox[0]
-    th = bbox[3] - bbox[1]
-    pad_x, pad_y = 24, 14
-    bx1 = (
+        dibujar_sunburst(d, w, h, (218, 88, 62), (188, 62, 42), -f_idx * 0.05)
