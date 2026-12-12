@@ -14,8 +14,14 @@ app = Flask(__name__)
 BOT_TOKEN = "9103296553:AAH8ZMBJbT-3_EMSBLKle9vWFNaeo8TmMlE"
 VOZ = "es-MX-JorgeNeural"
 
+ESTILO_VISUAL = (
+    "2d animated storytime youtube style, simple cute white round-head stickman character "
+    "with black stick arms and legs, expressive cartoon face, standing in a detailed 2d hand-painted "
+    "cartoon background, vibrant colors, clean digital illustration, no text, no watermark"
+)
+
 async def crear_audio(texto, ruta_mp3):
-    communicate = edge_tts.Communicate(texto, VOZ, rate="+8%")
+    communicate = edge_tts.Communicate(texto, VOZ, rate="+12%")
     await communicate.save(ruta_mp3)
 
 def formato_tiempo_srt(segundos):
@@ -25,11 +31,27 @@ def formato_tiempo_srt(segundos):
     milis = int((segundos - int(segundos)) * 1000)
     return f"{horas:02d}:{minutos:02d}:{segs:02d},{milis:03d}"
 
+def generar_srt_dinamico(escenas, dur_escena, ruta_srt):
+    with open(ruta_srt, "w", encoding="utf-8") as f:
+        contador = 1
+        for idx, esc in enumerate(escenas):
+            inicio_esc = idx * dur_escena
+            palabras = esc["narracion"].split()
+            bloques = [" ".join(palabras[i:i+2]) for i in range(0, len(palabras), 2)]
+            if not bloques:
+                continue
+            dur_bloque = dur_escena / len(bloques)
+            for b_idx, bloque in enumerate(bloques):
+                t_ini = formato_tiempo_srt(inicio_esc + b_idx * dur_bloque)
+                t_fin = formato_tiempo_srt(inicio_esc + (b_idx + 1) * dur_bloque)
+                f.write(f"{contador}\n{t_ini} --> {t_fin}\n{bloque}\n\n")
+                contador += 1
+
 def obtener_escenas(tema):
     prompt_sistema = (
-        f"Crea un guion viral de 25 segundos para TikTok sobre: '{tema}'. "
-        "Responde SOLO en JSON valido sin texto extra con este formato: "
-        '{"escenas": [{"narracion": "frase corta en espanol", "imagen": "cinematic visual prompt in english"}]} '
+        f"Crea un guion estilo storytime viral y gracioso de 25 segundos para TikTok sobre: '{tema}'. "
+        "Responde SOLO en JSON valido sin texto extra: "
+        '{"escenas": [{"narracion": "frase corta dinamica en espanol", "imagen": "stickman character action and cartoon background description in english"}]} '
         "Exactamente 5 escenas."
     )
     url_texto = "https://text.pollinations.ai/" + urllib.parse.quote(prompt_sistema)
@@ -38,47 +60,32 @@ def obtener_escenas(tema):
             resp_txt = requests.get(url_texto, timeout=30).text.strip()
             ini_obj = resp_txt.find("{")
             fin_obj = resp_txt.rfind("}") + 1
-            ini_arr = resp_txt.find("[")
-            fin_arr = resp_txt.rfind("]") + 1
-
-            lista = []
             if ini_obj != -1 and fin_obj > ini_obj:
                 data = json.loads(resp_txt[ini_obj:fin_obj])
-                for clave in ["escenas", "scenes", "guion", "script", "items"]:
-                    if clave in data and isinstance(data[clave], list):
-                        lista = data[clave]
-                        break
-                if not lista:
-                    for v in data.values():
-                        if isinstance(v, list):
-                            lista = v
-                            break
-            elif ini_arr != -1 and fin_arr > ini_arr:
-                lista = json.loads(resp_txt[ini_arr:fin_arr])
-
-            escenas_limpias = []
-            for item in lista[:5]:
-                if isinstance(item, dict):
-                    narr = item.get("narracion") or item.get("narration") or item.get("texto") or item.get("text")
-                    img = item.get("imagen") or item.get("image") or item.get("prompt") or f"cinematic dark scene about {tema}"
-                    if narr:
-                        escenas_limpias.append({"narracion": str(narr), "imagen": str(img)})
-            if len(escenas_limpias) >= 3:
-                return escenas_limpias
+                lista = data.get("escenas") or next((v for v in data.values() if isinstance(v, list)), [])
+                escenas_limpias = []
+                for item in lista[:5]:
+                    if isinstance(item, dict):
+                        narr = item.get("narracion") or item.get("narration") or item.get("text")
+                        img = item.get("imagen") or item.get("image") or f"stickman character explaining {tema}"
+                        if narr:
+                            escenas_limpias.append({"narracion": str(narr), "imagen": str(img)})
+                if len(escenas_limpias) >= 3:
+                    return escenas_limpias
         except Exception:
             time.sleep(1)
 
     return [
-        {"narracion": f"Lo que nadie te cuenta sobre {tema}.", "imagen": f"cinematic mysterious dark background about {tema}"},
-        {"narracion": "El primer dato te dejara pensando toda la noche.", "imagen": "dramatic cosmic glowing nebula ultra detailed"},
-        {"narracion": "Los expertos descubrieron algo que cambia todo lo que sabias.", "imagen": "futuristic scientific discovery dark aesthetic"},
-        {"narracion": "Y lo mas impactante ocurre cuando miras los detalles ocultos.", "imagen": "mysterious close up dramatic shadows cinematic"},
-        {"narracion": "Guarda este video y comenta si ya lo sabias.", "imagen": "epic cinematic finale glowing light dark background"}
+        {"narracion": f"Esto es lo que nadie te explica sobre {tema}.", "imagen": "stickman character looking shocked in a cozy room"},
+        {"narracion": "Todo empieza cuando crees que tienes el control.", "imagen": "stickman character holding a mug smiling happily"},
+        {"narracion": "Pero de repente pasa algo completamente inesperado.", "imagen": "stickman character panicking with wide eyes dramatic scene"},
+        {"narracion": "Y ahi es cuando entiendes toda la verdad.", "imagen": "stickman character pointing at a glowing board"},
+        {"narracion": "Comenta si alguna vez te paso algo asi.", "imagen": "stickman character waving goodbye smiling"}
     ]
 
 def descargar_imagen_segura(prompt_eng, ruta_destino, semilla):
-    prompt_cod = urllib.parse.quote(prompt_eng + ", vertical 9:16, cinematic lighting, no text")
-    url = f"https://image.pollinations.ai/prompt/{prompt_cod}?width=540&height=960&nologo=true&seed={semilla}&model=flux"
+    prompt_completo = urllib.parse.quote(f"{prompt_eng}, {ESTILO_VISUAL}")
+    url = f"https://image.pollinations.ai/prompt/{prompt_completo}?width=540&height=960&nologo=true&seed={semilla}&model=flux"
     headers = {"User-Agent": "Mozilla/5.0"}
     for _ in range(2):
         try:
@@ -92,7 +99,7 @@ def descargar_imagen_segura(prompt_eng, ruta_destino, semilla):
             pass
         time.sleep(1)
     subprocess.run([
-        "ffmpeg", "-y", "-f", "lavfi", "-i", "color=c=0x10141f:s=540x960:d=1",
+        "ffmpeg", "-y", "-f", "lavfi", "-i", "color=c=0x1e2433:s=540x960:d=1",
         "-frames:v", "1", ruta_destino
     ], check=True)
     return False
@@ -115,22 +122,23 @@ def generar_short(chat_id, tema):
         dur_escena = duracion_total / len(escenas)
 
         ruta_srt = f"{work_dir}/subs.srt"
-        with open(ruta_srt, "w", encoding="utf-8") as f:
-            for idx, esc in enumerate(escenas):
-                t_ini = formato_tiempo_srt(idx * dur_escena)
-                t_fin = formato_tiempo_srt((idx + 1) * dur_escena)
-                f.write(f"{idx+1}\n{t_ini} --> {t_fin}\n{esc['narracion']}\n\n")
+        generar_srt_dinamico(escenas, dur_escena, ruta_srt)
 
         clips = []
         for i, esc in enumerate(escenas):
             img_path = f"{work_dir}/img_{i}.jpg"
-            descargar_imagen_segura(esc["imagen"], img_path, i + 60)
+            descargar_imagen_segura(esc["imagen"], img_path, i + 100)
 
             clip_path = f"{work_dir}/clip_{i}.mp4"
+            # Paneo rapido sin zoompan para mantener el render en pocos segundos
+            filtro_paneo = (
+                "scale=580:1030:force_original_aspect_ratio=increase,"
+                "crop=540:960:x='20+18*sin(t*1.5)':y='35+15*cos(t*1.2)'"
+            )
             subprocess.run([
                 "ffmpeg", "-y", "-loop", "1", "-framerate", "15", "-i", img_path,
-                "-vf", "scale=540:960:force_original_aspect_ratio=increase,crop=540:960",
-                "-c:v", "libx264", "-preset", "ultrafast", "-tune", "stillimage",
+                "-vf", filtro_paneo,
+                "-c:v", "libx264", "-preset", "ultrafast",
                 "-threads", "1", "-t", str(dur_escena), "-pix_fmt", "yuv420p", clip_path
             ], check=True)
             clips.append(clip_path)
@@ -147,7 +155,11 @@ def generar_short(chat_id, tema):
         ], check=True)
 
         video_final = f"{work_dir}/final.mp4"
-        estilo_subs = "FontName=DejaVu Sans,FontSize=15,PrimaryColour=&H0000FFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=2,Alignment=2,MarginV=55"
+        estilo_subs = (
+            "FontName=DejaVu Sans,FontSize=23,Bold=1,"
+            "PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,"
+            "BorderStyle=1,Outline=3,Shadow=1,Alignment=10"
+        )
         subprocess.run([
             "ffmpeg", "-y", "-i", video_sin_subs,
             "-vf", f"subtitles={ruta_srt}:force_style='{estilo_subs}'",
@@ -158,7 +170,7 @@ def generar_short(chat_id, tema):
         with open(video_final, "rb") as f:
             requests.post(
                 f"https://api.telegram.org/bot{BOT_TOKEN}/sendVideo",
-                data={"chat_id": chat_id, "caption": f"Short viral listo sobre: {tema}"},
+                data={"chat_id": chat_id, "caption": f"Storytime animado listo: {tema}"},
                 files={"video": f},
                 timeout=120
             )
