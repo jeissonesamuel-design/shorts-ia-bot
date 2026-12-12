@@ -304,7 +304,7 @@ def dibujar_objetos_escena(d, w, h, escena, objeto, fase):
     elif escena == "escritorio":
         d.rectangle([0, 0, w, h], fill=(72, 82, 100))
         d.rectangle([0, 710, w, h], fill=(112, 82, 58))
-        d.line([0, 710, w, 710], fill=(22, 22, 22), widt=4)
+        d.line([0, 710, w, 710], fill=(22, 22, 22), width=4)
         d.rectangle([335, 625, 520, 710], fill=(138, 98, 66), outline=(22, 22, 22), width=4)
         d.polygon([(370, 625), (385, 555), (475, 555), (460, 625)], fill=(45, 52, 65), outline=(22, 22, 22))
         d.rectangle([355, 620, 480, 628], fill=(195, 202, 212), outline=(22, 22, 22), width=2)
