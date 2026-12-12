@@ -30,59 +30,66 @@ def formato_tiempo_srt(segundos):
     return f"{horas:02d}:{minutos:02d}:{segs:02d},{milis:03d}"
 
 
-async def crear_audio_y_tiempos(texto, ruta_mp3):
-    communicate = edge_tts.Communicate(texto, VOZ_PRINCIPAL, rate="+15%", pitch="+2Hz")
-    palabras_tiempo = []
-    with open(ruta_mp3, "wb") as f:
-        async for chunk in communicate.stream():
-            if chunk["type"] == "audio":
-                f.write(chunk["data"])
-            elif chunk["type"] == "WordBoundary":
-                ini = chunk["offset"] / 10_000_000.0
-                dur = chunk["duration"] / 10_000_000.0
-                palabras_tiempo.append((chunk["text"], ini, ini + dur))
-    return palabras_tiempo
+async def crear_audios_por_escena(escenas, work_dir):
+    rutas_mp3 = []
+    for i, esc in enumerate(escenas):
+        ruta = f"{work_dir}/voz_{i}.mp3"
+        communicate = edge_tts.Communicate(esc["narracion"], VOZ_PRINCIPAL, rate="+14%", pitch="+2Hz")
+        await communicate.save(ruta)
+        rutas_mp3.append(ruta)
+    return rutas_mp3
 
 
-def generar_srt_sincronizado(palabras_tiempo, guion_completo, duracion_total, ruta_srt):
+def obtener_duracion_audio(ruta_audio):
+    probe = subprocess.check_output([
+        "ffprobe", "-v", "error", "-show_entries", "format=duration",
+        "-of", "default=noprint_wrappers=1:nokey=1", ruta_audio
+    ]).decode().strip()
+    return float(probe)
+
+
+def generar_srt_por_escena(escenas, duraciones_escenas, ruta_srt):
     with open(ruta_srt, "w", encoding="utf-8") as f:
         contador = 1
-        if palabras_tiempo and len(palabras_tiempo) >= 5:
-            for i in range(0, len(palabras_tiempo), 2):
-                grupo = palabras_tiempo[i:i + 2]
-                t_ini = grupo[0][1]
-                t_fin = grupo[-1][2]
-                if i + 2 < len(palabras_tiempo):
-                    t_fin = min(palabras_tiempo[i + 2][1], t_fin + 0.12)
-                if t_fin <= t_ini:
-                    t_fin = t_ini + 0.25
-                p1 = grupo[0][0].upper()
-                if len(grupo) == 2:
-                    p2 = grupo[1][0].upper()
-                    linea = f"{p1} {{\\c&H0033DDFF&}}{p2}{{\\c&H00FFFFFF&}}"
-                else:
-                    linea = p1
-                f.write(f"{contador}\n{formato_tiempo_srt(t_ini)} --> {formato_tiempo_srt(t_fin)}\n{linea}\n\n")
-                contador += 1
-        else:
-            palabras = guion_completo.upper().split()
+        tiempo_acumulado = 0.0
+
+        for idx, esc in enumerate(escenas):
+            dur_esc = duraciones_escenas[idx]
+            palabras = esc["narracion"].upper().split()
             bloques = [" ".join(palabras[i:i + 2]) for i in range(0, len(palabras), 2)]
-            dur_b = duracion_total / max(1, len(bloques))
-            for idx, b in enumerate(bloques):
-                partes = b.split()
-                linea = f"{partes[0]} {{\\c&H0033DDFF&}}{partes[1]}{{\\c&H00FFFFFF&}}" if len(partes) == 2 else b
-                f.write(f"{contador}\n{formato_tiempo_srt(idx * dur_b)} --> {formato_tiempo_srt((idx + 1) * dur_b)}\n{linea}\n\n")
-                contador += 1
+
+            if bloques:
+                # Ponderar duración de cada bloque según longitud real en letras (más fiel al habla)
+                pesos = [max(2, len(b.replace(" ", ""))) for b in bloques]
+                suma_pesos = float(sum(pesos))
+                t_cursor = tiempo_acumulado
+
+                for b_idx, bloque in enumerate(bloques):
+                    dur_b = dur_esc * (pesos[b_idx] / suma_pesos)
+                    t_ini = t_cursor
+                    t_fin = t_cursor + dur_b
+                    t_cursor = t_fin
+
+                    partes = bloque.split()
+                    if len(partes) >= 2:
+                        linea = f"{partes[0]} {{\\c&H0033DDFF&}}{partes[1]}{{\\c&H00FFFFFF&}}"
+                    else:
+                        linea = bloque
+
+                    f.write(f"{contador}\n{formato_tiempo_srt(t_ini)} --> {formato_tiempo_srt(t_fin)}\n{linea}\n\n")
+                    contador += 1
+
+            tiempo_acumulado += dur_esc
 
 
-def generar_sfx_y_mezcla(ruta_voz_mp3, num_escenas, duracion_total, work_dir, ruta_audio_final):
+def generar_sfx_y_mezcla(ruta_voz_mp3, duraciones_escenas, duracion_total, work_dir, ruta_audio_final):
     sr = 22050
     total_samples = int(duracion_total * sr)
-    dur_esc = duracion_total / max(1, num_escenas)
     sfx_buf = [0.0] * total_samples
 
-    for i in range(num_escenas):
-        t0 = int(i * dur_esc * sr)
+    t_marca = 0.0
+    for i, dur_esc in enumerate(duraciones_escenas):
+        t0 = int(t_marca * sr)
         tipo = i % 3
         if tipo == 0:
             for n in range(int(0.20 * sr)):
@@ -91,7 +98,7 @@ def generar_sfx_y_mezcla(ruta_voz_mp3, num_escenas, duracion_total, work_dir, ru
                 t = n / sr
                 env = math.exp(-t * 16.0)
                 freq = 920.0 if t < 0.07 else 1380.0
-                sfx_buf[t0 + n] += 0.17 * env * math.sin(2 * math.pi * freq * t)
+                sfx_buf[t0 + n] += 0.16 * env * math.sin(2 * math.pi * freq * t)
         elif tipo == 1:
             for n in range(int(0.18 * sr)):
                 if t0 + n >= total_samples:
@@ -100,7 +107,7 @@ def generar_sfx_y_mezcla(ruta_voz_mp3, num_escenas, duracion_total, work_dir, ru
                 env = math.sin(math.pi * (t / 0.18))
                 ruido = random.uniform(-1.0, 1.0)
                 tono = math.sin(2 * math.pi * (240 + 420 * (t / 0.18)) * t)
-                sfx_buf[t0 + n] += 0.11 * env * (0.5 * ruido + 0.5 * tono)
+                sfx_buf[t0 + n] += 0.10 * env * (0.5 * ruido + 0.5 * tono)
         else:
             for n in range(int(0.22 * sr)):
                 if t0 + n >= total_samples:
@@ -108,12 +115,13 @@ def generar_sfx_y_mezcla(ruta_voz_mp3, num_escenas, duracion_total, work_dir, ru
                 t = n / sr
                 env = math.exp(-t * 14.0)
                 f1 = 1046.5 if t < 0.09 else 1567.98
-                sfx_buf[t0 + n] += 0.15 * env * math.sin(2 * math.pi * f1 * t)
+                sfx_buf[t0 + n] += 0.14 * env * math.sin(2 * math.pi * f1 * t)
+        t_marca += dur_esc
 
     for n in range(total_samples):
         t = n / sr
         pulso = math.exp(-((t % 0.45) * 15.0))
-        bajo = 0.028 * pulso * math.sin(2 * math.pi * 65.4 * t)
+        bajo = 0.025 * pulso * math.sin(2 * math.pi * 65.4 * t)
         sfx_buf[n] = max(-0.95, min(0.95, sfx_buf[n] + bajo))
 
     ruta_sfx_wav = f"{work_dir}/sfx.wav"
@@ -197,7 +205,6 @@ def obtener_escenas(tema):
         except Exception:
             time.sleep(1.5)
 
-    # Respaldo de 12 escenas (~175 palabras = ~58 segundos) con objetos sincronizados
     t_low = tema.lower()
     if any(k in t_low for k in ["videojuego", "consola", "30", "joven", "gamer"]):
         return [
@@ -260,31 +267,23 @@ def dibujar_extremidad(d, x1, y1, ang1_deg, largo1, ang2_deg, largo2, grosor, co
 
 
 def dibujar_objetos_escena(d, w, h, escena, objeto, fase):
-    # Escenarios limpios y temáticos (sin gráficas de barras genéricas)
     if escena == "sala_gamer":
-        # Pared cálida de sala, repisa y televisor gamer a la derecha
         d.rectangle([0, 0, w, h], fill=(66, 74, 92))
         d.rectangle([0, 710, w, h], fill=(108, 78, 56))
         d.line([0, 710, w, 710], fill=(22, 22, 22), width=4)
-        # Mueble de TV a la derecha
         d.rectangle([335, 610, 520, 710], fill=(82, 58, 42), outline=(22, 22, 22), width=4)
-        # Televisor
         d.rectangle([345, 455, 510, 585], fill=(20, 24, 32), outline=(22, 22, 22), width=4)
         d.rectangle([418, 585, 438, 610], fill=(35, 35, 40), outline=(22, 22, 22), width=3)
         if objeto == "consola":
-            # Pantalla encendida con escena de juego animado y consola en el mueble
             d.rectangle([356, 466, 499, 574], fill=(42, 145, 225))
             bx = 385 + int(math.sin(fase * 2) * 35)
             d.ellipse([bx - 12, 505, bx + 12, 529], fill=(250, 210, 45), outline=(22, 22, 22), width=2)
-            # Consola blanca/negra sobre el mueble
             d.rounded_rectangle([365, 592, 465, 610], radius=5, fill=(242, 244, 248), outline=(22, 22, 22), width=3)
             d.line([375, 598, 455, 598], fill=(45, 165, 245), width=3)
         else:
-            # Pantalla apagada
             d.rectangle([356, 466, 499, 574], fill=(34, 38, 48))
 
         if objeto == "caja_consola":
-            # Caja de cartón en el suelo a la izquierda con la consola dentro
             d.rectangle([34, 615, 168, 710], fill=(198, 152, 98), outline=(22, 22, 22), width=4)
             d.polygon([(34, 615), (14, 592), (88, 592), (100, 615)], fill=(214, 168, 112), outline=(22, 22, 22))
             d.polygon([(100, 615), (114, 592), (186, 592), (168, 615)], fill=(214, 168, 112), outline=(22, 22, 22))
@@ -294,12 +293,10 @@ def dibujar_objetos_escena(d, w, h, escena, objeto, fase):
         d.rectangle([0, 0, w, h], fill=(44, 52, 72))
         d.rectangle([0, 710, w, h], fill=(88, 66, 50))
         d.line([0, 710, w, 710], fill=(22, 22, 22), width=4)
-        # Cama a la izquierda
         d.rectangle([24, 595, 205, 710], fill=(120, 78, 52), outline=(22, 22, 22), width=4)
         d.rectangle([24, 540, 44, 710], fill=(98, 62, 42), outline=(22, 22, 22), width=4)
         d.rectangle([44, 608, 205, 658], fill=(75, 132, 205), outline=(22, 22, 22), width=3)
         d.rounded_rectangle([48, 586, 102, 612], radius=8, fill=(245, 245, 248), outline=(22, 22, 22), width=3)
-        # Reloj despertador o de pared
         d.ellipse([385, 280, 475, 370], fill=(248, 248, 248), outline=(22, 22, 22), width=4)
         d.line([430, 325, 430, 294], fill=(22, 22, 22), width=4)
         d.line([430, 325, 456, 325], fill=(215, 45, 45), width=4)
@@ -307,13 +304,10 @@ def dibujar_objetos_escena(d, w, h, escena, objeto, fase):
     elif escena == "escritorio":
         d.rectangle([0, 0, w, h], fill=(72, 82, 100))
         d.rectangle([0, 710, w, h], fill=(112, 82, 58))
-        d.line([0, 710, w, 710], fill=(22, 22, 22), width=4)
-        # Escritorio con laptop y libros a la derecha
+        d.line([0, 710, w, 710], fill=(22, 22, 22), widt=4)
         d.rectangle([335, 625, 520, 710], fill=(138, 98, 66), outline=(22, 22, 22), width=4)
-        # Laptop abierta
         d.polygon([(370, 625), (385, 555), (475, 555), (460, 625)], fill=(45, 52, 65), outline=(22, 22, 22))
         d.rectangle([355, 620, 480, 628], fill=(195, 202, 212), outline=(22, 22, 22), width=2)
-        # Pila de libros
         d.rectangle([472, 606, 515, 625], fill=(215, 58, 58), outline=(22, 22, 22), width=3)
         d.rectangle([475, 588, 512, 606], fill=(58, 155, 95), outline=(22, 22, 22), width=3)
 
@@ -322,7 +316,6 @@ def dibujar_objetos_escena(d, w, h, escena, objeto, fase):
         d.ellipse([410, 82, 485, 157], fill=(252, 216, 68), outline=(22, 22, 22), width=3)
         d.pieslice([-60, 560, 310, 770], start=180, end=360, fill=(92, 178, 86), outline=(22, 22, 22), width=4)
         d.pieslice([230, 540, 600, 770], start=180, end=360, fill=(76, 158, 72), outline=(22, 22, 22), width=4)
-        # Árbol a la izquierda
         d.rectangle([72, 535, 96, 710], fill=(118, 78, 48), outline=(22, 22, 22), width=3)
         d.ellipse([36, 445, 132, 545], fill=(64, 152, 68), outline=(22, 22, 22), width=4)
         d.rectangle([0, 710, w, h], fill=(214, 188, 146))
@@ -335,7 +328,6 @@ def dibujar_objetos_escena(d, w, h, escena, objeto, fase):
         d.rectangle([0, 710, w, h], fill=(86, 92, 102))
         d.line([0, 710, w, 710], fill=(22, 22, 22), width=4)
         if objeto == "amigos":
-            # Dos amigos acompañando en la calle
             for ax, col_a in [(115, (52, 132, 215)), (435, (218, 88, 68))]:
                 reb = int(abs(math.sin(fase * 2)) * 4)
                 d.rounded_rectangle([ax - 32, 595 - reb, ax + 32, 710], radius=14, fill=col_a, outline=(22, 22, 22), width=4)
@@ -344,7 +336,6 @@ def dibujar_objetos_escena(d, w, h, escena, objeto, fase):
                 d.ellipse([ax + 6, 554 - reb, ax + 15, 563 - reb], fill=(22, 22, 22))
 
     else:
-        # Escenario misterio / archivo
         d.rectangle([0, 0, w, h], fill=(32, 38, 58))
         d.rectangle([0, 710, w, h], fill=(54, 62, 84))
         d.line([0, 710, w, 710], fill=(22, 22, 22), width=4)
@@ -353,10 +344,9 @@ def dibujar_objetos_escena(d, w, h, escena, objeto, fase):
 
 
 def dibujar_personaje_nacho_style(d, px, py, t_norm, accion="hablar", objeto="ninguno"):
-    # Movimiento fluido y ágil (3 ciclos completos por escena para cero lentitud)
     fase = t_norm * 6 * math.pi
-    respiracion = math.sin(fase) * 5.0
-    balanceo = math.sin(fase * 0.5) * 6.0
+    respiracion = math.sin(fase) * 4.5
+    balanceo = math.sin(fase * 0.5) * 5.0
     py_c = int(py - abs(respiracion))
     px_c = int(px + balanceo)
 
@@ -364,14 +354,12 @@ def dibujar_personaje_nacho_style(d, px, py, t_norm, accion="hablar", objeto="ni
     sudadera = (74, 128, 68)
     pantalon = (158, 164, 174)
 
-    # Piernas
     paso_p = math.sin(fase) * 18 if accion == "caminar" else math.sin(fase) * 4
     _, pie1 = dibujar_extremidad(d, px_c - 22, py_c + 82, 92 + paso_p, 46, -2, 46, 18, pantalon)
     _, pie2 = dibujar_extremidad(d, px_c + 22, py_c + 82, 88 - paso_p, 46, 2, 46, 18, pantalon)
     d.pieslice([pie1[0] - 24, pie1[1] - 10, pie1[0] + 18, pie1[1] + 16], start=180, end=360, fill=(42, 42, 46), outline=(22, 22, 22), width=4)
     d.pieslice([pie2[0] - 18, pie2[1] - 10, pie2[0] + 24, pie2[1] + 16], start=180, end=360, fill=(42, 42, 46), outline=(22, 22, 22), width=4)
 
-    # Torso
     d.rounded_rectangle([px_c - 48, py_c - 28, px_c + 48, py_c + 88], radius=22, fill=sudadera, outline=(22, 22, 22), width=4)
     d.rounded_rectangle([px_c - 30, py_c + 34, px_c + 30, py_c + 78], radius=10, fill=(64, 114, 58), outline=(22, 22, 22), width=3)
     d.line([px_c - 12, py_c - 24, px_c - 12, py_c + 12], fill=(22, 22, 22), width=3)
@@ -381,7 +369,6 @@ def dibujar_personaje_nacho_style(d, px, py, t_norm, accion="hablar", objeto="ni
     h_der = (px_c + 44, py_c - 10)
 
     if accion == "jugar" or objeto in ("consola", "mando"):
-        # Ambos brazos al frente sosteniendo el control de consola
         b1_a1, b1_a2 = 65 + math.sin(fase) * 6, -55
         b2_a1, b2_a2 = 115 - math.sin(fase) * 6, 55
     elif accion == "guardar":
@@ -406,7 +393,6 @@ def dibujar_personaje_nacho_style(d, px, py, t_norm, accion="hablar", objeto="ni
     d.ellipse([m_izq[0] - 12, m_izq[1] - 12, m_izq[0] + 12, m_izq[1] + 12], fill=piel, outline=(22, 22, 22), width=3)
     d.ellipse([m_der[0] - 12, m_der[1] - 12, m_der[0] + 12, m_der[1] + 12], fill=piel, outline=(22, 22, 22), width=3)
 
-    # Objeto en manos según lo que ocurre en la escena
     if accion == "jugar" or objeto in ("consola", "mando"):
         cx_m = (m_izq[0] + m_der[0]) // 2
         cy_m = (m_izq[1] + m_der[1]) // 2
@@ -418,7 +404,6 @@ def dibujar_personaje_nacho_style(d, px, py, t_norm, accion="hablar", objeto="ni
         d.rounded_rectangle([mx - 14, my - 24, mx + 14, my + 20], radius=5, fill=(220, 245, 255), outline=(22, 22, 22), width=3)
         d.text((mx - 6, my - 10), "$", fill=(215, 45, 45), font=cargar_fuente(18))
 
-    # Cabeza con movimiento fluido
     hx = px_c + int(math.sin(fase * 0.5) * 4)
     hy = py_c - 78 + int(math.cos(fase) * 3.5)
 
@@ -446,16 +431,16 @@ def dibujar_personaje_nacho_style(d, px, py, t_norm, accion="hablar", objeto="ni
 
     d.ellipse([hx - 10, hy - 1, hx + 10, hy + 14], fill=(215, 145, 118), outline=(22, 22, 22), width=3)
 
-    # Boca rápida y fluida sincronizada con el habla
-    ciclo_boca = int(t_norm * 28) % 4
-    if ciclo_boca == 0:
-        d.arc([hx - 12, hy + 15, hx + 12, hy + 25], start=10, end=170, fill=(22, 22, 22), width=3)
+    # Boca natural y moderada (sin vibración excesiva)
+    ciclo_boca = int(t_norm * 13) % 5
+    if ciclo_boca in (0, 2):
+        d.arc([hx - 11, hy + 15, hx + 11, hy + 23], start=15, end=165, fill=(22, 22, 22), width=3)
     elif ciclo_boca == 1:
-        d.ellipse([hx - 7, hy + 16, hx + 7, hy + 24], fill=(175, 65, 65), outline=(22, 22, 22), width=2)
-    elif ciclo_boca == 2:
-        d.line([hx - 10, hy + 19, hx + 10, hy + 19], fill=(22, 22, 22), width=3)
+        d.ellipse([hx - 6, hy + 16, hx + 6, hy + 22], fill=(175, 65, 65), outline=(22, 22, 22), width=2)
+    elif ciclo_boca == 3:
+        d.line([hx - 9, hy + 19, hx + 9, hy + 19], fill=(22, 22, 22), width=3)
     else:
-        d.ellipse([hx - 9, hy + 15, hx + 9, hy + 24], fill=(175, 65, 65), outline=(22, 22, 22), width=2)
+        d.ellipse([hx - 8, hy + 16, hx + 8, hy + 23], fill=(175, 65, 65), outline=(22, 22, 22), width=2)
 
 
 def dibujar_ui_superpuesta(d, w, h, esc, t_norm):
@@ -551,27 +536,32 @@ def generar_short(chat_id, tema):
     os.makedirs(work_dir, exist_ok=True)
     try:
         escenas = obtener_escenas(tema)
-        guion_completo = " ".join([e["narracion"] for e in escenas])
-        ruta_voz = f"{work_dir}/voz.mp3"
-        palabras_tiempo = asyncio.run(crear_audio_y_tiempos(guion_completo, ruta_voz))
+        rutas_mp3 = asyncio.run(crear_audios_por_escena(escenas, work_dir))
+        duraciones_escenas = [obtener_duracion_audio(r) for r in rutas_mp3]
+        duracion_total = sum(duraciones_escenas)
 
-        probe = subprocess.check_output([
-            "ffprobe", "-v", "error", "-show_entries", "format=duration",
-            "-of", "default=noprint_wrappers=1:nokey=1", ruta_voz
-        ]).decode().strip()
-        duracion_total = float(probe)
-        dur_escena = duracion_total / len(escenas)
+        # Unir los audios individuales en exacto orden
+        lista_audio_txt = f"{work_dir}/lista_audio.txt"
+        with open(lista_audio_txt, "w") as f:
+            for r in rutas_mp3:
+                f.write(f"file '{r}'\n")
+
+        ruta_voz_completa = f"{work_dir}/voz_completa.mp3"
+        ejecutar_ffmpeg([
+            "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", lista_audio_txt,
+            "-c:a", "libmp3lame", "-q:a", "4", ruta_voz_completa
+        ])
 
         ruta_audio_mix = f"{work_dir}/audio_mix.m4a"
-        generar_sfx_y_mezcla(ruta_voz, len(escenas), duracion_total, work_dir, ruta_audio_mix)
+        generar_sfx_y_mezcla(ruta_voz_completa, duraciones_escenas, duracion_total, work_dir, ruta_audio_mix)
 
         ruta_srt = f"{work_dir}/subs.srt"
-        generar_srt_sincronizado(palabras_tiempo, guion_completo, duracion_total, ruta_srt)
+        generar_srt_por_escena(escenas, duraciones_escenas, ruta_srt)
 
         clips = []
-        # 20 FPS reales por escena para movimiento ágil y fluido
-        frames_por_escena = max(24, int(round(dur_escena * 20)))
         for i, esc in enumerate(escenas):
+            dur_esc = duraciones_escenas[i]
+            frames_por_escena = max(24, int(round(dur_esc * 20)))
             for f_num in range(frames_por_escena):
                 f_path = f"{work_dir}/img_{i}_{f_num}.jpg"
                 renderizar_fotograma_completo(f_path, esc, f_num, frames_por_escena)
@@ -582,7 +572,7 @@ def generar_short(chat_id, tema):
                 "-i", f"{work_dir}/img_{i}_%d.jpg",
                 "-vf", "fps=24",
                 "-c:v", "libx264", "-preset", "ultrafast", "-crf", "26",
-                "-threads", "1", "-t", f"{dur_escena:.3f}", "-pix_fmt", "yuv420p", clip_path
+                "-threads", "1", "-t", f"{dur_esc:.3f}", "-pix_fmt", "yuv420p", clip_path
             ])
             clips.append(clip_path)
 
