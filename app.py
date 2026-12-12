@@ -7,6 +7,7 @@ import threading
 import time
 import requests
 import edge_tts
+from PIL import Image, ImageDraw
 from flask import Flask, request, jsonify
 
 app = Flask(__name__)
@@ -45,65 +46,119 @@ def obtener_escenas(tema):
     prompt_sistema = (
         f"Crea un guion estilo storytime viral de 25 segundos para TikTok sobre: '{tema}'. "
         "Responde SOLO en JSON valido sin texto extra: "
-        '{"escenas": [{"narracion": "frase corta dinamica en espanol", "imagen": "2d cartoon stickman character scene in english, max 10 words"}]} '
-        "Exactamente 5 escenas."
+        '{"escenas": [{"narracion": "frase corta dinamica en espanol", "emocion": "sorpresa"}]} '
+        "Usa exactamente 5 escenas. En emocion usa solo: sorpresa, feliz, panico, explicar, saludo."
     )
     url_texto = "https://text.pollinations.ai/" + urllib.parse.quote(prompt_sistema)
+    emociones_def = ["sorpresa", "feliz", "panico", "explicar", "saludo"]
     for _ in range(2):
         try:
-            resp_txt = requests.get(url_texto, timeout=30).text.strip()
+            resp_txt = requests.get(url_texto, timeout=25).text.strip()
             ini_obj = resp_txt.find("{")
             fin_obj = resp_txt.rfind("}") + 1
             if ini_obj != -1 and fin_obj > ini_obj:
                 data = json.loads(resp_txt[ini_obj:fin_obj])
                 lista = data.get("escenas") or next((v for v in data.values() if isinstance(v, list)), [])
                 escenas_limpias = []
-                for item in lista[:5]:
+                for idx, item in enumerate(lista[:5]):
                     if isinstance(item, dict):
                         narr = item.get("narracion") or item.get("narration") or item.get("text")
-                        img = item.get("imagen") or item.get("image") or f"2d cartoon stickman {tema}"
+                        emo = item.get("emocion") or emociones_def[idx % 5]
                         if narr:
-                            escenas_limpias.append({"narracion": str(narr), "imagen": str(img)})
+                            escenas_limpias.append({"narracion": str(narr), "emocion": str(emo).lower()})
                 if len(escenas_limpias) >= 3:
                     return escenas_limpias
         except Exception:
             time.sleep(1)
 
     return [
-        {"narracion": f"Esto es lo que nadie te cuenta sobre {tema}.", "imagen": "2d cartoon stickman character shocked in room"},
-        {"narracion": "Todo empieza cuando crees que tienes el control.", "imagen": "2d cartoon stickman smiling holding coffee"},
-        {"narracion": "Pero de repente pasa algo completamente inesperado.", "imagen": "2d cartoon stickman panicking dramatic background"},
-        {"narracion": "Y ahi es cuando descubres toda la verdad.", "imagen": "2d cartoon stickman pointing at glowing board"},
-        {"narracion": "Comenta si alguna vez te paso algo asi.", "imagen": "2d cartoon stickman waving goodbye smiling"}
+        {"narracion": f"Esto es lo que nadie te cuenta sobre {tema}.", "emocion": "sorpresa"},
+        {"narracion": "Todo empieza cuando crees que tienes el control.", "emocion": "feliz"},
+        {"narracion": "Pero de repente pasa algo completamente inesperado.", "emocion": "panico"},
+        {"narracion": "Y ahi es cuando entiendes toda la verdad.", "emocion": "explicar"},
+        {"narracion": "Comenta si alguna vez te paso algo asi.", "emocion": "saludo"}
     ]
 
-def descargar_imagen_cascada(prompt_eng, ruta_destino, semilla):
-    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
-    prompt_corto = urllib.parse.quote(f"2d cartoon illustration, stickman character, {prompt_eng[:80]}, colorful background, no text")
-
-    fuentes = [
-        f"https://image.pollinations.ai/prompt/{prompt_corto}?width=540&height=960&nologo=true&seed={semilla}",
-        f"https://image.pollinations.ai/prompt/{urllib.parse.quote('2d cartoon stickman character funny scene')}?width=540&height=960&nologo=true&seed={semilla+50}",
-        f"https://picsum.photos/seed/{semilla}/540/960"
+def dibujar_escena_stickman(ruta_destino, idx, emocion):
+    w, h = 580, 1030
+    paletas = [
+        ((232, 241, 245), (168, 198, 214), (110, 145, 165)),
+        ((255, 243, 224), (235, 200, 155), (185, 140, 95)),
+        ((235, 232, 248), (175, 165, 215), (115, 105, 160)),
+        ((228, 245, 236), (155, 205, 180), (95, 150, 125)),
+        ((245, 236, 232), (210, 175, 165), (155, 115, 105)),
     ]
+    c_pared, c_suelo, c_detalle = paletas[idx % len(paletas)]
+    img = Image.new("RGB", (w, h), c_pared)
+    d = ImageDraw.Draw(img)
 
-    for url in fuentes:
-        try:
-            r = requests.get(url, headers=headers, timeout=30, allow_redirects=True)
-            ctype = r.headers.get("Content-Type", "")
-            if r.status_code == 200 and ("image" in ctype or len(r.content) > 15000) and len(r.content) > 8000:
-                with open(ruta_destino, "wb") as f:
-                    f.write(r.content)
-                return True
-        except Exception:
-            pass
-        time.sleep(1.5)
+    # Fondo 2D tipo habitacion ilustrada
+    d.rectangle([0, 690, w, h], fill=c_suelo)
+    d.line([0, 690, w, 690], fill=(40, 40, 40), width=5)
 
-    subprocess.run([
-        "ffmpeg", "-y", "-f", "lavfi", "-i", "color=c=0x1e2433:s=540x960:d=1",
-        "-frames:v", "1", ruta_destino
-    ], check=True)
-    return False
+    # Ventana o cuadro en la pared
+    d.rectangle([60, 180, 230, 390], fill=(180, 225, 250), outline=(45, 45, 45), width=6)
+    d.line([145, 180, 145, 390], fill=(45, 45, 45), width=5)
+    d.line([60, 285, 230, 285], fill=(45, 45, 45), width=5)
+
+    # Mueble / pizarra lateral
+    d.rectangle([360, 560, 530, 690], fill=c_detalle, outline=(40, 40, 40), width=5)
+    d.rectangle([385, 485, 445, 560], fill=(245, 245, 245), outline=(40, 40, 40), width=4)
+
+    # Sombra bajo el personaje
+    cx, cy = 285, 520
+    d.ellipse([cx - 75, 765, cx + 75, 795], fill=(120, 120, 120))
+
+    # Piernas del Stickman
+    d.line([cx - 20, cy + 120, cx - 35, 775], fill=(20, 20, 20), width=9)
+    d.line([cx + 20, cy + 120, cx + 35, 775], fill=(20, 20, 20), width=9)
+    d.line([cx - 35, 775, cx - 60, 775], fill=(20, 20, 20), width=9)
+    d.line([cx + 35, 775, cx + 60, 775], fill=(20, 20, 20), width=9)
+
+    # Torso estilo caricatura con camiseta rayada
+    d.rounded_rectangle([cx - 38, cy - 10, cx + 38, cy + 125], radius=22, fill=(255, 255, 255), outline=(20, 20, 20), width=7)
+    for y_raya in [cy + 25, cy + 60, cy + 95]:
+        d.line([cx - 34, y_raya, cx + 34, y_raya], fill=(220, 60, 60), width=10)
+
+    # Brazos segun emocion
+    if "panico" in emocion or "sorpresa" in emocion:
+        d.line([cx - 38, cy + 20, cx - 105, cy - 55], fill=(20, 20, 20), width=9)
+        d.line([cx + 38, cy + 20, cx + 105, cy - 55], fill=(20, 20, 20), width=9)
+    elif "explicar" in emocion:
+        d.line([cx - 38, cy + 25, cx - 75, cy + 90], fill=(20, 20, 20), width=9)
+        d.line([cx + 38, cy + 20, cx + 125, cy - 35], fill=(20, 20, 20), width=9)
+    elif "saludo" in emocion:
+        d.line([cx - 38, cy + 25, cx - 70, cy + 95], fill=(20, 20, 20), width=9)
+        d.line([cx + 38, cy + 15, cx + 110, cy - 85], fill=(20, 20, 20), width=9)
+    else:
+        d.line([cx - 38, cy + 25, cx - 80, cy + 85], fill=(20, 20, 20), width=9)
+        d.line([cx + 38, cy + 25, cx + 80, cy + 85], fill=(20, 20, 20), width=9)
+
+    # Cabeza redonda blanca grande estilo storytime
+    r_cab = 78
+    hx, hy = cx, cy - 92
+    d.ellipse([hx - r_cab, hy - r_cab, hx + r_cab, hy + r_cab], fill=(255, 255, 255), outline=(20, 20, 20), width=8)
+
+    # Gorra roja estilo personaje
+    d.pieslice([hx - r_cab + 2, hy - r_cab - 2, hx + r_cab - 2, hy + 10], start=185, end=355, fill=(220, 55, 55), outline=(20, 20, 20), width=6)
+
+    # Ojos y boca expresivos
+    if "panico" in emocion:
+        d.ellipse([hx - 35, hy - 18, hx - 11, hy + 8], fill=(255, 255, 255), outline=(20, 20, 20), width=4)
+        d.ellipse([hx + 11, hy - 18, hx + 35, hy + 8], fill=(255, 255, 255), outline=(20, 20, 20), width=4)
+        d.ellipse([hx - 25, hy - 8, hx - 19, hy - 2], fill=(20, 20, 20))
+        d.ellipse([hx + 21, hy - 8, hx + 27, hy - 2], fill=(20, 20, 20))
+        d.ellipse([hx - 18, hy + 20, hx + 18, hy + 52], fill=(40, 40, 40))
+    elif "sorpresa" in emocion:
+        d.ellipse([hx - 30, hy - 14, hx - 14, hy + 2], fill=(20, 20, 20))
+        d.ellipse([hx + 14, hy - 14, hx + 30, hy + 2], fill=(20, 20, 20))
+        d.ellipse([hx - 14, hy + 22, hx + 14, hy + 46], outline=(20, 20, 20), width=5)
+    else:
+        d.arc([hx - 34, hy - 16, hx - 10, hy + 4], start=180, end=360, fill=(20, 20, 20), width=5)
+        d.arc([hx + 10, hy - 16, hx + 34, hy + 4], start=180, end=360, fill=(20, 20, 20), width=5)
+        d.arc([hx - 24, hy + 12, hx + 24, hy + 44], start=0, end=180, fill=(20, 20, 20), width=5)
+
+    img.save(ruta_destino, "JPEG", quality=92)
 
 def generar_short(chat_id, tema):
     work_dir = f"/tmp/job_{chat_id}_{int(time.time())}"
@@ -128,13 +183,11 @@ def generar_short(chat_id, tema):
         clips = []
         for i, esc in enumerate(escenas):
             img_path = f"{work_dir}/img_{i}.jpg"
-            descargar_imagen_cascada(esc["imagen"], img_path, i + 200)
-            time.sleep(1)
+            dibujar_escena_stickman(img_path, i, esc["emocion"])
 
             clip_path = f"{work_dir}/clip_{i}.mp4"
             filtro_paneo = (
-                "scale=580:1030:force_original_aspect_ratio=increase,"
-                "crop=540:960:x='20+18*sin(t*1.5)':y='35+15*cos(t*1.2)'"
+                "crop=540:960:x='20+18*sin(t*1.6)':y='35+15*cos(t*1.3)'"
             )
             subprocess.run([
                 "ffmpeg", "-y", "-loop", "1", "-framerate", "15", "-i", img_path,
@@ -171,7 +224,7 @@ def generar_short(chat_id, tema):
         with open(video_final, "rb") as f:
             requests.post(
                 f"https://api.telegram.org/bot{BOT_TOKEN}/sendVideo",
-                data={"chat_id": chat_id, "caption": f"Storytime animado listo: {tema}"},
+                data={"chat_id": chat_id, "caption": f"Storytime Stickman listo: {tema}"},
                 files={"video": f},
                 timeout=120
             )
