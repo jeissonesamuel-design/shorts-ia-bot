@@ -313,4 +313,115 @@ def dibujar_escena_identica(ruta_destino, idx, banner, tipo_escena, f_idx):
 
     es_rojo = idx % 2 == 1
     bg_ban = (212, 42, 42) if es_rojo else (255, 255, 255)
-  
+txt_ban = (255, 255, 255) if es_rojo else (25, 25, 25)
+
+    d.rounded_rectangle([bx1 + 5, by1 + 6, bx2 + 5, by2 + 6], radius=12, fill=(20, 20, 20))
+    d.rounded_rectangle([bx1, by1, bx2, by2], radius=12, fill=bg_ban, outline=(20, 20, 20), width=5)
+    d.text(((w - tw) // 2, by1 + pad_y - 3), banner, fill=txt_ban, font=f_banner)
+
+    img.save(ruta_destino, "JPEG", quality=85)
+
+def ejecutar_ffmpeg(cmd):
+    res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    if res.returncode != 0:
+        raise RuntimeError(res.stderr[-300:] if res.stderr else "Error desconocido en FFmpeg")
+
+def generar_short(chat_id, tema):
+    work_dir = f"/tmp/job_{chat_id}_{int(time.time())}"
+    os.makedirs(work_dir, exist_ok=True)
+    try:
+        escenas = obtener_escenas(tema)
+
+        guion_completo = " ".join([e["narracion"] for e in escenas])
+        ruta_mp3 = f"{work_dir}/voz.mp3"
+        asyncio.run(crear_audio(guion_completo, ruta_mp3))
+
+        probe = subprocess.check_output([
+            "ffprobe", "-v", "error", "-show_entries", "format=duration",
+            "-of", "default=noprint_wrappers=1:nokey=1", ruta_mp3
+        ]).decode().strip()
+        duracion_total = float(probe)
+        dur_escena = duracion_total / len(escenas)
+
+        ruta_srt = f"{work_dir}/subs.srt"
+        generar_srt_dinamico(escenas, dur_escena, ruta_srt)
+
+        clips = []
+        for i, esc in enumerate(escenas):
+            for f_num in range(4):
+                f_path = f"{work_dir}/img_{i}_{f_num}.jpg"
+                dibujar_escena_identica(f_path, i, esc["banner"], esc["escena"], f_num)
+
+            clip_path = f"{work_dir}/clip_{i}.mp4"
+            if i % 2 == 1:
+                filtro_cam = "fps=12,crop=510:906:x='35+10*sin(t*1.5)':y='55+8*cos(t*1.2)',scale=540:960"
+            else:
+                filtro_cam = "fps=12,crop=540:960:x='20+8*sin(t*1.4)':y='35+8*cos(t*1.2)'"
+
+            ejecutar_ffmpeg([
+                "ffmpeg", "-y", "-stream_loop", "-1", "-framerate", "4",
+                "-i", f"{work_dir}/img_{i}_%d.jpg",
+                "-vf", filtro_cam,
+                "-c:v", "libx264", "-preset", "ultrafast", "-crf", "28",
+                "-threads", "1", "-t", f"{dur_escena:.3f}", "-pix_fmt", "yuv420p", clip_path
+            ])
+            clips.append(clip_path)
+
+            for f_num in range(4):
+                os.remove(f"{work_dir}/img_{i}_{f_num}.jpg")
+
+        lista_txt = f"{work_dir}/lista.txt"
+        with open(lista_txt, "w") as f:
+            for c in clips:
+                f.write(f"file '{c}'\n")
+
+        video_sin_subs = f"{work_dir}/raw.mp4"
+        ejecutar_ffmpeg([
+            "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", lista_txt,
+            "-i", ruta_mp3, "-c:v", "copy", "-c:a", "aac", "-shortest", video_sin_subs
+        ])
+
+        video_final = f"{work_dir}/final.mp4"
+        estilo_subs = (
+            "FontName=DejaVu Sans,FontSize=20,Bold=1,"
+            "PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,"
+            "BorderStyle=1,Outline=2,Shadow=1,Alignment=6,MarginV=26"
+        )
+        ejecutar_ffmpeg([
+            "ffmpeg", "-y", "-i", video_sin_subs,
+            "-vf", f"subtitles={ruta_srt}:force_style='{estilo_subs}'",
+            "-c:v", "libx264", "-preset", "ultrafast", "-crf", "28",
+            "-threads", "1", "-c:a", "copy", video_final
+        ])
+
+        with open(video_final, "rb") as f:
+            requests.post(
+                f"https://api.telegram.org/bot{BOT_TOKEN}/sendVideo",
+                data={"chat_id": chat_id, "caption": f"Short listo: {tema}"},
+                files={"video": f},
+                timeout=120
+            )
+    except Exception as e:
+        requests.post(
+            f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage",
+            data={"chat_id": chat_id, "text": f"Detalle del error:\n{str(e)[:350]}"}
+        )
+    finally:
+        shutil.rmtree(work_dir, ignore_errors=True)
+
+@app.route("/", methods=["GET"])
+def home():
+    return "Generador de Shorts Virales activo", 200
+
+@app.route("/short", methods=["POST"])
+def short():
+    data = request.json or {}
+    chat_id = data.get("chat_id")
+    tema = data.get("tema")
+    if not chat_id or not tema:
+        return jsonify({"ok": False}), 400
+    threading.Thread(target=generar_short, args=(chat_id, tema)).start()
+    return jsonify({"ok": True}), 200
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=7860)
