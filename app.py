@@ -14,12 +14,6 @@ app = Flask(__name__)
 BOT_TOKEN = "9103296553:AAH8ZMBJbT-3_EMSBLKle9vWFNaeo8TmMlE"
 VOZ = "es-MX-JorgeNeural"
 
-ESTILO_VISUAL = (
-    "2d animated storytime youtube style, simple cute white round-head stickman character "
-    "with black stick arms and legs, expressive cartoon face, standing in a detailed 2d hand-painted "
-    "cartoon background, vibrant colors, clean digital illustration, no text, no watermark"
-)
-
 async def crear_audio(texto, ruta_mp3):
     communicate = edge_tts.Communicate(texto, VOZ, rate="+12%")
     await communicate.save(ruta_mp3)
@@ -49,9 +43,9 @@ def generar_srt_dinamico(escenas, dur_escena, ruta_srt):
 
 def obtener_escenas(tema):
     prompt_sistema = (
-        f"Crea un guion estilo storytime viral y gracioso de 25 segundos para TikTok sobre: '{tema}'. "
+        f"Crea un guion estilo storytime viral de 25 segundos para TikTok sobre: '{tema}'. "
         "Responde SOLO en JSON valido sin texto extra: "
-        '{"escenas": [{"narracion": "frase corta dinamica en espanol", "imagen": "stickman character action and cartoon background description in english"}]} '
+        '{"escenas": [{"narracion": "frase corta dinamica en espanol", "imagen": "2d cartoon stickman character scene in english, max 10 words"}]} '
         "Exactamente 5 escenas."
     )
     url_texto = "https://text.pollinations.ai/" + urllib.parse.quote(prompt_sistema)
@@ -67,7 +61,7 @@ def obtener_escenas(tema):
                 for item in lista[:5]:
                     if isinstance(item, dict):
                         narr = item.get("narracion") or item.get("narration") or item.get("text")
-                        img = item.get("imagen") or item.get("image") or f"stickman character explaining {tema}"
+                        img = item.get("imagen") or item.get("image") or f"2d cartoon stickman {tema}"
                         if narr:
                             escenas_limpias.append({"narracion": str(narr), "imagen": str(img)})
                 if len(escenas_limpias) >= 3:
@@ -76,28 +70,35 @@ def obtener_escenas(tema):
             time.sleep(1)
 
     return [
-        {"narracion": f"Esto es lo que nadie te explica sobre {tema}.", "imagen": "stickman character looking shocked in a cozy room"},
-        {"narracion": "Todo empieza cuando crees que tienes el control.", "imagen": "stickman character holding a mug smiling happily"},
-        {"narracion": "Pero de repente pasa algo completamente inesperado.", "imagen": "stickman character panicking with wide eyes dramatic scene"},
-        {"narracion": "Y ahi es cuando entiendes toda la verdad.", "imagen": "stickman character pointing at a glowing board"},
-        {"narracion": "Comenta si alguna vez te paso algo asi.", "imagen": "stickman character waving goodbye smiling"}
+        {"narracion": f"Esto es lo que nadie te cuenta sobre {tema}.", "imagen": "2d cartoon stickman character shocked in room"},
+        {"narracion": "Todo empieza cuando crees que tienes el control.", "imagen": "2d cartoon stickman smiling holding coffee"},
+        {"narracion": "Pero de repente pasa algo completamente inesperado.", "imagen": "2d cartoon stickman panicking dramatic background"},
+        {"narracion": "Y ahi es cuando descubres toda la verdad.", "imagen": "2d cartoon stickman pointing at glowing board"},
+        {"narracion": "Comenta si alguna vez te paso algo asi.", "imagen": "2d cartoon stickman waving goodbye smiling"}
     ]
 
-def descargar_imagen_segura(prompt_eng, ruta_destino, semilla):
-    prompt_completo = urllib.parse.quote(f"{prompt_eng}, {ESTILO_VISUAL}")
-    url = f"https://image.pollinations.ai/prompt/{prompt_completo}?width=540&height=960&nologo=true&seed={semilla}&model=flux"
-    headers = {"User-Agent": "Mozilla/5.0"}
-    for _ in range(2):
+def descargar_imagen_cascada(prompt_eng, ruta_destino, semilla):
+    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
+    prompt_corto = urllib.parse.quote(f"2d cartoon illustration, stickman character, {prompt_eng[:80]}, colorful background, no text")
+
+    fuentes = [
+        f"https://image.pollinations.ai/prompt/{prompt_corto}?width=540&height=960&nologo=true&seed={semilla}",
+        f"https://image.pollinations.ai/prompt/{urllib.parse.quote('2d cartoon stickman character funny scene')}?width=540&height=960&nologo=true&seed={semilla+50}",
+        f"https://picsum.photos/seed/{semilla}/540/960"
+    ]
+
+    for url in fuentes:
         try:
-            r = requests.get(url, headers=headers, timeout=30)
+            r = requests.get(url, headers=headers, timeout=30, allow_redirects=True)
             ctype = r.headers.get("Content-Type", "")
-            if r.status_code == 200 and "image" in ctype and len(r.content) > 4000:
+            if r.status_code == 200 and ("image" in ctype or len(r.content) > 15000) and len(r.content) > 8000:
                 with open(ruta_destino, "wb") as f:
                     f.write(r.content)
                 return True
         except Exception:
             pass
-        time.sleep(1)
+        time.sleep(1.5)
+
     subprocess.run([
         "ffmpeg", "-y", "-f", "lavfi", "-i", "color=c=0x1e2433:s=540x960:d=1",
         "-frames:v", "1", ruta_destino
@@ -127,10 +128,10 @@ def generar_short(chat_id, tema):
         clips = []
         for i, esc in enumerate(escenas):
             img_path = f"{work_dir}/img_{i}.jpg"
-            descargar_imagen_segura(esc["imagen"], img_path, i + 100)
+            descargar_imagen_cascada(esc["imagen"], img_path, i + 200)
+            time.sleep(1)
 
             clip_path = f"{work_dir}/clip_{i}.mp4"
-            # Paneo rapido sin zoompan para mantener el render en pocos segundos
             filtro_paneo = (
                 "scale=580:1030:force_original_aspect_ratio=increase,"
                 "crop=540:960:x='20+18*sin(t*1.5)':y='35+15*cos(t*1.2)'"
