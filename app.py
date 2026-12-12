@@ -85,7 +85,7 @@ def generar_tema_nuevo_ia():
     except Exception as e:
         print("Error tema IA:", e)
 
-    respaldo = f"El secreto psicológico detrás de {cat} que casi nadie conoce ({random.randint(10,99)})"
+    respaldo = f"El secreto psicológico detrás de {cat} que casi nadie conoce"
     HISTORIAL_TEMAS.append(respaldo)
     return respaldo
 
@@ -162,7 +162,6 @@ def generar_ambiente_wav(ruta_wav, duracion_seg):
         frames = bytearray()
         for i in range(total_samples):
             t = i / sample_rate
-            # Pulso grave atmosférico muy suave de fondo
             pulso = 0.5 + 0.5 * math.sin(2 * math.pi * 1.6 * t)
             onda = math.sin(2 * math.pi * 65.4 * t) * 0.6 + math.sin(2 * math.pi * 98.0 * t) * 0.4
             val = int(onda * pulso * 1100)
@@ -176,6 +175,10 @@ def obtener_duracion(ruta_audio):
     ]
     res = subprocess.check_output(cmd).decode().strip()
     return max(1.2, float(res))
+
+def dibujar_polilinea(draw, puntos, color, ancho):
+    for i in range(len(puntos) - 1):
+        draw.line([puntos[i][0], puntos[i][1], puntos[i + 1][0], puntos[i + 1][1]], fill=color, width=ancho)
 
 def dibujar_fondo_detallado(draw, w, h, fondo, frame_idx, fps):
     paletas = {
@@ -203,36 +206,29 @@ def dibujar_fondo_detallado(draw, w, h, fondo, frame_idx, fps):
     suelo_y = int(h * 0.72)
 
     if fondo == "sala_gamer":
-        # Tira LED superior neón
         draw.line([0, 90, w, 90], fill=(0, 230, 255), width=8)
         draw.line([0, 102, w, 102], fill=(180, 50, 255), width=5)
-        # Televisor en pared
         draw.rectangle([420, 260, 685, 430], fill=(12, 14, 22), outline=(40, 45, 65), width=8)
         draw.rectangle([432, 272, 673, 418], fill=(30, 90, 170))
         draw.ellipse([520, 315, 585, 380], fill=(255, 210, 40))
-        # Mueble y consola
         draw.rectangle([410, 465, 695, suelo_y], fill=(55, 42, 36), outline=(25, 20, 18), width=4)
         draw.rectangle([450, 442, 570, 465], fill=(240, 240, 245), outline=(30, 30, 35), width=3)
         draw.rectangle([0, suelo_y, w, h], fill=(42, 32, 28))
 
     elif fondo == "dormitorio":
-        # Ventana con luna y estrellas
         draw.rectangle([455, 190, 665, 400], fill=(20, 28, 58), outline=(90, 70, 55), width=10)
         draw.ellipse([580, 220, 630, 270], fill=(250, 240, 170))
         draw.line([560, 190, 560, 400], fill=(90, 70, 55), width=8)
         draw.line([455, 295, 665, 295], fill=(90, 70, 55), width=8)
-        # Cama al fondo
         draw.rectangle([420, 560, 710, suelo_y], fill=(50, 95, 165), outline=(25, 35, 55), width=4)
         draw.rectangle([620, 530, 700, 565], fill=(240, 240, 245), outline=(30, 30, 35), width=3)
         draw.rectangle([0, suelo_y, w, h], fill=(68, 52, 42))
 
     elif fondo == "escritorio":
-        # Repisa con libros
         draw.rectangle([430, 230, 685, 248], fill=(95, 65, 45))
         colores_lib = [(200, 60, 60), (60, 150, 210), (70, 180, 95), (230, 175, 50)]
         for i, col in enumerate(colores_lib):
             draw.rectangle([445 + i * 26, 165, 468 + i * 26, 230], fill=col, outline=(20, 20, 25), width=2)
-        # Mesa y monitor
         draw.rectangle([410, 510, 700, 535], fill=(110, 75, 50), outline=(30, 20, 15), width=3)
         draw.rectangle([435, 535, 455, suelo_y], fill=(40, 40, 45))
         draw.rectangle([655, 535, 675, suelo_y], fill=(40, 40, 45))
@@ -241,72 +237,60 @@ def dibujar_fondo_detallado(draw, w, h, fondo, frame_idx, fps):
         draw.rectangle([0, suelo_y, w, h], fill=(52, 44, 38))
 
     elif fondo == "parque":
-        # Sol y nubes
         draw.ellipse([550, 120, 650, 220], fill=(255, 225, 70))
         draw.ellipse([110, 150, 250, 210], fill=(255, 255, 255))
         draw.ellipse([160, 130, 290, 200], fill=(255, 255, 255))
-        # Árbol
         draw.rectangle([545, 430, 585, suelo_y], fill=(105, 68, 42))
         draw.ellipse([465, 280, 665, 460], fill=(46, 145, 68))
         draw.ellipse([495, 240, 635, 390], fill=(62, 170, 82))
-        # Césped
         draw.rectangle([0, suelo_y, w, h], fill=(48, 138, 62))
 
     elif fondo == "calle":
-        # Edificios al fondo
         draw.rectangle([410, 220, 540, suelo_y], fill=(52, 60, 78), outline=(25, 30, 40), width=4)
         draw.rectangle([555, 160, 700, suelo_y], fill=(42, 48, 64), outline=(25, 30, 40), width=4)
         for wy in range(250, 620, 65):
             draw.rectangle([435, wy, 465, wy + 35], fill=(245, 215, 95))
             draw.rectangle([585, wy - 40, 620, wy - 5], fill=(245, 215, 95))
-        # Asfalto
         draw.rectangle([0, suelo_y, w, h], fill=(38, 40, 46))
         for lx in range(40, w, 130):
             draw.rectangle([lx, suelo_y + 85, lx + 70, suelo_y + 100], fill=(235, 200, 60))
 
     elif fondo == "gimnasio":
-        # Espejo grande y rack de pesas
         draw.rectangle([425, 200, 685, 520], fill=(140, 175, 205), outline=(50, 55, 65), width=8)
         draw.line([450, 230, 520, 340], fill=(210, 235, 250), width=6)
         draw.rectangle([430, 560, 680, suelo_y], fill=(45, 45, 52))
         draw.rectangle([0, suelo_y, w, h], fill=(28, 28, 34))
 
     elif fondo == "banco":
-        # Pantalla de gráficas verdes ascendentes
         draw.rectangle([420, 220, 685, 430], fill=(14, 28, 24), outline=(215, 180, 65), width=6)
         pts = [(445, 390), (495, 360), (545, 370), (595, 310), (655, 255)]
-        draw.line(pts, fill=(65, 235, 130), width=7)
+        dibujar_polilinea(draw, pts, (65, 235, 130), 7)
         draw.rectangle([0, suelo_y, w, h], fill=(26, 38, 32))
 
     elif fondo == "laboratorio":
-        # Pizarra científica y mesa
         draw.rectangle([420, 210, 685, 410], fill=(28, 62, 54), outline=(130, 95, 60), width=8)
-        draw.text((445, 245), "E = mc²   DNA", fill=(230, 245, 240))
+        draw.text((445, 250), "E = mc2   DNA", fill=(230, 245, 240))
         draw.rectangle([420, 530, 690, suelo_y], fill=(210, 220, 230))
         draw.rectangle([0, suelo_y, w, h], fill=(34, 52, 64))
-
+        
     elif fondo == "hospital":
-        # Cruz médica y monitor
         draw.rectangle([525, 200, 565, 310], fill=(220, 55, 55))
         draw.rectangle([490, 235, 600, 275], fill=(220, 55, 55))
         draw.rectangle([430, 360, 665, 480], fill=(20, 32, 42), outline=(90, 110, 125), width=5)
-        draw.line([(445, 425), (500, 425), (520, 385), (540, 460), (560, 425), (645, 425)], fill=(70, 240, 120), width=4)
+        pulso_pts = [(445, 425), (500, 425), (520, 385), (540, 460), (560, 425), (645, 425)]
+        dibujar_polilinea(draw, pulso_pts, (70, 240, 120), 4)
         draw.rectangle([0, suelo_y, w, h], fill=(165, 185, 198))
-
     elif fondo == "oficina":
-        # Ventanal panorámico de ciudad
         draw.rectangle([415, 170, 690, 470], fill=(75, 130, 185), outline=(40, 48, 60), width=8)
         draw.rectangle([450, 310, 510, 470], fill=(45, 65, 90))
         draw.rectangle([530, 260, 600, 470], fill=(35, 52, 75))
         draw.rectangle([0, suelo_y, w, h], fill=(48, 52, 62))
 
     elif fondo == "escenario":
-        # Haz de luz desde arriba
         draw.polygon([(360, 0), (140, suelo_y), (580, suelo_y)], fill=(75, 62, 115))
         draw.rectangle([0, suelo_y, w, h], fill=(32, 18, 24))
 
-    else:  # misterio
-        # Signos de interrogación flotantes sutiles
+    else:
         off = int(math.sin(frame_idx / (fps * 0.5)) * 12)
         draw.text((480, 220 + off), "?", fill=(95, 75, 145))
         draw.text((600, 310 - off), "?", fill=(75, 60, 120))
@@ -318,7 +302,6 @@ def dibujar_objeto_ilustrado(draw, cx, cy, objeto):
     if objeto == "ninguno":
         return
 
-    # Tarjeta circular translúcida de respaldo para que destaque siempre
     draw.ellipse([cx - 88, cy - 88, cx + 88, cy + 88], fill=(22, 28, 44), outline=(255, 210, 60), width=5)
 
     if objeto in ("consola", "caja_consola"):
@@ -326,7 +309,7 @@ def dibujar_objeto_ilustrado(draw, cx, cy, objeto):
         draw.rectangle([cx - 32, cy - 34, cx + 32, cy + 36], fill=(30, 35, 50))
         draw.line([cx - 28, cy - 26, cx - 28, cy + 28], fill=(0, 190, 255), width=4)
     elif objeto == "mando":
-        draw.rounded_rectangle([cx - 52, cy - 24, cx + 52, cy + 26], radius=20, fill=(35, 40, 52), outline=(230, 235, 245), width=3)
+        draw.rectangle([cx - 50, cy - 22, cx + 50, cy + 24], fill=(35, 40, 52), outline=(230, 235, 245), width=3)
         draw.ellipse([cx - 34, cy - 10, cx - 16, cy + 8], fill=(90, 100, 120))
         draw.ellipse([cx + 18, cy - 12, cx + 30, cy], fill=(60, 210, 110))
         draw.ellipse([cx + 28, cy - 2, cx + 40, cy + 10], fill=(230, 70, 70))
@@ -344,9 +327,9 @@ def dibujar_objeto_ilustrado(draw, cx, cy, objeto):
     elif objeto == "dinero":
         draw.rectangle([cx - 52, cy - 28, cx + 52, cy + 28], fill=(58, 175, 85), outline=(220, 250, 225), width=4)
         draw.ellipse([cx - 18, cy - 18, cx + 18, cy + 18], fill=(42, 135, 65))
-        draw.text((cx - 8, cy - 10), "$", fill=(255, 255, 255))
+        draw.text((cx - 6, cy - 8), "$", fill=(255, 255, 255))
     elif objeto == "celular":
-        draw.rounded_rectangle([cx - 26, cy - 46, cx + 26, cy + 46], radius=10, fill=(30, 35, 48), outline=(235, 240, 250), width=4)
+        draw.rectangle([cx - 26, cy - 46, cx + 26, cy + 46], fill=(30, 35, 48), outline=(235, 240, 250), width=4)
         draw.rectangle([cx - 20, cy - 34, cx + 20, cy + 32], fill=(65, 165, 240))
     elif objeto == "pesas":
         draw.line([cx - 52, cy, cx + 52, cy], fill=(210, 215, 225), width=8)
@@ -371,42 +354,32 @@ def dibujar_objeto_ilustrado(draw, cx, cy, objeto):
     elif objeto == "amigos":
         draw.ellipse([cx - 42, cy - 28, cx - 10, cy + 4], fill=(245, 205, 175), outline=(25, 25, 30), width=3)
         draw.ellipse([cx + 10, cy - 28, cx + 42, cy + 4], fill=(235, 190, 160), outline=(25, 25, 30), width=3)
-        draw.rounded_rectangle([cx - 48, cy + 6, cx - 4, cy + 42], radius=12, fill=(65, 145, 235))
-        draw.rounded_rectangle([cx + 4, cy + 6, cx + 48, cy + 42], radius=12, fill=(235, 115, 65))
+        draw.rectangle([cx - 48, cy + 6, cx - 4, cy + 42], fill=(65, 145, 235))
+        draw.rectangle([cx + 4, cy + 6, cx + 48, cy + 42], fill=(235, 115, 65))
 
 def dibujar_personaje_completo(draw, cx, cy, fondo, emocion, frame_idx, fps):
-    # Piernas
-    draw.rectangle([cx - 42, cy + 225, cx - 10, cy + 315], fill=(35, 42, 62), outline=(18, 2028), width=4)
+    draw.rectangle([cx - 42, cy + 225, cx - 10, cy + 315], fill=(35, 42, 62), outline=(18, 20, 28), width=4)
     draw.rectangle([cx + 10, cy + 225, cx + 42, cy + 315], fill=(35, 42, 62), outline=(18, 20, 28), width=4)
-    # Zapatos
-    draw.rounded_rectangle([cx - 48, cy + 305, cx - 6, cy + 328], radius=8, fill=(235, 238, 245), outline=(20, 20, 25), width=3)
-    draw.rounded_rectangle([cx + 6, cy + 305, cx + 48, cy + 328], radius=8, fill=(235, 238, 245), outline=(20, 20, 25), width=3)
+    draw.rectangle([cx - 48, cy + 305, cx - 6, cy + 328], fill=(235, 238, 245), outline=(20, 20, 25), width=3)
+    draw.rectangle([cx + 6, cy + 305, cx + 48, cy + 328], fill=(235, 238, 245), outline=(20, 20, 25), width=3)
 
-    # Brazos animados (gesticulan suave)
     gesto = int(math.sin(frame_idx / (fps * 0.28)) * 14)
-    # Brazo izquierdo
     draw.line([cx - 72, cy + 95, cx - 110, cy + 165 + gesto], fill=(55, 135, 75), width=26)
     draw.ellipse([cx - 124, cy + 152 + gesto, cx - 96, cy + 180 + gesto], fill=(245, 208, 178), outline=(25, 20, 20), width=3)
-    # Brazo derecho (apunta o se mueve)
     draw.line([cx + 72, cy + 95, cx + 115, cy + 150 - gesto], fill=(55, 135, 75), width=26)
     draw.ellipse([cx + 101, cy + 136 - gesto, cx + 129, cy + 164 - gesto], fill=(245, 208, 178), outline=(25, 20, 20), width=3)
 
-    # Torso / Sudadera
-    draw.rounded_rectangle([cx - 78, cy + 68, cx + 78, cy + 232], radius=34, fill=(62, 148, 82), outline=(20, 28, 24), width=5)
+    draw.rectangle([cx - 78, cy + 68, cx + 78, cy + 232], fill=(62, 148, 82), outline=(20, 28, 24), width=5)
     draw.line([cx, cy + 82, cx, cy + 230], fill=(38, 95, 52), width=4)
 
-    # Cabeza
     draw.ellipse([cx - 72, cy - 82, cx + 72, cy + 62], fill=(245, 208, 178), outline=(25, 20, 20), width=5)
-    # Cabello
     draw.pieslice([cx - 76, cy - 90, cx + 76, cy + 6], start=180, end=360, fill=(28, 30, 38))
 
-    # Audífonos en sala gamer o escritorio
     if fondo in ("sala_gamer", "escritorio"):
         draw.arc([cx - 84, cy - 94, cx + 84, cy + 20], 180, 360, fill=(45, 185, 235), width=8)
-        draw.rounded_rectangle([cx - 92, cy - 32, cx - 68, cy + 16], radius=10, fill=(45, 185, 235), outline=(20, 25, 35), width=3)
-        draw.rounded_rectangle([cx + 68, cy - 32, cx + 92, cy + 16], radius=10, fill=(45, 185, 235), outline=(20, 25, 35), width=3)
+        draw.rectangle([cx - 92, cy - 32, cx - 68, cy + 16], fill=(45, 185, 235), outline=(20, 25, 35), width=3)
+        draw.rectangle([cx + 68, cy - 32, cx + 92, cy + 16], fill=(45, 185, 235), outline=(20, 25, 35), width=3)
 
-    # Ojos con parpadeo
     parpadeo = (frame_idx % (fps * 3)) < 3
     if parpadeo:
         draw.line([cx - 40, cy - 16, cx - 14, cy - 16], fill=(20, 20, 20), width=4)
@@ -417,7 +390,6 @@ def dibujar_personaje_completo(draw, cx, cy, fondo, emocion, frame_idx, fps):
         draw.ellipse([cx - 32, cy - 23, cx - 26, cy - 17], fill=(255, 255, 255))
         draw.ellipse([cx + 22, cy - 23, cx + 28, cy - 17], fill=(255, 255, 255))
 
-    # Cejas expresivas
     if emocion in ("serio", "enojado"):
         draw.line([cx - 42, cy - 36, cx - 12, cy - 28], fill=(25, 25, 30), width=5)
         draw.line([cx + 12, cy - 28, cx + 42, cy - 36], fill=(25, 25, 30), width=5)
@@ -428,7 +400,6 @@ def dibujar_personaje_completo(draw, cx, cy, fondo, emocion, frame_idx, fps):
         draw.line([cx - 40, cy - 34, cx - 14, cy - 34], fill=(25, 25, 30), width=4)
         draw.line([cx + 14, cy - 34, cx + 40, cy - 34], fill=(25, 25, 30), width=4)
 
-    # Boca natural moderada
     apertura = abs(math.sin(frame_idx / (fps * 0.15))) * 10
     if apertura > 3.2:
         draw.ellipse([cx - 16, cy + 18 - int(apertura / 2), cx + 16, cy + 20 + int(apertura)], fill=(155, 45, 55), outline=(30, 20, 20), width=3)
@@ -439,7 +410,6 @@ def dibujar_personaje_completo(draw, cx, cy, fondo, emocion, frame_idx, fps):
             draw.line([cx - 16, cy + 22, cx + 16, cy + 22], fill=(30, 20, 20), width=4)
 
 def dibujar_subtitulos_seguros(draw, w, h, texto_sub):
-    # Zona segura: centro-abajo (arriba de los botones y descripción de YouTube Shorts)
     try:
         font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 40)
     except Exception:
@@ -462,7 +432,6 @@ def dibujar_subtitulos_seguros(draw, w, h, texto_sub):
         tw = draw.textlength(l, font=font)
         tx = (w - tw) / 2
         ty = base_y + i * 48
-        # Contorno negro grueso estilo @nacho.glowup
         for dx in (-3, 0, 3):
             for dy in (-3, 0, 3):
                 if dx != 0 or dy != 0:
