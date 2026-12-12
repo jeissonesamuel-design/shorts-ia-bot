@@ -25,11 +25,62 @@ def formato_tiempo_srt(segundos):
     milis = int((segundos - int(segundos)) * 1000)
     return f"{horas:02d}:{minutos:02d}:{segs:02d},{milis:03d}"
 
+def obtener_escenas(tema):
+    prompt_sistema = (
+        f"Crea un guion viral de 30 segundos para TikTok sobre: '{tema}'. "
+        "Responde SOLO en JSON valido sin texto extra con este formato: "
+        '{"escenas": [{"narracion": "frase corta en espanol", "imagen": "cinematic visual prompt in english"}]} '
+        "Exactamente 5 escenas."
+    )
+    url_texto = "https://text.pollinations.ai/" + urllib.parse.quote(prompt_sistema)
+    for _ in range(2):
+        try:
+            resp_txt = requests.get(url_texto, timeout=45).text.strip()
+            ini_obj = resp_txt.find("{")
+            fin_obj = resp_txt.rfind("}") + 1
+            ini_arr = resp_txt.find("[")
+            fin_arr = resp_txt.rfind("]") + 1
+
+            lista = []
+            if ini_obj != -1 and fin_obj > ini_obj:
+                data = json.loads(resp_txt[ini_obj:fin_obj])
+                for clave in ["escenas", "scenes", "guion", "script", "items"]:
+                    if clave in data and isinstance(data[clave], list):
+                        lista = data[clave]
+                        break
+                if not lista:
+                    for v in data.values():
+                        if isinstance(v, list):
+                            lista = v
+                            break
+            elif ini_arr != -1 and fin_arr > ini_arr:
+                lista = json.loads(resp_txt[ini_arr:fin_arr])
+
+            escenas_limpias = []
+            for item in lista[:5]:
+                if isinstance(item, dict):
+                    narr = item.get("narracion") or item.get("narration") or item.get("texto") or item.get("text")
+                    img = item.get("imagen") or item.get("image") or item.get("prompt") or f"cinematic dark scene about {tema}"
+                    if narr:
+                        escenas_limpias.append({"narracion": str(narr), "imagen": str(img)})
+            if len(escenas_limpias) >= 3:
+                return escenas_limpias
+        except Exception:
+            time.sleep(1)
+
+    return [
+        {"narracion": f"Lo que nadie te cuenta sobre {tema}.", "imagen": f"cinematic mysterious dark background about {tema}"},
+        {"narracion": "El primer dato te dejara pensando toda la noche.", "imagen": "dramatic cosmic glowing nebula ultra detailed"},
+        {"narracion": "Los expertos descubrieron algo que cambia todo lo que sabias.", "imagen": "futuristic scientific discovery dark aesthetic"},
+        {"narracion": "Y lo mas impactante ocurre cuando miras los detalles ocultos.", "imagen": "mysterious close up dramatic shadows cinematic"},
+        {"narracion": "Guarda este video y comenta si ya lo sabias.", "imagen": "epic cinematic finale glowing light dark background"}
+    ]
+
 def descargar_imagen_segura(prompt_eng, ruta_destino, semilla):
     prompt_cod = urllib.parse.quote(prompt_eng + ", vertical 9:16, cinematic lighting, no text")
     url = f"https://image.pollinations.ai/prompt/{prompt_cod}?width=720&height=1280&nologo=true&seed={semilla}&model=flux"
     headers = {"User-Agent": "Mozilla/5.0"}
-    for intento in range(3):
+    for _ in range(3):
         try:
             r = requests.get(url, headers=headers, timeout=45)
             ctype = r.headers.get("Content-Type", "")
@@ -50,18 +101,7 @@ def generar_short(chat_id, tema):
     work_dir = f"/tmp/job_{chat_id}_{int(time.time())}"
     os.makedirs(work_dir, exist_ok=True)
     try:
-        prompt_sistema = (
-            f"Crea un guion viral de 30 segundos para TikTok sobre: '{tema}'. "
-            "Responde SOLO en JSON valido sin markdown ni texto extra: "
-            '{"escenas": [{"narracion": "frase corta impactante en espanol", "imagen": "cinematic visual description in english"}]} '
-            "Usa exactamente 5 escenas."
-        )
-        url_texto = "https://text.pollinations.ai/" + urllib.parse.quote(prompt_sistema)
-        resp_txt = requests.get(url_texto, timeout=45).text
-        inicio = resp_txt.find("{")
-        fin = resp_txt.rfind("}") + 1
-        data = json.loads(resp_txt[inicio:fin])
-        escenas = data["escenas"][:5]
+        escenas = obtener_escenas(tema)
 
         guion_completo = " ".join([e["narracion"] for e in escenas])
         ruta_mp3 = f"{work_dir}/voz.mp3"
@@ -84,7 +124,7 @@ def generar_short(chat_id, tema):
         clips = []
         for i, esc in enumerate(escenas):
             img_path = f"{work_dir}/img_{i}.jpg"
-            descargar_imagen_segura(esc["imagen"], img_path, i + 25)
+            descargar_imagen_segura(esc["imagen"], img_path, i + 40)
 
             clip_path = f"{work_dir}/clip_{i}.mp4"
             frames = max(int(dur_escena * 25), 25)
