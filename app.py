@@ -72,8 +72,8 @@ def obtener_escenas(tema):
     prompt_sistema = (
         f"Eres un guionista experto de TikTok. Escribe un guion completo, concreto y real de 15 escenas (aprox. 180 palabras en total) sobre: '{tema}'. "
         "REGLAS OBLIGATORIAS:\n"
-        "1. Desarrolla el tema CON DATOS REALES Y ESPECIFICOS de principio a fin (si pide 3 misterios, cuenta los 3 misterios reales con sus nombres y qué pasó en cada uno; si pide una historia, cuéntala completa sin rellenos).\n"
-        "2. PROHIBIDO usar frases vagas o genéricas como 'nadie esperaba lo que iba a ocurrir' o 'una decisión desató eventos'. Ve directo a los hechos reales.\n"
+        "1. Desarrolla el tema CON DATOS REALES Y ESPECIFICOS de principio a fin.\n"
+        "2. PROHIBIDO usar frases vagas o genéricas. Ve directo a los hechos reales.\n"
         "3. Devuelve UNICAMENTE un JSON válido con esta estructura exacta:\n"
         '{"escenas": [{"narracion": "frase directa de 11 a 14 palabras con datos reales", "banner": "TITULO CORTO MAYUSCULAS", "escena": "misterio", "accion": "hablar"}]}\n'
         "En 'escena' usa solo: misterio, mapa, barco, congreso, vitrina, lluvia, rayos_amarillos, rayos_rojos.\n"
@@ -211,7 +211,6 @@ def dibujar_personaje_articulado(d, px, py, f_idx, accion="hablar", modo_histori
 
     py = py - rebote
 
-    # Capa ondulante solo en modo histórico
     if modo_historico and con_capa:
         onda_capa = int(math.sin(fase) * 16)
         d.polygon([
@@ -220,7 +219,6 @@ def dibujar_personaje_articulado(d, px, py, f_idx, accion="hablar", modo_histori
             (px - 18, py + 118)
         ], fill=(205, 42, 42), outline=(25, 25, 25))
 
-    # Piernas articuladas con mayor dinamismo
     if accion == "caminar":
         ang_m1, ang_r1 = 90 + paso * 32, 20 + max(0, -paso * 28)
         ang_m2, ang_r2 = 90 - paso * 32, 20 + max(0, paso * 28)
@@ -238,7 +236,6 @@ def dibujar_personaje_articulado(d, px, py, f_idx, accion="hablar", modo_histori
     d.pieslice([pie1[0] - 22, pie1[1] - 12, pie1[0] + 18, pie1[1] + 16], start=180, end=360, fill=(35, 28, 24), outline=(25, 25, 25), width=4)
     d.pieslice([pie2[0] - 14, pie2[1] - 12, pie2[0] + 26, pie2[1] + 16], start=180, end=360, fill=(35, 28, 24), outline=(25, 25, 25), width=4)
 
-    # Torso con balanceo expresivo
     inclinacion = int(paso * 7) if accion in ("hablar", "celebrar", "jugar", "investigar") else 0
     chaqueta_final = color_chaqueta if modo_historico else (42, 118, 175)
     d.rounded_rectangle([px - 36 + inclinacion, py - 26, px + 36 + inclinacion, py + 80], radius=14, fill=chaqueta_final, outline=(25, 25, 25), width=4)
@@ -249,11 +246,9 @@ def dibujar_personaje_articulado(d, px, py, f_idx, accion="hablar", modo_histori
         d.ellipse([px - 48 + inclinacion, py - 30, px - 24 + inclinacion, py - 12], fill=(245, 200, 55), outline=(25, 25, 25), width=3)
         d.ellipse([px + 24 + inclinacion, py - 30, px + 48 + inclinacion, py - 12], fill=(245, 200, 55), outline=(25, 25, 25), width=3)
     elif not modo_historico:
-        # Detalle de camiseta interior y cierre de chaqueta moderna
         d.polygon([(px - 12 + inclinacion, py - 25), (px + 12 + inclinacion, py - 25), (px + inclinacion, py + 28)], fill=(245, 245, 245), outline=(25, 25, 25))
         d.line([px + inclinacion, py + 28, px + inclinacion, py + 78], fill=(25, 25, 25), width=3)
 
-    # Brazos articulados con movimiento amplio y asimétrico
     piel = (235, 185, 145)
     hombro_izq = (px - 34 + inclinacion, py - 10)
     hombro_der = (px + 34 + inclinacion, py - 10)
@@ -278,7 +273,6 @@ def dibujar_personaje_articulado(d, px, py, f_idx, accion="hablar", modo_histori
         b1_a1, b1_a2 = 115, -55
         b2_a1, b2_a2 = -20 + int(paso * 16), -45
     else:
-        # Gesticulación amplia y natural de narrador (señala con una mano y acompaña con la otra)
         b1_a1, b1_a2 = 118 + int(paso * 24), -62 - int(paso * 25)
         b2_a1, b2_a2 = 35 - int(paso * 28), -75 + int(paso * 25)
 
@@ -288,7 +282,6 @@ def dibujar_personaje_articulado(d, px, py, f_idx, accion="hablar", modo_histori
     d.ellipse([mano_izq[0] - 11, mano_izq[1] - 11, mano_izq[0] + 11, mano_izq[1] + 11], fill=piel, outline=(25, 25, 25), width=3)
     d.ellipse([mano_der[0] - 11, mano_der[1] - 11, mano_der[0] + 11, mano_der[1] + 11], fill=piel, outline=(25, 25, 25), width=3)
 
-    # Accesorio según modo
     if modo_historico and (con_espada or accion == "espada"):
         sx, sy = mano_der[0], mano_der[1]
         d.polygon([(sx - 7, sy - 8), (sx + 7, sy - 8), (sx, sy - 225)], fill=(235, 240, 248), outline=(25, 25, 25))
@@ -300,12 +293,10 @@ def dibujar_personaje_articulado(d, px, py, f_idx, accion="hablar", modo_histori
         d.line([mano_der[0], mano_der[1], rx_p, ry_p], fill=(135, 85, 45), width=7)
         d.ellipse([rx_p - 18, ry_p - 38, rx_p + 18, ry_p + 4], fill=(235, 235, 235), outline=(185, 45, 45), width=4)
     elif not modo_historico and accion == "investigar":
-        # Lupa de misterio en la mano derecha
         lx, ly = mano_der[0] + 16, mano_der[1] - 22
         d.line([mano_der[0], mano_der[1], lx, ly], fill=(65, 45, 35), width=7)
         d.ellipse([lx - 18, ly - 32, lx + 18, ly + 4], fill=(185, 230, 255), outline=(45, 45, 45), width=5)
 
-    # Cabeza con cabeceo suave
     hx = px + inclinacion + int(paso * 4)
     hy = py - 72 + int(abs(paso) * 4)
 
@@ -316,11 +307,9 @@ def dibujar_personaje_articulado(d, px, py, f_idx, accion="hablar", modo_histori
     d.ellipse([hx - 35, hy - 35, hx + 35, hy + 35], fill=piel, outline=(25, 25, 25), width=4)
 
     if not modo_historico:
-        # Cabello moderno limpio para el narrador de misterios/curiosidades
         d.pieslice([hx - 36, hy - 42, hx + 36, hy + 8], start=180, end=360, fill=(38, 28, 24), outline=(25, 25, 25), width=3)
         d.polygon([(hx - 24, hy - 34), (hx - 6, hy - 46), (hx + 14, hy - 36)], fill=(38, 28, 24))
 
-    # Ojos con parpadeo natural en fotograma 7
     if f_idx == 7:
         d.line([hx - 20, hy - 5, hx - 5, hy - 5], fill=(25, 25, 25), width=4)
         d.line([hx + 5, hy - 5, hx + 20, hy - 5], fill=(25, 25, 25), width=4)
@@ -330,7 +319,6 @@ def dibujar_personaje_articulado(d, px, py, f_idx, accion="hablar", modo_histori
         d.ellipse([hx - 15, hy - 8, hx - 7, hy], fill=(25, 25, 25))
         d.ellipse([hx + 9, hy - 8, hx + 17, hy], fill=(25, 25, 25))
 
-    # Boca sutil y natural al hablar (ya no se abre enorme)
     estado_boca = f_idx % 4
     if estado_boca == 0:
         d.arc([hx - 11, hy + 10, hx + 11, hy + 20], start=10, end=170, fill=(25, 25, 25), width=3)
@@ -389,7 +377,6 @@ def dibujar_escena_identica(ruta_destino, idx, banner, tipo_escena, accion, f_id
             d.line([gx, 0, gx, h], fill=(210, 188, 148), width=2)
         for gy in range(0, h, 60):
             d.line([0, gy, w, gy], fill=(210, 188, 148), width=2)
-        # Continentes / zonas estilizadas y triángulo rojo pulsante
         d.polygon([(45, 380), (195, 340), (240, 480), (110, 560)], fill=(125, 178, 95), outline=(45, 45, 45))
         d.polygon([(310, 350), (495, 390), (470, 570), (330, 530)], fill=(125, 178, 95), outline=(45, 45, 45))
         pulso = (f_idx % 4) * 4
@@ -469,7 +456,6 @@ def dibujar_escena_identica(ruta_destino, idx, banner, tipo_escena, accion, f_id
             d.polygon([(sx - 8, sy - 38), (sx + 8, sy - 38), (sx, sy - 230)], fill=(235, 240, 248), outline=(25, 25, 25))
             d.line([sx - 26, sy - 38, sx + 26, sy - 38], fill=(245, 195, 50), width=9)
         else:
-            # Orbe / reliquia misteriosa flotante en vitrina
             oy = 560 + int(math.sin(f_idx * 0.9) * 10)
             d.ellipse([225, oy - 45, 315, oy + 45], fill=(85, 215, 235), outline=(255, 255, 255), width=4)
 
@@ -555,7 +541,7 @@ def generar_short(chat_id, tema):
             ])
             clips.append(clip_path)
 
-                        for f_num in range(8):
+            for f_num in range(8):
                 os.remove(f"{work_dir}/img_{i}_{f_num}.jpg")
 
         lista_txt = f"{work_dir}/lista.txt"
@@ -576,7 +562,7 @@ def generar_short(chat_id, tema):
             "BorderStyle=1,Outline=2,Shadow=1,Alignment=6,MarginV=14"
         )
         ejecutar_ffmpeg([
-            "ffmpeg", "-y", "-i", video_sin_subs,
+            "ffmpeg", "-y","-i", video_sin_subs,
             "-vf", f"subtitles={ruta_srt}:force_style='{estilo_subs}'",
             "-c:v", "libx264", "-preset", "ultrafast", "-crf", "27",
             "-threads", "1", "-c:a", "copy", video_final
