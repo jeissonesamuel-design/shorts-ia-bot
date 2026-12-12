@@ -1,4 +1,5 @@
 import os
+import json
 import math
 import wave
 import struct
@@ -21,7 +22,7 @@ VOZ_PRINCIPAL = "es-ES-AlvaroNeural"
 
 
 async def crear_audio(texto, ruta_mp3):
-    communicate = edge_tts.Communicate(texto, VOZ_PRINCIPAL, rate="+13%", pitch="+2Hz")
+    communicate = edge_tts.Communicate(texto, VOZ_PRINCIPAL, rate="+11%", pitch="+2Hz")
     await communicate.save(ruta_mp3)
 
 
@@ -33,46 +34,38 @@ def generar_sfx_y_mezcla(ruta_voz_mp3, num_escenas, duracion_total, work_dir, ru
 
     for i in range(num_escenas):
         t0 = int(i * dur_esc * sr)
-        tipo = i % 4
+        tipo = i % 3
 
         if tipo == 0:
-            for n in range(int(0.28 * sr)):
+            for n in range(int(0.24 * sr)):
                 if t0 + n >= total_samples:
                     break
                 t = n / sr
-                env = math.exp(-t * 14.0)
-                freq = 880.0 if t < 0.09 else 1318.5
-                sfx_buf[t0 + n] += 0.22 * env * math.sin(2 * math.pi * freq * t)
+                env = math.exp(-t * 15.0)
+                freq = 880.0 if t < 0.08 else 1318.5
+                sfx_buf[t0 + n] += 0.18 * env * math.sin(2 * math.pi * freq * t)
         elif tipo == 1:
-            for n in range(int(0.25 * sr)):
+            for n in range(int(0.22 * sr)):
                 if t0 + n >= total_samples:
                     break
                 t = n / sr
-                env = math.sin(math.pi * (t / 0.25))
+                env = math.sin(math.pi * (t / 0.22))
                 ruido = random.uniform(-1.0, 1.0)
-                tono = math.sin(2 * math.pi * (180 + 420 * (t / 0.25)) * t)
-                sfx_buf[t0 + n] += 0.14 * env * (0.6 * ruido + 0.4 * tono)
-        elif tipo == 2:
-            for n in range(int(0.32 * sr)):
-                if t0 + n >= total_samples:
-                    break
-                t = n / sr
-                env = math.exp(-t * 11.0)
-                f1 = 1046.5 if t < 0.11 else 1567.98
-                sfx_buf[t0 + n] += 0.20 * env * math.sin(2 * math.pi * f1 * t)
+                tono = math.sin(2 * math.pi * (200 + 380 * (t / 0.22)) * t)
+                sfx_buf[t0 + n] += 0.11 * env * (0.5 * ruido + 0.5 * tono)
         else:
-            for n in range(int(0.30 * sr)):
+            for n in range(int(0.26 * sr)):
                 if t0 + n >= total_samples:
                     break
                 t = n / sr
                 env = math.exp(-t * 12.0)
-                freq = 140.0 * math.exp(-t * 6.0) + 45.0
-                sfx_buf[t0 + n] += 0.28 * env * math.sin(2 * math.pi * freq * t)
+                f1 = 1046.5 if t < 0.10 else 1567.98
+                sfx_buf[t0 + n] += 0.16 * env * math.sin(2 * math.pi * f1 * t)
 
     for n in range(total_samples):
         t = n / sr
         pulso = math.exp(-((t % 0.5) * 14.0))
-        bajo = 0.035 * pulso * math.sin(2 * math.pi * 65.4 * t)
+        bajo = 0.03 * pulso * math.sin(2 * math.pi * 65.4 * t)
         sfx_buf[n] = max(-0.95, min(0.95, sfx_buf[n] + bajo))
 
     ruta_sfx_wav = f"{work_dir}/sfx.wav"
@@ -88,7 +81,7 @@ def generar_sfx_y_mezcla(ruta_voz_mp3, num_escenas, duracion_total, work_dir, ru
 
     subprocess.run([
         "ffmpeg", "-y", "-i", ruta_voz_mp3, "-i", ruta_sfx_wav,
-        "-filter_complex", "[0:a]volume=1.15[v];[1:a]volume=0.85[s];[v][s]amix=inputs=2:duration=first:dropout_transition=2[out]",
+        "-filter_complex", "[0:a]volume=1.18[v];[1:a]volume=0.80[s];[v][s]amix=inputs=2:duration=first:dropout_transition=2[out]",
         "-map", "[out]", "-c:a", "aac", "-b:a", "128k", ruta_audio_final
     ], stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True)
 
@@ -125,59 +118,106 @@ def generar_srt_tiktok(escenas, dur_escena, ruta_srt):
 
 def obtener_escenas(tema):
     prompt = (
-        f"Escribe un guion viral de TikTok estilo @nacho.glowup de 12 escenas sobre: {tema}. "
-        "Usa exactamente 12 lineas con este formato separado por | sin texto extra ni numeracion:\n"
-        "narracion | etiqueta_corta | titulo_tarjeta | subtitulo_tarjeta | tipo_ui | escena | accion\n"
-        "Ejemplo de linea:\n"
-        "Este es Nacho y lleva once dias seguidos jugando sin salir de su cuarto. | DIA 1 | 11 DIAS SIN SALIR | Modo adicto activado | ficha | estudio | hablar\n"
-        "Reglas: desarrolla la historia real y completa de principio a fin. "
-        "tipo_ui solo puede ser: ficha, notificacion, vs, polaroid. "
-        "escena solo puede ser: estudio, mapa, noche, laboratorio, vitrina, rayos_rojos, rayos_amarillos. "
-        "accion solo puede ser: hablar, mirar_arriba, sorpresa, investigar, celebrar. "
-        "Si tipo_ui es vs, escribe en subtitulo_tarjeta: Opcion1 vs Opcion2."
+        f"Eres guionista viral de TikTok estilo @nacho.glowup. Escribe una historia COMPLETA, DETALLADA y CONCRETA de exactamente 16 escenas (unas 220 palabras en total para que dure 60 segundos) sobre: '{tema}'. "
+        "REGLAS OBLIGATORIAS:\n"
+        "1. Cuenta la historia entera con principio, desarrollo paso a paso (dias, datos reales, acciones concretas, obstaculos y resultados) y final claro. NO dejes ideas a medias.\n"
+        "2. Devuelve UNICAMENTE JSON valido con esta estructura:\n"
+        '{"escenas": [{"narracion": "frase completa de 13 a 16 palabras explicando un hecho concreto", "etiqueta_sup": "DIA 1", "tarjeta_titulo": "TITULO CORTO", "tarjeta_sub": "Detalle concreto", "tipo_ui": "ficha", "escena": "estudio", "accion": "hablar"}]}\n'
+        "En tipo_ui usa solo: ficha, notificacion, vs, polaroid.\n"
+        "En escena usa solo: estudio, dia, noche, escritorio, calle.\n"
+        "En accion usa solo: hablar, mirar_arriba, sorpresa, investigar, celebrar.\n"
+        "Si tipo_ui es vs, pon en tarjeta_sub: Opcion1 vs Opcion2."
     )
 
-    escenas_def = ["estudio", "mapa", "noche", "laboratorio", "vitrina", "rayos_rojos", "rayos_amarillos"]
+    escenas_def = ["estudio", "escritorio", "noche", "dia", "calle"]
     ui_def = ["ficha", "notificacion", "polaroid", "vs"]
 
     for intento in range(4):
         try:
-            url = (
-                "https://text.pollinations.ai/"
-                + urllib.parse.quote(prompt)
-                + f"?model=openai&seed={random.randint(10, 99999)}"
-            )
-            r = requests.get(url, timeout=25)
-            lineas = [l.strip() for l in r.text.splitlines() if "|" in l]
-            escenas = []
-            for idx, l in enumerate(lineas[:12]):
-                partes = [p.strip() for p in l.split("|")]
-                if len(partes) >= 4 and len(partes[0].split()) >= 4:
-                    escenas.append({
-                        "narracion": partes[0],
-                        "etiqueta_sup": partes[1].upper()[:14],
-                        "tarjeta_titulo": partes[2].upper()[:18],
-                        "tarjeta_sub": partes[3][:24],
-                        "tipo_ui": partes[4].lower() if len(partes) > 4 else ui_def[idx % len(ui_def)],
-                        "escena": partes[5].lower() if len(partes) > 5 else escenas_def[idx % len(escenas_def)],
-                        "accion": partes[6].lower() if len(partes) > 6 else "hablar"
-                    })
-            if len(escenas) >= 8:
-                return escenas
-        except Exception:
-            time.sleep(1.2)
+            if intento % 2 == 0:
+                resp = requests.post(
+                    "https://text.pollinations.ai/openai",
+                    json={
+                        "messages": [
+                            {"role": "system", "content": "Responde unicamente con JSON valido sin markdown."},
+                            {"role": "user", "content": prompt}
+                        ],
+                        "model": "openai",
+                        "seed": random.randint(1, 99999)
+                    },
+                    timeout=35
+                )
+                txt = resp.text.strip()
+            else:
+                url = "https://text.pollinations.ai/" + urllib.parse.quote(prompt) + f"?model=openai&json=true&seed={random.randint(1, 99999)}"
+                txt = requests.get(url, timeout=35).text.strip()
 
-    # Respaldo adaptativo usando directamente el tema recibido
-    tema_corto = tema.strip().capitalize()
+            ini = txt.find("{")
+            fin = txt.rfind("}") + 1
+            if ini != -1 and fin > ini:
+                data = json.loads(txt[ini:fin])
+                lista = data.get("escenas") or next((v for v in data.values() if isinstance(v, list)), [])
+                escenas = []
+                for idx, item in enumerate(lista[:16]):
+                    if isinstance(item, dict):
+                        narr = item.get("narracion") or item.get("text")
+                        if narr and len(str(narr).split()) >= 6:
+                            esc = str(item.get("escena") or escenas_def[idx % len(escenas_def)]).lower()
+                            if esc not in escenas_def:
+                                esc = escenas_def[idx % len(escenas_def)]
+                            escenas.append({
+                                "narracion": str(narr).strip(),
+                                "etiqueta_sup": str(item.get("etiqueta_sup") or f"PASO {idx + 1}").upper()[:14],
+                                "tarjeta_titulo": str(item.get("tarjeta_titulo") or "DATO CLAVE").upper()[:18],
+                                "tarjeta_sub": str(item.get("tarjeta_sub") or "Historia real")[:24],
+                                "tipo_ui": str(item.get("tipo_ui") or ui_def[idx % len(ui_def)]).lower(),
+                                "escena": esc,
+                                "accion": str(item.get("accion") or "hablar").lower()
+                            })
+                if len(escenas) >= 12:
+                    return escenas
+        except Exception:
+            time.sleep(1.5)
+
+    # Respaldo largo de 16 escenas (~225 palabras = ~60 segundos) si la API externa tarda
+    t_low = tema.lower()
+    if "videojuego" in t_low or "30" in t_low or "joven" in t_low:
+        return [
+            {"narracion": "Este es Nacho y pasaba catorce horas al dia frente a la pantalla jugando videojuegos sin parar.", "etiqueta_sup": "DIA 0", "tarjeta_titulo": "14 HORAS AL DIA", "tarjeta_sub": "Cero vida fuera de casa", "tipo_ui": "ficha", "escena": "estudio", "accion": "hablar"},
+            {"narracion": "Dormia a las cinco de la manana, comia frente al teclado y habia dejado sus estudios.", "etiqueta_sup": "EL PROBLEMA", "tarjeta_titulo": "RUTINA DESTRUIDA", "tarjeta_sub": "Sin sueno ni energia", "tipo_ui": "notificacion", "escena": "noche", "accion": "mirar_arriba"},
+            {"narracion": "Todo cambio una noche cuando miro su cuenta bancaria y vio que tenia cero ahorros reales.", "etiqueta_sup": "EL GOLPE", "tarjeta_titulo": "SALDO: $0.00", "tarjeta_sub": "Alerta de realidad", "tipo_ui": "notificacion", "escena": "escritorio", "accion": "sorpresa"},
+            {"narracion": "Ese mismo dia tomo una decision radical: desconectar la consola y guardarla en una caja por treinta dias.", "etiqueta_sup": "DIA 1", "tarjeta_titulo": "RETO 30 DIAS", "tarjeta_sub": "CONSOLA vs DISCIPLINA", "tipo_ui": "vs", "escena": "estudio", "accion": "hablar"},
+            {"narracion": "Los primeros tres dias fueron un infierno porque su cerebro le pedia dopamina rapida cada cinco minutos.", "etiqueta_sup": "DIA 3", "tarjeta_titulo": "ABSTINENCIA", "tarjeta_sub": "Ansiedad por jugar", "tipo_ui": "ficha", "escena": "noche", "accion": "sorpresa"},
+            {"narracion": "Para no recaer reemplazo las horas de pantalla por caminar una hora todas las mananas al salir el sol.", "etiqueta_sup": "DIA 5", "tarjeta_titulo": "NUEVO HABITO", "tarjeta_sub": "1 hora de caminata", "tipo_ui": "polaroid", "escena": "dia", "accion": "hablar"},
+            {"narracion": "Al llegar al dia diez su mente estaba mucho mas despejada y por fin podia concentrarse sin distraerse.", "etiqueta_sup": "DIA 10", "tarjeta_titulo": "MENTE CLARA", "tarjeta_sub": "Enfoque recuperado", "tipo_ui": "ficha", "escena": "escritorio", "accion": "investigar"},
+            {"narracion": "En la segunda semana empezo a estudiar habilidades digitales dos horas cada tarde con total disciplina.", "etiqueta_sup": "DIA 14", "tarjeta_titulo": "2 HORAS DIARIAS", "tarjeta_sub": "Aprendiendo habilidades", "tipo_ui": "notificacion", "escena": "escritorio", "accion": "hablar"},
+            {"narracion": "Por primera vez en dos anos volvio a salir con sus amigos reales en lugar de hablar por microfono.", "etiqueta_sup": "DIA 18", "tarjeta_titulo": "VIDA SOCIAL", "tarjeta_sub": "PANTALLA vs AMIGOS", "tipo_ui": "vs", "escena": "calle", "accion": "celebrar"},
+            {"narracion": "Al llegar al dia veinte noto que dormia ocho horas seguidas y se levantaba con energia real.", "etiqueta_sup": "DIA 20", "tarjeta_titulo": "ENERGIA AL 100%", "tarjeta_sub": "Sueno reparador", "tipo_ui": "ficha", "escena": "dia", "accion": "hablar"},
+            {"narracion": "En el dia veinticuatro consiguio su primer cliente aplicando lo que habia practicado durante esas tres semanas.", "etiqueta_sup": "DIA 24", "tarjeta_titulo": "PRIMER INGRESO", "tarjeta_sub": "Trabajo real conseguido", "tipo_ui": "notificacion", "escena": "escritorio", "accion": "mirar_arriba"},
+            {"narracion": "Cuando cumplio los treinta dias abrio la caja donde habia guardado los controles y ya no sintio ganas.", "etiqueta_sup": "DIA 30", "tarjeta_titulo": "PRUEBA SUPERADA", "tarjeta_sub": "Habito eliminado", "tipo_ui": "polaroid", "escena": "estudio", "accion": "investigar"},
+            {"narracion": "No es que jugar sea malo, sino que usar los videojuegos para escapar te roba tu propio futuro.", "etiqueta_sup": "LA CLAVE", "tarjeta_titulo": "CONTROLA TU TIEMPO", "tarjeta_sub": "JUEGO vs PROGRESO", "tipo_ui": "vs", "escena": "dia", "accion": "hablar"},
+            {"narracion": "En solo un mes paso de estar encerrado sin rumbo a tener salud, proyectos y ingresos propios.", "etiqueta_sup": "RESULTADO", "tarjeta_titulo": "CAMBIO EN 30 DIAS", "tarjeta_sub": "100% comprobado", "tipo_ui": "ficha", "escena": "calle", "accion": "celebrar"},
+            {"narracion": "A veces solo necesitas apagar la pantalla treinta dias para darte cuenta de todo lo que puedes lograr.", "etiqueta_sup": "REFLEXION", "tarjeta_titulo": "TU TURNO AHORA", "tarjeta_sub": "Empieza hoy mismo", "tipo_ui": "notificacion", "escena": "dia", "accion": "hablar"},
+            {"narracion": "Comenta si te atreverias a hacer este reto de treinta dias y sigueme para mas historias reales.", "etiqueta_sup": "FINAL", "tarjeta_titulo": "¿TE ATREVES?", "tarjeta_sub": "SI vs NO", "tipo_ui": "vs", "escena": "estudio", "accion": "celebrar"}
+        ]
+
     return [
-        {"narracion": f"Esta es la historia real sobre {tema} que casi nadie conoce.", "etiqueta_sup": "INICIO", "tarjeta_titulo": "HISTORIA REAL", "tarjeta_sub": tema_corto[:22], "tipo_ui": "ficha", "escena": "estudio", "accion": "hablar"},
-        {"narracion": "Todo comenzo cuando las primeras senales empezaron a llamar la atencion.", "etiqueta_sup": "PASO 1", "tarjeta_titulo": "PRIMER AVISO", "tarjeta_sub": "Algo estaba cambiando", "tipo_ui": "notificacion", "escena": "noche", "accion": "mirar_arriba"},
-        {"narracion": "Al principio parecia algo normal pero los datos ocultos decian otra cosa.", "etiqueta_sup": "DATO CLAVE", "tarjeta_titulo": "LO QUE OCULTABA", "tarjeta_sub": "Nadie lo esperaba", "tipo_ui": "polaroid", "escena": "laboratorio", "accion": "investigar"},
-        {"narracion": "Habia dos caminos posibles y tomar la decision correcta lo cambiaria todo.", "etiqueta_sup": "DECISION", "tarjeta_titulo": "EL GRAN DILEMA", "tarjeta_sub": "ANTES vs DESPUES", "tipo_ui": "vs", "escena": "rayos_amarillos", "accion": "sorpresa"},
-        {"narracion": "Dia tras dia el esfuerzo constante empezo a mostrar resultados reales.", "etiqueta_sup": "EVOLUCION", "tarjeta_titulo": "CAMBIO TOTAL", "tarjeta_sub": "Resultados visibles", "tipo_ui": "ficha", "escena": "vitrina", "accion": "hablar"},
-        {"narracion": "Cuando todos pensaban que era imposible ocurrio el giro mas inesperado.", "etiqueta_sup": "IMPACTO", "tarjeta_titulo": "GIRO INESPERADO", "tarjeta_sub": "Supero todas las metas", "tipo_ui": "notificacion", "escena": "rayos_rojos", "accion": "sorpresa"},
-        {"narracion": "Hoy este caso demuestra lo que pasa cuando cambias tus habitos a tiempo.", "etiqueta_sup": "CONCLUSION", "tarjeta_titulo": "PRUEBA SUPERADA", "tarjeta_sub": "100% comprobado", "tipo_ui": "polaroid", "escena": "estudio", "accion": "celebrar"},
-        {"narracion": "Comenta que opinas sobre esta historia y sigueme para ver el siguiente caso.", "etiqueta_sup": "FINAL", "tarjeta_titulo": "TU OPINION", "tarjeta_sub": "COMENTA vs COMPARTE", "tipo_ui": "vs", "escena": "rayos_amarillos", "accion": "celebrar"}
+        {"narracion": f"Hoy vas a conocer toda la verdad detras de {tema} contada paso a paso y sin filtros.", "etiqueta_sup": "INICIO", "tarjeta_titulo": "CASO COMPLETO", "tarjeta_sub": tema[:22], "tipo_ui": "ficha", "escena": "estudio", "accion": "hablar"},
+        {"narracion": "Para entender como empezo todo tenemos que revisar los primeros registros oficiales que salieron a la luz.", "etiqueta_sup": "ORIGEN", "tarjeta_titulo": "PRIMEROS DATOS", "tarjeta_sub": "Archivos verificados", "tipo_ui": "notificacion", "escena": "escritorio", "accion": "mirar_arriba"},
+        {"narracion": "En un principio los expertos pensaban que se trataba de una simple coincidencia sin mayor importancia.", "etiqueta_sup": "FASE 1", "tarjeta_titulo": "PRIMERA TEORIA", "tarjeta_sub": "Lo que se creia", "tipo_ui": "polaroid", "escena": "dia", "accion": "hablar"},
+        {"narracion": "Sin embargo cuando analizaron las pruebas con calma descubrieron detalles que nadie podia explicar.", "etiqueta_sup": "HALLAZGO", "tarjeta_titulo": "DATO OCULTO", "tarjeta_sub": "TEORIA vs PRUEBAS", "tipo_ui": "vs", "escena": "escritorio", "accion": "investigar"},
+        {"narracion": "Cada testigo coincidia exactamente en el mismo punto clave aunque estaban a kilometros de distancia.", "etiqueta_sup": "TESTIGOS", "tarjeta_titulo": "COINCIDENCIA EXACTA", "tarjeta_sub": "100% documentado", "tipo_ui": "ficha", "escena": "calle", "accion": "sorpresa"},
+        {"narracion": "Los documentos muestran que hubo un momento critico donde todo cambio en cuestion de pocas horas.", "etiqueta_sup": "PUNTO CLAVE", "tarjeta_titulo": "CAMBIO BRUSCO", "tarjeta_sub": "Momento decisivo", "tipo_ui": "notificacion", "escena": "noche", "accion": "mirar_arriba"},
+        {"narracion": "A partir de ese instante surgieron dos versiones completamente opuestas sobre lo que realmente sucedio.", "etiqueta_sup": "EL DEBATE", "tarjeta_titulo": "DOS VERSIONES", "tarjeta_sub": "OFICIAL vs REAL", "tipo_ui": "vs", "escena": "estudio", "accion": "hablar"},
+        {"narracion": "La version oficial intentaba cerrar el caso rapido pero dejaba demasiadas preguntas sin respuesta.", "etiqueta_sup": "VERSION 1", "tarjeta_titulo": "EXPLICACION OFICIAL", "tarjeta_sub": "Dudas sin resolver", "tipo_ui": "ficha", "escena": "escritorio", "accion": "investigar"},
+        {"narracion": "Mientras tanto los investigadores independientes encontraron patrones que se repetian una y otra vez.", "etiqueta_sup": "VERSION 2", "tarjeta_titulo": "NUEVAS PISTAS", "tarjeta_sub": "Patron repetido", "tipo_ui": "polaroid", "escena": "noche", "accion": "investigar"},
+        {"narracion": "Cuando compararon los resultados anteriores con los nuevos datos el panorama completo cobro sentido.", "etiqueta_sup": "CONEXION", "tarjeta_titulo": "TODO ENCAJA", "tarjeta_sub": "Piezas unidas", "tipo_ui": "notificacion", "escena": "escritorio", "accion": "sorpresa"},
+        {"narracion": "Lo mas sorprendente es que este fenomeno sigue teniendo impacto directo hoy en dia.", "etiqueta_sup": "ACTUALIDAD", "tarjeta_titulo": "SIGUE VIGENTE", "tarjeta_sub": "Impacto actual", "tipo_ui": "ficha", "escena": "dia", "accion": "hablar"},
+        {"narracion": "Pocas personas se detienen a analizar los hechos completos antes de sacar conclusiones rapidas.", "etiqueta_sup": "ANALISIS", "tarjeta_titulo": "MIRA LOS DATOS", "tarjeta_sub": "MITO vs REALIDAD", "tipo_ui": "vs", "escena": "estudio", "accion": "hablar"},
+        {"narracion": "Al revisar toda la cronologia queda claro cual fue el verdadero motivo detras de este suceso.", "etiqueta_sup": "VERDAD", "tarjeta_titulo": "MOTIVO REAL", "tarjeta_sub": "Confirmado", "tipo_ui": "polaroid", "escena": "calle", "accion": "celebrar"},
+        {"narracion": "Este caso demuestra lo importante que es cuestionar lo que nos cuentan a primera vista.", "etiqueta_sup": "LECCION", "tarjeta_titulo": "NADA ES CASUAL", "tarjeta_sub": "Siempre investiga", "tipo_ui": "ficha", "escena": "dia", "accion": "hablar"},
+        {"narracion": "Ahora que conoces la historia completa de principio a fin tienes todos los datos sobre la mesa.", "etiqueta_sup": "RESUMEN", "tarjeta_titulo": "HISTORIA COMPLETA", "tarjeta_sub": "De principio a fin", "tipo_ui": "notificacion", "escena": "estudio", "accion": "celebrar"},
+        {"narracion": "Comenta cual fue la parte que mas te sorprendio y sigueme para ver el proximo video.", "etiqueta_sup": "FINAL", "tarjeta_titulo": "COMENTA ABAJO", "tarjeta_sub": "COMENTA vs SIGUE", "tipo_ui": "vs", "escena": "estudio", "accion": "celebrar"}
     ]
 
 
@@ -209,25 +249,10 @@ def dibujar_extremidad(d, x1, y1, ang1_deg, largo1, ang2_deg, largo2, grosor, co
     return (x2, y2), (x3, y3)
 
 
-def dibujar_sunburst(d, w, h, c1, c2, angulo_offset):
-    cx, cy = w // 2, h // 2
-    radio = 950
-    num_rayos = 24
-    paso = (2 * math.pi) / num_rayos
-    for i in range(num_rayos):
-        a1 = i * paso + angulo_offset
-        a2 = (i + 1) * paso + angulo_offset
-        color = c1 if i % 2 == 0 else c2
-        p1 = (cx, cy)
-        p2 = (cx + int(math.cos(a1) * radio), cy + int(math.sin(a1) * radio))
-        p3 = (cx + int(math.cos(a2) * radio), cy + int(math.sin(a2) * radio))
-        d.polygon([p1, p2, p3], fill=color)
-
-
 def dibujar_personaje_nacho_style(d, px, py, t_norm, accion="hablar"):
     fase = t_norm * 2 * math.pi
-    respiracion = math.sin(fase) * 4.5
-    balanceo = math.sin(fase * 0.5) * 5.0
+    respiracion = math.sin(fase) * 4.0
+    balanceo = math.sin(fase * 0.5) * 4.0
     py_c = int(py - abs(respiracion))
     px_c = int(px + balanceo)
 
@@ -316,7 +341,7 @@ def dibujar_personaje_nacho_style(d, px, py, t_norm, accion="hablar"):
 
 
 def dibujar_ui_superpuesta(d, w, h, esc, t_norm):
-    ease = min(1.0, t_norm * 5.0)
+    ease = min(1.0, t_norm * 6.0)
     ease_out = 1.0 - (1.0 - ease) ** 3
 
     f_tag = cargar_fuente(18)
@@ -378,53 +403,52 @@ def renderizar_fotograma_completo(ruta_destino, esc, f_num, total_frames):
     t_norm = f_num / float(max(1, total_frames))
     tipo_escena = esc.get("escena", "estudio")
 
-    img = Image.new("RGB", (w, h), (42, 48, 62))
+    img = Image.new("RGB", (w, h), (56, 64, 78))
     d = ImageDraw.Draw(img)
 
-    if tipo_escena == "mapa":
-        d.rectangle([0, 0, w, h], fill=(228, 208, 168))
-        for gx in range(0, w, 54):
-            d.line([gx, 0, gx, h], fill=(205, 184, 144), width=2)
-        for gy in range(0, h, 54):
-            d.line([0, gy, w, gy], fill=(205, 184, 144), width=2)
-        d.polygon([(40, 390), (200, 345), (245, 495), (105, 575)], fill=(122, 178, 92), outline=(35, 35, 35))
-        d.polygon([(305, 355), (495, 395), (470, 580), (325, 535)], fill=(122, 178, 92), outline=(35, 35, 35))
-        pulso = int(math.sin(t_norm * 2 * math.pi) * 8)
-        d.polygon([(270, 410 - pulso), (200 - pulso, 535 + pulso), (340 + pulso, 535 + pulso)], outline=(220, 42, 42), width=6)
+    if tipo_escena == "dia":
+        # Escenario exterior diurno limpio con cielo azul, sol y parque
+        d.rectangle([0, 0, w, h], fill=(135, 198, 245))
+        d.ellipse([405, 85, 485, 165], fill=(252, 216, 68), outline=(22, 22, 22), width=3)
+        d.pieslice([-60, 560, 310, 770], start=180, end=360, fill=(92, 178, 86), outline=(22, 22, 22), width=4)
+        d.pieslice([230, 540, 600, 770], start=180, end=360, fill=(76, 158, 72), outline=(22, 22, 22), width=4)
+        d.rectangle([0, 710, w, h], fill=(214, 188, 146))
+        d.line([0, 710, w, 710], fill=(22, 22, 22), width=4)
 
     elif tipo_escena == "noche":
+        # Escenario nocturno limpio con luna y colinas
         d.rectangle([0, 0, w, h], fill=(24, 30, 52))
-        for st in range(20):
+        d.ellipse([415, 85, 475, 145], fill=(248, 242, 198))
+        for st in range(16):
             sx = (st * 83) % w
-            sy = (st * 59) % 460
-            r = 2 + int(abs(math.sin(t_norm * 6 + st)) * 2)
-            d.ellipse([sx - r, sy - r, sx + r, sy + r], fill=(250, 245, 200))
+            sy = (st * 59) % 440
+            d.ellipse([sx - 2, sy - 2, sx + 2, sy + 2], fill=(250, 245, 200))
         d.pieslice([-60, 540, 320, 780], start=180, end=360, fill=(38, 48, 82), outline=(22, 22, 22), width=4)
         d.pieslice([220, 510, 600, 780], start=180, end=360, fill=(30, 38, 68), outline=(22, 22, 22), width=4)
         d.rectangle([0, 710, w, h], fill=(44, 54, 80))
+        d.line([0, 710, w, 710], fill=(22, 22, 22), width=4)
 
-    elif tipo_escena == "laboratorio":
-        d.rectangle([0, 0, w, h], fill=(34, 42, 58))
-        d.rectangle([30, 440, 220, 620], fill=(25, 30, 42), outline=(22, 22, 22), width=4)
-        for bi in range(6):
-            bh = 35 + int(abs(math.sin(t_norm * 8 + bi)) * 95)
-            d.rectangle([48 + bi * 26, 600 - bh, 66 + bi * 26, 600], fill=(65, 215, 185))
-        d.rectangle([0, 710, w, h], fill=(58, 66, 82))
+    elif tipo_escena == "escritorio":
+        # Oficina / escritorio de trabajo limpio con reloj y monitor
+        d.rectangle([0, 0, w, h], fill=(74, 84, 102))
+        d.ellipse([65, 250, 165, 350], fill=(248, 248, 248), outline=(22, 22, 22), width=4)
+        d.line([115, 300, 115, 268], fill=(22, 22, 22), width=4)
+        d.line([115, 300, 142, 300], fill=(215, 45, 45), width=4)
+        d.rectangle([340, 490, 510, 620], fill=(26, 32, 44), outline=(22, 22, 22), width=4)
+        d.rectangle([356, 506, 494, 604], fill=(52, 148, 215))
+        d.rectangle([0, 710, w, h], fill=(118, 86, 62))
+        d.line([0, 710, w, 710], fill=(22, 22, 22), width=4)
 
-    elif tipo_escena == "vitrina":
-        d.rectangle([0, 0, w, h], fill=(30, 32, 52))
-        d.polygon([(195, 0), (345, 0), (460, h), (80, h)], fill=(62, 60, 92))
-        d.rectangle([185, 410, 355, 690], fill=(92, 90, 122), outline=(220, 225, 235), width=4)
-        oy = 550 + int(math.sin(t_norm * 2 * math.pi) * 12)
-        d.ellipse([225, oy - 45, 315, oy + 45], fill=(85, 215, 235), outline=(255, 255, 255), width=4)
-
-    elif tipo_escena == "rayos_rojos":
-        dibujar_sunburst(d, w, h, (218, 86, 60), (186, 60, 40), -t_norm * 0.25)
-
-    elif tipo_escena == "rayos_amarillos":
-        dibujar_sunburst(d, w, h, (248, 192, 52), (235, 138, 38), t_norm * 0.25)
+    elif tipo_escena == "calle":
+        # Escenario urbano limpio
+        d.rectangle([0, 0, w, h], fill=(155, 205, 238))
+        d.rectangle([35, 340, 175, 710], fill=(185, 192, 204), outline=(22, 22, 22), width=4)
+        d.rectangle([365, 380, 505, 710], fill=(168, 176, 190), outline=(22, 22, 22), width=4)
+        d.rectangle([0, 710, w, h], fill=(86, 92, 102))
+        d.line([0, 710, w, 710], fill=(22, 22, 22), width=4)
 
     else:
+        # Habitación / estudio principal estilo @nacho.glowup
         d.rectangle([0, 0, w, h], fill=(56, 64, 78))
         d.rectangle([42, 240, 210, 455], fill=(24, 32, 52), outline=(22, 22, 22), width=4)
         d.ellipse([145, 275, 175, 305], fill=(245, 240, 195))
@@ -438,13 +462,6 @@ def renderizar_fotograma_completo(ruta_destino, esc, f_num, total_frames):
 
     dibujar_personaje_nacho_style(d, 270, 615, t_norm, accion=esc.get("accion", "hablar"))
     dibujar_ui_superpuesta(d, w, h, esc, t_norm)
-
-    zoom = 1.0 + 0.06 * math.sin(t_norm * math.pi)
-    if zoom > 1.002:
-        nw, nh = int(w / zoom), int(h / zoom)
-        x1 = (w - nw) // 2
-        y1 = (h - nh) // 2
-        img = img.crop((x1, y1, x1 + nw, y1 + nh)).resize((w, h), Image.Resampling.BILINEAR)
 
     img.save(ruta_destino, "JPEG", quality=86)
 
