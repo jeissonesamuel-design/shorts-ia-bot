@@ -27,7 +27,7 @@ def formato_tiempo_srt(segundos):
 
 def obtener_escenas(tema):
     prompt_sistema = (
-        f"Crea un guion viral de 30 segundos para TikTok sobre: '{tema}'. "
+        f"Crea un guion viral de 25 segundos para TikTok sobre: '{tema}'. "
         "Responde SOLO en JSON valido sin texto extra con este formato: "
         '{"escenas": [{"narracion": "frase corta en espanol", "imagen": "cinematic visual prompt in english"}]} '
         "Exactamente 5 escenas."
@@ -35,7 +35,7 @@ def obtener_escenas(tema):
     url_texto = "https://text.pollinations.ai/" + urllib.parse.quote(prompt_sistema)
     for _ in range(2):
         try:
-            resp_txt = requests.get(url_texto, timeout=45).text.strip()
+            resp_txt = requests.get(url_texto, timeout=30).text.strip()
             ini_obj = resp_txt.find("{")
             fin_obj = resp_txt.rfind("}") + 1
             ini_arr = resp_txt.find("[")
@@ -78,21 +78,21 @@ def obtener_escenas(tema):
 
 def descargar_imagen_segura(prompt_eng, ruta_destino, semilla):
     prompt_cod = urllib.parse.quote(prompt_eng + ", vertical 9:16, cinematic lighting, no text")
-    url = f"https://image.pollinations.ai/prompt/{prompt_cod}?width=720&height=1280&nologo=true&seed={semilla}&model=flux"
+    url = f"https://image.pollinations.ai/prompt/{prompt_cod}?width=540&height=960&nologo=true&seed={semilla}&model=flux"
     headers = {"User-Agent": "Mozilla/5.0"}
-    for _ in range(3):
+    for _ in range(2):
         try:
-            r = requests.get(url, headers=headers, timeout=45)
+            r = requests.get(url, headers=headers, timeout=30)
             ctype = r.headers.get("Content-Type", "")
-            if r.status_code == 200 and "image" in ctype and len(r.content) > 5000:
+            if r.status_code == 200 and "image" in ctype and len(r.content) > 4000:
                 with open(ruta_destino, "wb") as f:
                     f.write(r.content)
                 return True
         except Exception:
             pass
-        time.sleep(2)
+        time.sleep(1)
     subprocess.run([
-        "ffmpeg", "-y", "-f", "lavfi", "-i", "color=c=0x10141f:s=720x1280:d=1",
+        "ffmpeg", "-y", "-f", "lavfi", "-i", "color=c=0x10141f:s=540x960:d=1",
         "-frames:v", "1", ruta_destino
     ], check=True)
     return False
@@ -124,19 +124,14 @@ def generar_short(chat_id, tema):
         clips = []
         for i, esc in enumerate(escenas):
             img_path = f"{work_dir}/img_{i}.jpg"
-            descargar_imagen_segura(esc["imagen"], img_path, i + 40)
+            descargar_imagen_segura(esc["imagen"], img_path, i + 60)
 
             clip_path = f"{work_dir}/clip_{i}.mp4"
-            frames = max(int(dur_escena * 25), 25)
-            filtro_zoom = (
-                "scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,"
-                f"zoompan=z='min(zoom+0.0012,1.12)':d={frames}:"
-                "x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=720x1280"
-            )
             subprocess.run([
-                "ffmpeg", "-y", "-loop", "1", "-i", img_path,
-                "-vf", filtro_zoom,
-                "-t", str(dur_escena), "-r", "25", "-pix_fmt", "yuv420p", clip_path
+                "ffmpeg", "-y", "-loop", "1", "-framerate", "15", "-i", img_path,
+                "-vf", "scale=540:960:force_original_aspect_ratio=increase,crop=540:960",
+                "-c:v", "libx264", "-preset", "ultrafast", "-tune", "stillimage",
+                "-threads", "1", "-t", str(dur_escena), "-pix_fmt", "yuv420p", clip_path
             ], check=True)
             clips.append(clip_path)
 
@@ -148,15 +143,15 @@ def generar_short(chat_id, tema):
         video_sin_subs = f"{work_dir}/raw.mp4"
         subprocess.run([
             "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", lista_txt,
-            "-i", ruta_mp3, "-c:v", "libx264", "-preset", "ultrafast",
-            "-c:a", "aac", "-shortest", video_sin_subs
+            "-i", ruta_mp3, "-c:v", "copy", "-c:a", "aac", "-shortest", video_sin_subs
         ], check=True)
 
         video_final = f"{work_dir}/final.mp4"
-        estilo_subs = "FontName=DejaVu Sans,FontSize=16,PrimaryColour=&H0000FFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=2,Alignment=2,MarginV=60"
+        estilo_subs = "FontName=DejaVu Sans,FontSize=15,PrimaryColour=&H0000FFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=2,Alignment=2,MarginV=55"
         subprocess.run([
             "ffmpeg", "-y", "-i", video_sin_subs,
             "-vf", f"subtitles={ruta_srt}:force_style='{estilo_subs}'",
+            "-c:v", "libx264", "-preset", "ultrafast", "-threads", "1",
             "-c:a", "copy", video_final
         ], check=True)
 
