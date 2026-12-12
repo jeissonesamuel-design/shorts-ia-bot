@@ -295,3 +295,22 @@ def dibujar_escena_identica(ruta_destino, idx, banner, tipo_escena, f_idx):
 
     elif "rayos_rojos" in tipo_escena:
         dibujar_sunburst(d, w, h, (218, 88, 62), (188, 62, 42), -f_idx * 0.05)
+        dibujar_personaje_principal(d, 290, 660, f_idx, con_capa=True, con_espada=True)
+
+    else:
+        dibujar_sunburst(d, w, h, (248, 192, 52), (235, 138, 38), f_idx * 0.05)
+        dibujar_personaje_principal(d, 290, 660, f_idx, con_capa=True, con_espada=True)
+
+    f_banner = cargar_fuente(30)
+    bbox = d.textbbox((0, 0), banner, font=f_banner)
+    tw = bbox[2] - bbox[0]
+    th = bbox[3] - bbox[1]
+    pad_x, pad_y = 24, 14
+    bx1 = (w - tw) // 2 - pad_x
+    by1 = 215
+    bx2 = (w + tw) // 2 + pad_x
+    by2 = by1 + th + pad_y * 2
+
+    es_rojo = idx % 2 == 1
+    bg_ban = (212, 42, 42) if es_rojo else (255, 255, 255)
+  
