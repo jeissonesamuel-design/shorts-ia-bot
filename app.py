@@ -4,6 +4,7 @@ import asyncio
 import urllib.parse
 import subprocess
 import threading
+import time
 import requests
 import edge_tts
 from flask import Flask, request, jsonify
@@ -13,27 +14,47 @@ app = Flask(__name__)
 BOT_TOKEN = "9103296553:AAH8ZMBJbT-3_EMSBLKle9vWFNaeo8TmMlE"
 VOZ = "es-MX-JorgeNeural"
 
-async def crear_audio_y_subtitulos(texto, ruta_mp3, ruta_srt):
+async def crear_audio(texto, ruta_mp3):
     communicate = edge_tts.Communicate(texto, VOZ, rate="+8%")
-    submaker = edge_tts.SubMaker()
-    with open(ruta_mp3, "wb") as f:
-        async for chunk in communicate.stream():
-            if chunk["type"] == "audio":
-                f.write(chunk["data"])
-            elif chunk["type"] == "WordBoundary":
-                submaker.feed(chunk)
-    with open(ruta_srt, "w", encoding="utf-8") as f:
-        f.write(submaker.get_srt())
+    await communicate.save(ruta_mp3)
+
+def formato_tiempo_srt(segundos):
+    horas = int(segundos // 3600)
+    minutos = int((segundos % 3600) // 60)
+    segs = int(segundos % 60)
+    milis = int((segundos - int(segundos)) * 1000)
+    return f"{horas:02d}:{minutos:02d}:{segs:02d},{milis:03d}"
+
+def descargar_imagen_segura(prompt_eng, ruta_destino, semilla):
+    prompt_cod = urllib.parse.quote(prompt_eng + ", vertical 9:16, cinematic lighting, no text")
+    url = f"https://image.pollinations.ai/prompt/{prompt_cod}?width=720&height=1280&nologo=true&seed={semilla}&model=flux"
+    headers = {"User-Agent": "Mozilla/5.0"}
+    for intento in range(3):
+        try:
+            r = requests.get(url, headers=headers, timeout=45)
+            ctype = r.headers.get("Content-Type", "")
+            if r.status_code == 200 and "image" in ctype and len(r.content) > 5000:
+                with open(ruta_destino, "wb") as f:
+                    f.write(r.content)
+                return True
+        except Exception:
+            pass
+        time.sleep(2)
+    subprocess.run([
+        "ffmpeg", "-y", "-f", "lavfi", "-i", "color=c=0x10141f:s=720x1280:d=1",
+        "-frames:v", "1", ruta_destino
+    ], check=True)
+    return False
 
 def generar_short(chat_id, tema):
-    work_dir = f"/tmp/job_{chat_id}_{os.getpid()}"
+    work_dir = f"/tmp/job_{chat_id}_{int(time.time())}"
     os.makedirs(work_dir, exist_ok=True)
     try:
         prompt_sistema = (
-            f"Crea un guion viral de 35 segundos para TikTok sobre: '{tema}'. "
-            "Responde SOLO en JSON valido con este formato exacto sin texto extra: "
-            '{"escenas": [{"narracion": "frase corta en espanol", "imagen": "cinematic prompt in english, vertical 9:16, moody lighting"}]} '
-            "Usa exactamente 5 escenas con gancho fuerte al inicio."
+            f"Crea un guion viral de 30 segundos para TikTok sobre: '{tema}'. "
+            "Responde SOLO en JSON valido sin markdown ni texto extra: "
+            '{"escenas": [{"narracion": "frase corta impactante en espanol", "imagen": "cinematic visual description in english"}]} '
+            "Usa exactamente 5 escenas."
         )
         url_texto = "https://text.pollinations.ai/" + urllib.parse.quote(prompt_sistema)
         resp_txt = requests.get(url_texto, timeout=45).text
@@ -44,8 +65,7 @@ def generar_short(chat_id, tema):
 
         guion_completo = " ".join([e["narracion"] for e in escenas])
         ruta_mp3 = f"{work_dir}/voz.mp3"
-        ruta_srt = f"{work_dir}/subs.srt"
-        asyncio.run(crear_audio_y_subtitulos(guion_completo, ruta_mp3, ruta_srt))
+        asyncio.run(crear_audio(guion_completo, ruta_mp3))
 
         probe = subprocess.check_output([
             "ffprobe", "-v", "error", "-show_entries", "format=duration",
@@ -54,18 +74,22 @@ def generar_short(chat_id, tema):
         duracion_total = float(probe)
         dur_escena = duracion_total / len(escenas)
 
+        ruta_srt = f"{work_dir}/subs.srt"
+        with open(ruta_srt, "w", encoding="utf-8") as f:
+            for idx, esc in enumerate(escenas):
+                t_ini = formato_tiempo_srt(idx * dur_escena)
+                t_fin = formato_tiempo_srt((idx + 1) * dur_escena)
+                f.write(f"{idx+1}\n{t_ini} --> {t_fin}\n{esc['narracion']}\n\n")
+
         clips = []
         for i, esc in enumerate(escenas):
-            img_prompt = urllib.parse.quote(esc["imagen"] + ", vertical, detailed, no text")
-            img_url = f"https://image.pollinations.ai/prompt/{img_prompt}?width=720&height=1280&nologo=true&seed={i+10}"
             img_path = f"{work_dir}/img_{i}.jpg"
-            with open(img_path, "wb") as f:
-                f.write(requests.get(img_url, timeout=60).content)
+            descargar_imagen_segura(esc["imagen"], img_path, i + 25)
 
             clip_path = f"{work_dir}/clip_{i}.mp4"
-            frames = int(dur_escena * 25)
+            frames = max(int(dur_escena * 25), 25)
             filtro_zoom = (
-                "scale=720:1280,"
+                "scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,"
                 f"zoompan=z='min(zoom+0.0012,1.12)':d={frames}:"
                 "x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=720x1280"
             )
@@ -84,11 +108,12 @@ def generar_short(chat_id, tema):
         video_sin_subs = f"{work_dir}/raw.mp4"
         subprocess.run([
             "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", lista_txt,
-            "-i", ruta_mp3, "-c:v", "libx264", "-c:a", "aac", "-shortest", video_sin_subs
+            "-i", ruta_mp3, "-c:v", "libx264", "-preset", "ultrafast",
+            "-c:a", "aac", "-shortest", video_sin_subs
         ], check=True)
 
         video_final = f"{work_dir}/final.mp4"
-        estilo_subs = "FontName=DejaVu Sans,FontSize=18,PrimaryColour=&H0000FFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=2,Alignment=10"
+        estilo_subs = "FontName=DejaVu Sans,FontSize=16,PrimaryColour=&H0000FFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=2,Alignment=2,MarginV=60"
         subprocess.run([
             "ffmpeg", "-y", "-i", video_sin_subs,
             "-vf", f"subtitles={ruta_srt}:force_style='{estilo_subs}'",
@@ -105,7 +130,7 @@ def generar_short(chat_id, tema):
     except Exception as e:
         requests.post(
             f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage",
-            data={"chat_id": chat_id, "text": f"Error generando el Short: {str(e)[:150]}"}
+            data={"chat_id": chat_id, "text": f"Error generando el Short: {str(e)[:200]}"}
         )
 
 @app.route("/", methods=["GET"])
