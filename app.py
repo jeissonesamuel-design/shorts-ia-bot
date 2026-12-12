@@ -555,5 +555,64 @@ def generar_short(chat_id, tema):
             ])
             clips.append(clip_path)
 
-            for f_num in range(8):
-                os.
+                        for f_num in range(8):
+                os.remove(f"{work_dir}/img_{i}_{f_num}.jpg")
+
+        lista_txt = f"{work_dir}/lista.txt"
+        with open(lista_txt, "w") as f:
+            for c in clips:
+                f.write(f"file '{c}'\n")
+
+        video_sin_subs = f"{work_dir}/raw.mp4"
+        ejecutar_ffmpeg([
+            "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", lista_txt,
+            "-i", ruta_mp3, "-c:v", "copy", "-c:a", "aac", "-shortest", video_sin_subs
+        ])
+
+        video_final = f"{work_dir}/final.mp4"
+        estilo_subs = (
+            "FontName=DejaVu Sans,FontSize=18,Bold=1,"
+            "PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,"
+            "BorderStyle=1,Outline=2,Shadow=1,Alignment=6,MarginV=14"
+        )
+        ejecutar_ffmpeg([
+            "ffmpeg", "-y", "-i", video_sin_subs,
+            "-vf", f"subtitles={ruta_srt}:force_style='{estilo_subs}'",
+            "-c:v", "libx264", "-preset", "ultrafast", "-crf", "27",
+            "-threads", "1", "-c:a", "copy", video_final
+        ])
+
+        with open(video_final, "rb") as f:
+            requests.post(
+                f"https://api.telegram.org/bot{BOT_TOKEN}/sendVideo",
+                data={"chat_id": chat_id, "caption": f"Short listo: {tema}"},
+                files={"video": f},
+                timeout=120
+            )
+    except Exception as e:
+        requests.post(
+            f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage",
+            data={"chat_id": chat_id, "text": f"Detalle del error:\n{str(e)[:350]}"}
+        )
+    finally:
+        shutil.rmtree(work_dir, ignore_errors=True)
+
+
+@app.route("/", methods=["GET"])
+def home():
+    return "Generador de Shorts Virales activo", 200
+
+
+@app.route("/short", methods=["POST"])
+def short():
+    data = request.json or {}
+    chat_id = data.get("chat_id")
+    tema = data.get("tema")
+    if not chat_id or not tema:
+        return jsonify({"ok": False}), 400
+    threading.Thread(target=generar_short, args=(chat_id, tema)).start()
+    return jsonify({"ok": True}), 200
+
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=7860)
