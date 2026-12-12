@@ -21,9 +21,58 @@ BOT_TOKEN = "9103296553:AAH8ZMBJbT-3_EMSBLKle9vWFNaeo8TmMlE"
 VOZ_PRINCIPAL = "es-ES-AlvaroNeural"
 
 
-async def crear_audio(texto, ruta_mp3):
-    communicate = edge_tts.Communicate(texto, VOZ_PRINCIPAL, rate="+11%", pitch="+2Hz")
-    await communicate.save(ruta_mp3)
+def formato_tiempo_srt(segundos):
+    segundos = max(0.0, segundos)
+    horas = int(segundos // 3600)
+    minutos = int((segundos % 3600) // 60)
+    segs = int(segundos % 60)
+    milis = int((segundos - int(segundos)) * 1000)
+    return f"{horas:02d}:{minutos:02d}:{segs:02d},{milis:03d}"
+
+
+async def crear_audio_y_tiempos(texto, ruta_mp3):
+    communicate = edge_tts.Communicate(texto, VOZ_PRINCIPAL, rate="+15%", pitch="+2Hz")
+    palabras_tiempo = []
+    with open(ruta_mp3, "wb") as f:
+        async for chunk in communicate.stream():
+            if chunk["type"] == "audio":
+                f.write(chunk["data"])
+            elif chunk["type"] == "WordBoundary":
+                ini = chunk["offset"] / 10_000_000.0
+                dur = chunk["duration"] / 10_000_000.0
+                palabras_tiempo.append((chunk["text"], ini, ini + dur))
+    return palabras_tiempo
+
+
+def generar_srt_sincronizado(palabras_tiempo, guion_completo, duracion_total, ruta_srt):
+    with open(ruta_srt, "w", encoding="utf-8") as f:
+        contador = 1
+        if palabras_tiempo and len(palabras_tiempo) >= 5:
+            for i in range(0, len(palabras_tiempo), 2):
+                grupo = palabras_tiempo[i:i + 2]
+                t_ini = grupo[0][1]
+                t_fin = grupo[-1][2]
+                if i + 2 < len(palabras_tiempo):
+                    t_fin = min(palabras_tiempo[i + 2][1], t_fin + 0.12)
+                if t_fin <= t_ini:
+                    t_fin = t_ini + 0.25
+                p1 = grupo[0][0].upper()
+                if len(grupo) == 2:
+                    p2 = grupo[1][0].upper()
+                    linea = f"{p1} {{\\c&H0033DDFF&}}{p2}{{\\c&H00FFFFFF&}}"
+                else:
+                    linea = p1
+                f.write(f"{contador}\n{formato_tiempo_srt(t_ini)} --> {formato_tiempo_srt(t_fin)}\n{linea}\n\n")
+                contador += 1
+        else:
+            palabras = guion_completo.upper().split()
+            bloques = [" ".join(palabras[i:i + 2]) for i in range(0, len(palabras), 2)]
+            dur_b = duracion_total / max(1, len(bloques))
+            for idx, b in enumerate(bloques):
+                partes = b.split()
+                linea = f"{partes[0]} {{\\c&H0033DDFF&}}{partes[1]}{{\\c&H00FFFFFF&}}" if len(partes) == 2 else b
+                f.write(f"{contador}\n{formato_tiempo_srt(idx * dur_b)} --> {formato_tiempo_srt((idx + 1) * dur_b)}\n{linea}\n\n")
+                contador += 1
 
 
 def generar_sfx_y_mezcla(ruta_voz_mp3, num_escenas, duracion_total, work_dir, ruta_audio_final):
@@ -35,37 +84,36 @@ def generar_sfx_y_mezcla(ruta_voz_mp3, num_escenas, duracion_total, work_dir, ru
     for i in range(num_escenas):
         t0 = int(i * dur_esc * sr)
         tipo = i % 3
-
         if tipo == 0:
-            for n in range(int(0.24 * sr)):
+            for n in range(int(0.20 * sr)):
                 if t0 + n >= total_samples:
                     break
                 t = n / sr
-                env = math.exp(-t * 15.0)
-                freq = 880.0 if t < 0.08 else 1318.5
-                sfx_buf[t0 + n] += 0.18 * env * math.sin(2 * math.pi * freq * t)
+                env = math.exp(-t * 16.0)
+                freq = 920.0 if t < 0.07 else 1380.0
+                sfx_buf[t0 + n] += 0.17 * env * math.sin(2 * math.pi * freq * t)
         elif tipo == 1:
+            for n in range(int(0.18 * sr)):
+                if t0 + n >= total_samples:
+                    break
+                t = n / sr
+                env = math.sin(math.pi * (t / 0.18))
+                ruido = random.uniform(-1.0, 1.0)
+                tono = math.sin(2 * math.pi * (240 + 420 * (t / 0.18)) * t)
+                sfx_buf[t0 + n] += 0.11 * env * (0.5 * ruido + 0.5 * tono)
+        else:
             for n in range(int(0.22 * sr)):
                 if t0 + n >= total_samples:
                     break
                 t = n / sr
-                env = math.sin(math.pi * (t / 0.22))
-                ruido = random.uniform(-1.0, 1.0)
-                tono = math.sin(2 * math.pi * (200 + 380 * (t / 0.22)) * t)
-                sfx_buf[t0 + n] += 0.11 * env * (0.5 * ruido + 0.5 * tono)
-        else:
-            for n in range(int(0.26 * sr)):
-                if t0 + n >= total_samples:
-                    break
-                t = n / sr
-                env = math.exp(-t * 12.0)
-                f1 = 1046.5 if t < 0.10 else 1567.98
-                sfx_buf[t0 + n] += 0.16 * env * math.sin(2 * math.pi * f1 * t)
+                env = math.exp(-t * 14.0)
+                f1 = 1046.5 if t < 0.09 else 1567.98
+                sfx_buf[t0 + n] += 0.15 * env * math.sin(2 * math.pi * f1 * t)
 
     for n in range(total_samples):
         t = n / sr
-        pulso = math.exp(-((t % 0.5) * 14.0))
-        bajo = 0.03 * pulso * math.sin(2 * math.pi * 65.4 * t)
+        pulso = math.exp(-((t % 0.45) * 15.0))
+        bajo = 0.028 * pulso * math.sin(2 * math.pi * 65.4 * t)
         sfx_buf[n] = max(-0.95, min(0.95, sfx_buf[n] + bajo))
 
     ruta_sfx_wav = f"{work_dir}/sfx.wav"
@@ -75,62 +123,32 @@ def generar_sfx_y_mezcla(ruta_voz_mp3, num_escenas, duracion_total, work_dir, ru
         wf.setframerate(sr)
         raw_bytes = bytearray()
         for s in sfx_buf:
-            val = int(s * 32767)
-            raw_bytes.extend(struct.pack("<h", val))
+            raw_bytes.extend(struct.pack("<h", int(s * 32767)))
         wf.writeframes(raw_bytes)
 
     subprocess.run([
         "ffmpeg", "-y", "-i", ruta_voz_mp3, "-i", ruta_sfx_wav,
-        "-filter_complex", "[0:a]volume=1.18[v];[1:a]volume=0.80[s];[v][s]amix=inputs=2:duration=first:dropout_transition=2[out]",
+        "-filter_complex", "[0:a]volume=1.20[v];[1:a]volume=0.78[s];[v][s]amix=inputs=2:duration=first:dropout_transition=2[out]",
         "-map", "[out]", "-c:a", "aac", "-b:a", "128k", ruta_audio_final
     ], stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True)
 
 
-def formato_tiempo_srt(segundos):
-    horas = int(segundos // 3600)
-    minutos = int((segundos % 3600) // 60)
-    segs = int(segundos % 60)
-    milis = int((segundos - int(segundos)) * 1000)
-    return f"{horas:02d}:{minutos:02d}:{segs:02d},{milis:03d}"
-
-
-def generar_srt_tiktok(escenas, dur_escena, ruta_srt):
-    with open(ruta_srt, "w", encoding="utf-8") as f:
-        contador = 1
-        for idx, esc in enumerate(escenas):
-            inicio_esc = idx * dur_escena
-            palabras = esc["narracion"].upper().split()
-            bloques = [" ".join(palabras[i:i + 2]) for i in range(0, len(palabras), 2)]
-            if not bloques:
-                continue
-            dur_bloque = dur_escena / len(bloques)
-            for b_idx, bloque in enumerate(bloques):
-                t_ini = formato_tiempo_srt(inicio_esc + b_idx * dur_bloque)
-                t_fin = formato_tiempo_srt(inicio_esc + (b_idx + 1) * dur_bloque)
-                partes = bloque.split()
-                if len(partes) >= 2:
-                    texto_coloreado = f"{partes[0]} {{\\c&H0033DDFF&}}{partes[1]}{{\\c&H00FFFFFF&}}"
-                else:
-                    texto_coloreado = bloque
-                f.write(f"{contador}\n{t_ini} --> {t_fin}\n{texto_coloreado}\n\n")
-                contador += 1
-
-
 def obtener_escenas(tema):
     prompt = (
-        f"Eres guionista viral de TikTok estilo @nacho.glowup. Escribe una historia COMPLETA, DETALLADA y CONCRETA de exactamente 16 escenas (unas 220 palabras en total para que dure 60 segundos) sobre: '{tema}'. "
+        f"Eres guionista viral de TikTok estilo @nacho.glowup. Escribe una historia COMPLETA, CONCRETA y BIEN EXPLICADA de exactamente 12 escenas (unas 175 palabras en total para que dure exactamente 58 segundos) sobre: '{tema}'. "
         "REGLAS OBLIGATORIAS:\n"
-        "1. Cuenta la historia entera con principio, desarrollo paso a paso (dias, datos reales, acciones concretas, obstaculos y resultados) y final claro. NO dejes ideas a medias.\n"
+        "1. Desarrolla la historia entera con principio, hechos concretos paso a paso y final claro. Lo que se dice debe coincidir con el escenario y objeto visual.\n"
         "2. Devuelve UNICAMENTE JSON valido con esta estructura:\n"
-        '{"escenas": [{"narracion": "frase completa de 13 a 16 palabras explicando un hecho concreto", "etiqueta_sup": "DIA 1", "tarjeta_titulo": "TITULO CORTO", "tarjeta_sub": "Detalle concreto", "tipo_ui": "ficha", "escena": "estudio", "accion": "hablar"}]}\n'
+        '{"escenas": [{"narracion": "frase directa de 13 a 15 palabras", "etiqueta_sup": "DIA 1", "tarjeta_titulo": "TITULO CORTO", "tarjeta_sub": "Detalle concreto", "tipo_ui": "ficha", "escena": "sala_gamer", "objeto": "consola", "accion": "jugar"}]}\n'
         "En tipo_ui usa solo: ficha, notificacion, vs, polaroid.\n"
-        "En escena usa solo: estudio, dia, noche, escritorio, calle.\n"
-        "En accion usa solo: hablar, mirar_arriba, sorpresa, investigar, celebrar.\n"
+        "En escena usa solo: sala_gamer, dormitorio, escritorio, parque, calle, misterio.\n"
+        "En objeto usa solo: consola, caja_consola, mando, reloj, laptop, libros, amigos, dinero, ninguno.\n"
+        "En accion usa solo: hablar, jugar, guardar, mirar_arriba, sorpresa, caminar, celebrar.\n"
         "Si tipo_ui es vs, pon en tarjeta_sub: Opcion1 vs Opcion2."
     )
 
-    escenas_def = ["estudio", "escritorio", "noche", "dia", "calle"]
-    ui_def = ["ficha", "notificacion", "polaroid", "vs"]
+    escenas_validas = ["sala_gamer", "dormitorio", "escritorio", "parque", "calle", "misterio"]
+    objetos_validos = ["consola", "caja_consola", "mando", "reloj", "laptop", "libros", "amigos", "dinero", "ninguno"]
 
     for intento in range(4):
         try:
@@ -158,66 +176,58 @@ def obtener_escenas(tema):
                 data = json.loads(txt[ini:fin])
                 lista = data.get("escenas") or next((v for v in data.values() if isinstance(v, list)), [])
                 escenas = []
-                for idx, item in enumerate(lista[:16]):
+                for idx, item in enumerate(lista[:12]):
                     if isinstance(item, dict):
                         narr = item.get("narracion") or item.get("text")
                         if narr and len(str(narr).split()) >= 6:
-                            esc = str(item.get("escena") or escenas_def[idx % len(escenas_def)]).lower()
-                            if esc not in escenas_def:
-                                esc = escenas_def[idx % len(escenas_def)]
+                            esc = str(item.get("escena") or "sala_gamer").lower()
+                            obj = str(item.get("objeto") or "ninguno").lower()
                             escenas.append({
                                 "narracion": str(narr).strip(),
                                 "etiqueta_sup": str(item.get("etiqueta_sup") or f"PASO {idx + 1}").upper()[:14],
                                 "tarjeta_titulo": str(item.get("tarjeta_titulo") or "DATO CLAVE").upper()[:18],
                                 "tarjeta_sub": str(item.get("tarjeta_sub") or "Historia real")[:24],
-                                "tipo_ui": str(item.get("tipo_ui") or ui_def[idx % len(ui_def)]).lower(),
-                                "escena": esc,
+                                "tipo_ui": str(item.get("tipo_ui") or "ficha").lower(),
+                                "escena": esc if esc in escenas_validas else "sala_gamer",
+                                "objeto": obj if obj in objetos_validos else "ninguno",
                                 "accion": str(item.get("accion") or "hablar").lower()
                             })
-                if len(escenas) >= 12:
-                    return escenas
+                if len(escenas) >= 10:
+                    return escenas[:12]
         except Exception:
             time.sleep(1.5)
 
-    # Respaldo largo de 16 escenas (~225 palabras = ~60 segundos) si la API externa tarda
+    # Respaldo de 12 escenas (~175 palabras = ~58 segundos) con objetos sincronizados
     t_low = tema.lower()
-    if "videojuego" in t_low or "30" in t_low or "joven" in t_low:
+    if any(k in t_low for k in ["videojuego", "consola", "30", "joven", "gamer"]):
         return [
-            {"narracion": "Este es Nacho y pasaba catorce horas al dia frente a la pantalla jugando videojuegos sin parar.", "etiqueta_sup": "DIA 0", "tarjeta_titulo": "14 HORAS AL DIA", "tarjeta_sub": "Cero vida fuera de casa", "tipo_ui": "ficha", "escena": "estudio", "accion": "hablar"},
-            {"narracion": "Dormia a las cinco de la manana, comia frente al teclado y habia dejado sus estudios.", "etiqueta_sup": "EL PROBLEMA", "tarjeta_titulo": "RUTINA DESTRUIDA", "tarjeta_sub": "Sin sueno ni energia", "tipo_ui": "notificacion", "escena": "noche", "accion": "mirar_arriba"},
-            {"narracion": "Todo cambio una noche cuando miro su cuenta bancaria y vio que tenia cero ahorros reales.", "etiqueta_sup": "EL GOLPE", "tarjeta_titulo": "SALDO: $0.00", "tarjeta_sub": "Alerta de realidad", "tipo_ui": "notificacion", "escena": "escritorio", "accion": "sorpresa"},
-            {"narracion": "Ese mismo dia tomo una decision radical: desconectar la consola y guardarla en una caja por treinta dias.", "etiqueta_sup": "DIA 1", "tarjeta_titulo": "RETO 30 DIAS", "tarjeta_sub": "CONSOLA vs DISCIPLINA", "tipo_ui": "vs", "escena": "estudio", "accion": "hablar"},
-            {"narracion": "Los primeros tres dias fueron un infierno porque su cerebro le pedia dopamina rapida cada cinco minutos.", "etiqueta_sup": "DIA 3", "tarjeta_titulo": "ABSTINENCIA", "tarjeta_sub": "Ansiedad por jugar", "tipo_ui": "ficha", "escena": "noche", "accion": "sorpresa"},
-            {"narracion": "Para no recaer reemplazo las horas de pantalla por caminar una hora todas las mananas al salir el sol.", "etiqueta_sup": "DIA 5", "tarjeta_titulo": "NUEVO HABITO", "tarjeta_sub": "1 hora de caminata", "tipo_ui": "polaroid", "escena": "dia", "accion": "hablar"},
-            {"narracion": "Al llegar al dia diez su mente estaba mucho mas despejada y por fin podia concentrarse sin distraerse.", "etiqueta_sup": "DIA 10", "tarjeta_titulo": "MENTE CLARA", "tarjeta_sub": "Enfoque recuperado", "tipo_ui": "ficha", "escena": "escritorio", "accion": "investigar"},
-            {"narracion": "En la segunda semana empezo a estudiar habilidades digitales dos horas cada tarde con total disciplina.", "etiqueta_sup": "DIA 14", "tarjeta_titulo": "2 HORAS DIARIAS", "tarjeta_sub": "Aprendiendo habilidades", "tipo_ui": "notificacion", "escena": "escritorio", "accion": "hablar"},
-            {"narracion": "Por primera vez en dos anos volvio a salir con sus amigos reales en lugar de hablar por microfono.", "etiqueta_sup": "DIA 18", "tarjeta_titulo": "VIDA SOCIAL", "tarjeta_sub": "PANTALLA vs AMIGOS", "tipo_ui": "vs", "escena": "calle", "accion": "celebrar"},
-            {"narracion": "Al llegar al dia veinte noto que dormia ocho horas seguidas y se levantaba con energia real.", "etiqueta_sup": "DIA 20", "tarjeta_titulo": "ENERGIA AL 100%", "tarjeta_sub": "Sueno reparador", "tipo_ui": "ficha", "escena": "dia", "accion": "hablar"},
-            {"narracion": "En el dia veinticuatro consiguio su primer cliente aplicando lo que habia practicado durante esas tres semanas.", "etiqueta_sup": "DIA 24", "tarjeta_titulo": "PRIMER INGRESO", "tarjeta_sub": "Trabajo real conseguido", "tipo_ui": "notificacion", "escena": "escritorio", "accion": "mirar_arriba"},
-            {"narracion": "Cuando cumplio los treinta dias abrio la caja donde habia guardado los controles y ya no sintio ganas.", "etiqueta_sup": "DIA 30", "tarjeta_titulo": "PRUEBA SUPERADA", "tarjeta_sub": "Habito eliminado", "tipo_ui": "polaroid", "escena": "estudio", "accion": "investigar"},
-            {"narracion": "No es que jugar sea malo, sino que usar los videojuegos para escapar te roba tu propio futuro.", "etiqueta_sup": "LA CLAVE", "tarjeta_titulo": "CONTROLA TU TIEMPO", "tarjeta_sub": "JUEGO vs PROGRESO", "tipo_ui": "vs", "escena": "dia", "accion": "hablar"},
-            {"narracion": "En solo un mes paso de estar encerrado sin rumbo a tener salud, proyectos y ingresos propios.", "etiqueta_sup": "RESULTADO", "tarjeta_titulo": "CAMBIO EN 30 DIAS", "tarjeta_sub": "100% comprobado", "tipo_ui": "ficha", "escena": "calle", "accion": "celebrar"},
-            {"narracion": "A veces solo necesitas apagar la pantalla treinta dias para darte cuenta de todo lo que puedes lograr.", "etiqueta_sup": "REFLEXION", "tarjeta_titulo": "TU TURNO AHORA", "tarjeta_sub": "Empieza hoy mismo", "tipo_ui": "notificacion", "escena": "dia", "accion": "hablar"},
-            {"narracion": "Comenta si te atreverias a hacer este reto de treinta dias y sigueme para mas historias reales.", "etiqueta_sup": "FINAL", "tarjeta_titulo": "¿TE ATREVES?", "tarjeta_sub": "SI vs NO", "tipo_ui": "vs", "escena": "estudio", "accion": "celebrar"}
+            {"narracion": "Este es Nacho y pasaba catorce horas al dia pegado a su consola jugando sin parar.", "etiqueta_sup": "DIA 0", "tarjeta_titulo": "14 HORAS JUGANDO", "tarjeta_sub": "Cero vida fuera de casa", "tipo_ui": "ficha", "escena": "sala_gamer", "objeto": "consola", "accion": "jugar"},
+            {"narracion": "Se dormia a las cinco de la manana con el mando en la mano y sin energia.", "etiqueta_sup": "RUTINA ROTA", "tarjeta_titulo": "5:00 AM DESPIERTO", "tarjeta_sub": "Sin sueno ni descanso", "tipo_ui": "notificacion", "escena": "dormitorio", "objeto": "mando", "accion": "sorpresa"},
+            {"narracion": "Una noche reviso su cuenta bancaria y vio que tenia cero ahorros y ningun proyecto.", "etiqueta_sup": "EL GOLPE", "tarjeta_titulo": "SALDO: $0.00", "tarjeta_sub": "Alerta de realidad", "tipo_ui": "notificacion", "escena": "escritorio", "objeto": "dinero", "accion": "mirar_arriba"},
+            {"narracion": "Ese mismo dia desconecto la consola de la television y la guardo en una caja cerrada.", "etiqueta_sup": "DIA 1", "tarjeta_titulo": "CONSOLA GUARDADA", "tarjeta_sub": "CONSOLA vs DISCIPLINA", "tipo_ui": "vs", "escena": "sala_gamer", "objeto": "caja_consola", "accion": "guardar"},
+            {"narracion": "Los primeros tres dias sintio una ansiedad brutal porque su cerebro pedia jugar cada cinco minutos.", "etiqueta_sup": "DIA 3", "tarjeta_titulo": "ABSTINENCIA", "tarjeta_sub": "Ganas de volver a jugar", "tipo_ui": "ficha", "escena": "dormitorio", "objeto": "reloj", "accion": "sorpresa"},
+            {"narracion": "Para no recaer cambio las horas de pantalla por caminar una hora todas las mananas.", "etiqueta_sup": "DIA 5", "tarjeta_titulo": "NUEVO HABITO", "tarjeta_sub": "1 hora al aire libre", "tipo_ui": "polaroid", "escena": "parque", "objeto": "ninguno", "accion": "caminar"},
+            {"narracion": "En la segunda semana empezo a estudiar en su computadora dos horas cada tarde con disciplina.", "etiqueta_sup": "DIA 12", "tarjeta_titulo": "2 HORAS DE ESTUDIO", "tarjeta_sub": "Aprendiendo habilidades", "tipo_ui": "notificacion", "escena": "escritorio", "objeto": "laptop", "accion": "hablar"},
+            {"narracion": "Por primera vez en dos anos salio a conversar con sus amigos reales en la calle.", "etiqueta_sup": "DIA 18", "tarjeta_titulo": "AMIGOS REALES", "tarjeta_sub": "PANTALLA vs AMIGOS", "tipo_ui": "vs", "escena": "calle", "objeto": "amigos", "accion": "celebrar"},
+            {"narracion": "En el dia veinticuatro consiguio su primer ingreso aplicando todo lo que habia estudiado.", "etiqueta_sup": "DIA 24", "tarjeta_titulo": "PRIMER INGRESO", "tarjeta_sub": "Trabajo real logrado", "tipo_ui": "notificacion", "escena": "escritorio", "objeto": "dinero", "accion": "mirar_arriba"},
+            {"narracion": "Al cumplir treinta dias abrio la caja de la consola y descubrio que ya no la necesitaba.", "etiqueta_sup": "DIA 30", "tarjeta_titulo": "RETO CUMPLIDO", "tarjeta_sub": "Control total logrado", "tipo_ui": "polaroid", "escena": "sala_gamer", "objeto": "caja_consola", "accion": "celebrar"},
+            {"narracion": "Jugar no es malo pero usar la consola para escapar te roba tu propio futuro.", "etiqueta_sup": "LA CLAVE", "tarjeta_titulo": "DOMINA TU TIEMPO", "tarjeta_sub": "JUEGO vs PROGRESO", "tipo_ui": "vs", "escena": "parque", "objeto": "ninguno", "accion": "hablar"},
+            {"narracion": "Comenta si te atreverias a guardar tu consola treinta dias y sigueme para mas historias.", "etiqueta_sup": "FINAL", "tarjeta_titulo": "¿TE ATREVES?", "tarjeta_sub": "SI vs NO", "tipo_ui": "vs", "escena": "sala_gamer", "objeto": "consola", "accion": "celebrar"}
         ]
 
     return [
-        {"narracion": f"Hoy vas a conocer toda la verdad detras de {tema} contada paso a paso y sin filtros.", "etiqueta_sup": "INICIO", "tarjeta_titulo": "CASO COMPLETO", "tarjeta_sub": tema[:22], "tipo_ui": "ficha", "escena": "estudio", "accion": "hablar"},
-        {"narracion": "Para entender como empezo todo tenemos que revisar los primeros registros oficiales que salieron a la luz.", "etiqueta_sup": "ORIGEN", "tarjeta_titulo": "PRIMEROS DATOS", "tarjeta_sub": "Archivos verificados", "tipo_ui": "notificacion", "escena": "escritorio", "accion": "mirar_arriba"},
-        {"narracion": "En un principio los expertos pensaban que se trataba de una simple coincidencia sin mayor importancia.", "etiqueta_sup": "FASE 1", "tarjeta_titulo": "PRIMERA TEORIA", "tarjeta_sub": "Lo que se creia", "tipo_ui": "polaroid", "escena": "dia", "accion": "hablar"},
-        {"narracion": "Sin embargo cuando analizaron las pruebas con calma descubrieron detalles que nadie podia explicar.", "etiqueta_sup": "HALLAZGO", "tarjeta_titulo": "DATO OCULTO", "tarjeta_sub": "TEORIA vs PRUEBAS", "tipo_ui": "vs", "escena": "escritorio", "accion": "investigar"},
-        {"narracion": "Cada testigo coincidia exactamente en el mismo punto clave aunque estaban a kilometros de distancia.", "etiqueta_sup": "TESTIGOS", "tarjeta_titulo": "COINCIDENCIA EXACTA", "tarjeta_sub": "100% documentado", "tipo_ui": "ficha", "escena": "calle", "accion": "sorpresa"},
-        {"narracion": "Los documentos muestran que hubo un momento critico donde todo cambio en cuestion de pocas horas.", "etiqueta_sup": "PUNTO CLAVE", "tarjeta_titulo": "CAMBIO BRUSCO", "tarjeta_sub": "Momento decisivo", "tipo_ui": "notificacion", "escena": "noche", "accion": "mirar_arriba"},
-        {"narracion": "A partir de ese instante surgieron dos versiones completamente opuestas sobre lo que realmente sucedio.", "etiqueta_sup": "EL DEBATE", "tarjeta_titulo": "DOS VERSIONES", "tarjeta_sub": "OFICIAL vs REAL", "tipo_ui": "vs", "escena": "estudio", "accion": "hablar"},
-        {"narracion": "La version oficial intentaba cerrar el caso rapido pero dejaba demasiadas preguntas sin respuesta.", "etiqueta_sup": "VERSION 1", "tarjeta_titulo": "EXPLICACION OFICIAL", "tarjeta_sub": "Dudas sin resolver", "tipo_ui": "ficha", "escena": "escritorio", "accion": "investigar"},
-        {"narracion": "Mientras tanto los investigadores independientes encontraron patrones que se repetian una y otra vez.", "etiqueta_sup": "VERSION 2", "tarjeta_titulo": "NUEVAS PISTAS", "tarjeta_sub": "Patron repetido", "tipo_ui": "polaroid", "escena": "noche", "accion": "investigar"},
-        {"narracion": "Cuando compararon los resultados anteriores con los nuevos datos el panorama completo cobro sentido.", "etiqueta_sup": "CONEXION", "tarjeta_titulo": "TODO ENCAJA", "tarjeta_sub": "Piezas unidas", "tipo_ui": "notificacion", "escena": "escritorio", "accion": "sorpresa"},
-        {"narracion": "Lo mas sorprendente es que este fenomeno sigue teniendo impacto directo hoy en dia.", "etiqueta_sup": "ACTUALIDAD", "tarjeta_titulo": "SIGUE VIGENTE", "tarjeta_sub": "Impacto actual", "tipo_ui": "ficha", "escena": "dia", "accion": "hablar"},
-        {"narracion": "Pocas personas se detienen a analizar los hechos completos antes de sacar conclusiones rapidas.", "etiqueta_sup": "ANALISIS", "tarjeta_titulo": "MIRA LOS DATOS", "tarjeta_sub": "MITO vs REALIDAD", "tipo_ui": "vs", "escena": "estudio", "accion": "hablar"},
-        {"narracion": "Al revisar toda la cronologia queda claro cual fue el verdadero motivo detras de este suceso.", "etiqueta_sup": "VERDAD", "tarjeta_titulo": "MOTIVO REAL", "tarjeta_sub": "Confirmado", "tipo_ui": "polaroid", "escena": "calle", "accion": "celebrar"},
-        {"narracion": "Este caso demuestra lo importante que es cuestionar lo que nos cuentan a primera vista.", "etiqueta_sup": "LECCION", "tarjeta_titulo": "NADA ES CASUAL", "tarjeta_sub": "Siempre investiga", "tipo_ui": "ficha", "escena": "dia", "accion": "hablar"},
-        {"narracion": "Ahora que conoces la historia completa de principio a fin tienes todos los datos sobre la mesa.", "etiqueta_sup": "RESUMEN", "tarjeta_titulo": "HISTORIA COMPLETA", "tarjeta_sub": "De principio a fin", "tipo_ui": "notificacion", "escena": "estudio", "accion": "celebrar"},
-        {"narracion": "Comenta cual fue la parte que mas te sorprendio y sigueme para ver el proximo video.", "etiqueta_sup": "FINAL", "tarjeta_titulo": "COMENTA ABAJO", "tarjeta_sub": "COMENTA vs SIGUE", "tipo_ui": "vs", "escena": "estudio", "accion": "celebrar"}
+        {"narracion": f"Hoy vas a conocer toda la verdad sobre {tema} explicada paso a paso y sin rodeos.", "etiqueta_sup": "INICIO", "tarjeta_titulo": "CASO COMPLETO", "tarjeta_sub": tema[:22], "tipo_ui": "ficha", "escena": "misterio", "objeto": "libros", "accion": "hablar"},
+        {"narracion": "Todo comenzo cuando salieron a la luz los primeros datos que nadie habia querido revisar.", "etiqueta_sup": "ORIGEN", "tarjeta_titulo": "PRIMEROS DATOS", "tarjeta_sub": "Archivos verificados", "tipo_ui": "notificacion", "escena": "escritorio", "objeto": "laptop", "accion": "mirar_arriba"},
+        {"narracion": "Al principio todos creian que era algo normal pero las pruebas decian lo contrario.", "etiqueta_sup": "HALLAZGO", "tarjeta_titulo": "PISTA CLAVE", "tarjeta_sub": "TEORIA vs PRUEBAS", "tipo_ui": "vs", "escena": "misterio", "objeto": "libros", "accion": "sorpresa"},
+        {"narracion": "Cada testigo confirmaba exactamente el mismo detalle aunque estaban en lugares distintos.", "etiqueta_sup": "TESTIGOS", "tarjeta_titulo": "MISMO PATRON", "tarjeta_sub": "100% documentado", "tipo_ui": "polaroid", "escena": "calle", "objeto": "amigos", "accion": "hablar"},
+        {"narracion": "Hubo un momento critico en el reloj donde toda la historia dio un giro inesperado.", "etiqueta_sup": "EL GIRO", "tarjeta_titulo": "CAMBIO BRUSCO", "tarjeta_sub": "Momento decisivo", "tipo_ui": "notificacion", "escena": "dormitorio", "objeto": "reloj", "accion": "sorpresa"},
+        {"narracion": "Desde ese instante aparecieron dos versiones opuestas sobre lo que realmente habia pasado.", "etiqueta_sup": "EL DEBATE", "tarjeta_titulo": "DOS VERSIONES", "tarjeta_sub": "OFICIAL vs REAL", "tipo_ui": "vs", "escena": "escritorio", "objeto": "laptop", "accion": "hablar"},
+        {"narracion": "Mientras la version oficial cerraba el tema surgieron nuevas pistas imposibles de ignorar.", "etiqueta_sup": "NUEVAS PISTAS", "tarjeta_titulo": "DATO OCULTO", "tarjeta_sub": "Investigacion abierta", "tipo_ui": "ficha", "escena": "misterio", "objeto": "libros", "accion": "hablar"},
+        {"narracion": "Al unir todas las piezas en orden cronologico el verdadero motivo quedo al descubierto.", "etiqueta_sup": "CONEXION", "tarjeta_titulo": "TODO ENCAJA", "tarjeta_sub": "Verdad confirmada", "tipo_ui": "polaroid", "escena": "parque", "objeto": "ninguno", "accion": "celebrar"},
+        {"narracion": "Lo mas impactante es que este caso sigue teniendo consecuencias directas hoy en dia.", "etiqueta_sup": "ACTUALIDAD", "tarjeta_titulo": "SIGUE VIGENTE", "tarjeta_sub": "Impacto real hoy", "tipo_ui": "notificacion", "escena": "calle", "objeto": "ninguno", "accion": "hablar"},
+        {"narracion": "Pocas personas se toman el tiempo de revisar los hechos completos antes de opinar.", "etiqueta_sup": "ANALISIS", "tarjeta_titulo": "MIRA LOS HECHOS", "tarjeta_sub": "MITO vs REALIDAD", "tipo_ui": "vs", "escena": "escritorio", "objeto": "laptop", "accion": "hablar"},
+        {"narracion": "Ahora conoces la historia completa de principio a fin con todos los datos sobre la mesa.", "etiqueta_sup": "RESUMEN", "tarjeta_titulo": "HISTORIA COMPLETA", "tarjeta_sub": "100% explicada", "tipo_ui": "ficha", "escena": "parque", "objeto": "ninguno", "accion": "celebrar"},
+        {"narracion": "Comenta que parte te sorprendio mas y sigueme para ver la siguiente historia real.", "etiqueta_sup": "FINAL", "tarjeta_titulo": "TU OPINION", "tarjeta_sub": "COMENTA vs SIGUE", "tipo_ui": "vs", "escena": "calle", "objeto": "amigos", "accion": "celebrar"}
     ]
 
 
@@ -249,10 +259,104 @@ def dibujar_extremidad(d, x1, y1, ang1_deg, largo1, ang2_deg, largo2, grosor, co
     return (x2, y2), (x3, y3)
 
 
-def dibujar_personaje_nacho_style(d, px, py, t_norm, accion="hablar"):
-    fase = t_norm * 2 * math.pi
-    respiracion = math.sin(fase) * 4.0
-    balanceo = math.sin(fase * 0.5) * 4.0
+def dibujar_objetos_escena(d, w, h, escena, objeto, fase):
+    # Escenarios limpios y temáticos (sin gráficas de barras genéricas)
+    if escena == "sala_gamer":
+        # Pared cálida de sala, repisa y televisor gamer a la derecha
+        d.rectangle([0, 0, w, h], fill=(66, 74, 92))
+        d.rectangle([0, 710, w, h], fill=(108, 78, 56))
+        d.line([0, 710, w, 710], fill=(22, 22, 22), width=4)
+        # Mueble de TV a la derecha
+        d.rectangle([335, 610, 520, 710], fill=(82, 58, 42), outline=(22, 22, 22), width=4)
+        # Televisor
+        d.rectangle([345, 455, 510, 585], fill=(20, 24, 32), outline=(22, 22, 22), width=4)
+        d.rectangle([418, 585, 438, 610], fill=(35, 35, 40), outline=(22, 22, 22), width=3)
+        if objeto == "consola":
+            # Pantalla encendida con escena de juego animado y consola en el mueble
+            d.rectangle([356, 466, 499, 574], fill=(42, 145, 225))
+            bx = 385 + int(math.sin(fase * 2) * 35)
+            d.ellipse([bx - 12, 505, bx + 12, 529], fill=(250, 210, 45), outline=(22, 22, 22), width=2)
+            # Consola blanca/negra sobre el mueble
+            d.rounded_rectangle([365, 592, 465, 610], radius=5, fill=(242, 244, 248), outline=(22, 22, 22), width=3)
+            d.line([375, 598, 455, 598], fill=(45, 165, 245), width=3)
+        else:
+            # Pantalla apagada
+            d.rectangle([356, 466, 499, 574], fill=(34, 38, 48))
+
+        if objeto == "caja_consola":
+            # Caja de cartón en el suelo a la izquierda con la consola dentro
+            d.rectangle([34, 615, 168, 710], fill=(198, 152, 98), outline=(22, 22, 22), width=4)
+            d.polygon([(34, 615), (14, 592), (88, 592), (100, 615)], fill=(214, 168, 112), outline=(22, 22, 22))
+            d.polygon([(100, 615), (114, 592), (186, 592), (168, 615)], fill=(214, 168, 112), outline=(22, 22, 22))
+            d.rounded_rectangle([62, 596, 138, 614], radius=4, fill=(242, 244, 248), outline=(22, 22, 22), width=3)
+
+    elif escena == "dormitorio":
+        d.rectangle([0, 0, w, h], fill=(44, 52, 72))
+        d.rectangle([0, 710, w, h], fill=(88, 66, 50))
+        d.line([0, 710, w, 710], fill=(22, 22, 22), width=4)
+        # Cama a la izquierda
+        d.rectangle([24, 595, 205, 710], fill=(120, 78, 52), outline=(22, 22, 22), width=4)
+        d.rectangle([24, 540, 44, 710], fill=(98, 62, 42), outline=(22, 22, 22), width=4)
+        d.rectangle([44, 608, 205, 658], fill=(75, 132, 205), outline=(22, 22, 22), width=3)
+        d.rounded_rectangle([48, 586, 102, 612], radius=8, fill=(245, 245, 248), outline=(22, 22, 22), width=3)
+        # Reloj despertador o de pared
+        d.ellipse([385, 280, 475, 370], fill=(248, 248, 248), outline=(22, 22, 22), width=4)
+        d.line([430, 325, 430, 294], fill=(22, 22, 22), width=4)
+        d.line([430, 325, 456, 325], fill=(215, 45, 45), width=4)
+
+    elif escena == "escritorio":
+        d.rectangle([0, 0, w, h], fill=(72, 82, 100))
+        d.rectangle([0, 710, w, h], fill=(112, 82, 58))
+        d.line([0, 710, w, 710], fill=(22, 22, 22), width=4)
+        # Escritorio con laptop y libros a la derecha
+        d.rectangle([335, 625, 520, 710], fill=(138, 98, 66), outline=(22, 22, 22), width=4)
+        # Laptop abierta
+        d.polygon([(370, 625), (385, 555), (475, 555), (460, 625)], fill=(45, 52, 65), outline=(22, 22, 22))
+        d.rectangle([355, 620, 480, 628], fill=(195, 202, 212), outline=(22, 22, 22), width=2)
+        # Pila de libros
+        d.rectangle([472, 606, 515, 625], fill=(215, 58, 58), outline=(22, 22, 22), width=3)
+        d.rectangle([475, 588, 512, 606], fill=(58, 155, 95), outline=(22, 22, 22), width=3)
+
+    elif escena == "parque":
+        d.rectangle([0, 0, w, h], fill=(135, 198, 245))
+        d.ellipse([410, 82, 485, 157], fill=(252, 216, 68), outline=(22, 22, 22), width=3)
+        d.pieslice([-60, 560, 310, 770], start=180, end=360, fill=(92, 178, 86), outline=(22, 22, 22), width=4)
+        d.pieslice([230, 540, 600, 770], start=180, end=360, fill=(76, 158, 72), outline=(22, 22, 22), width=4)
+        # Árbol a la izquierda
+        d.rectangle([72, 535, 96, 710], fill=(118, 78, 48), outline=(22, 22, 22), width=3)
+        d.ellipse([36, 445, 132, 545], fill=(64, 152, 68), outline=(22, 22, 22), width=4)
+        d.rectangle([0, 710, w, h], fill=(214, 188, 146))
+        d.line([0, 710, w, 710], fill=(22, 22, 22), width=4)
+
+    elif escena == "calle":
+        d.rectangle([0, 0, w, h], fill=(155, 205, 238))
+        d.rectangle([30, 340, 165, 710], fill=(185, 192, 204), outline=(22, 22, 22), width=4)
+        d.rectangle([375, 380, 510, 710], fill=(168, 176, 190), outline=(22, 22, 22), width=4)
+        d.rectangle([0, 710, w, h], fill=(86, 92, 102))
+        d.line([0, 710, w, 710], fill=(22, 22, 22), width=4)
+        if objeto == "amigos":
+            # Dos amigos acompañando en la calle
+            for ax, col_a in [(115, (52, 132, 215)), (435, (218, 88, 68))]:
+                reb = int(abs(math.sin(fase * 2)) * 4)
+                d.rounded_rectangle([ax - 32, 595 - reb, ax + 32, 710], radius=14, fill=col_a, outline=(22, 22, 22), width=4)
+                d.ellipse([ax - 28, 535 - reb, ax + 28, 591 - reb], fill=(232, 182, 144), outline=(22, 22, 22), width=4)
+                d.ellipse([ax - 15, 554 - reb, ax - 6, 563 - reb], fill=(22, 22, 22))
+                d.ellipse([ax + 6, 554 - reb, ax + 15, 563 - reb], fill=(22, 22, 22))
+
+    else:
+        # Escenario misterio / archivo
+        d.rectangle([0, 0, w, h], fill=(32, 38, 58))
+        d.rectangle([0, 710, w, h], fill=(54, 62, 84))
+        d.line([0, 710, w, 710], fill=(22, 22, 22), width=4)
+        d.rectangle([350, 590, 505, 710], fill=(95, 72, 54), outline=(22, 22, 22), width=4)
+        d.rectangle([375, 568, 475, 590], fill=(235, 222, 175), outline=(22, 22, 22), width=3)
+
+
+def dibujar_personaje_nacho_style(d, px, py, t_norm, accion="hablar", objeto="ninguno"):
+    # Movimiento fluido y ágil (3 ciclos completos por escena para cero lentitud)
+    fase = t_norm * 6 * math.pi
+    respiracion = math.sin(fase) * 5.0
+    balanceo = math.sin(fase * 0.5) * 6.0
     py_c = int(py - abs(respiracion))
     px_c = int(px + balanceo)
 
@@ -260,11 +364,14 @@ def dibujar_personaje_nacho_style(d, px, py, t_norm, accion="hablar"):
     sudadera = (74, 128, 68)
     pantalon = (158, 164, 174)
 
-    _, pie1 = dibujar_extremidad(d, px_c - 22, py_c + 82, 92 + math.sin(fase) * 3, 46, -2, 46, 18, pantalon)
-    _, pie2 = dibujar_extremidad(d, px_c + 22, py_c + 82, 88 - math.sin(fase) * 3, 46, 2, 46, 18, pantalon)
+    # Piernas
+    paso_p = math.sin(fase) * 18 if accion == "caminar" else math.sin(fase) * 4
+    _, pie1 = dibujar_extremidad(d, px_c - 22, py_c + 82, 92 + paso_p, 46, -2, 46, 18, pantalon)
+    _, pie2 = dibujar_extremidad(d, px_c + 22, py_c + 82, 88 - paso_p, 46, 2, 46, 18, pantalon)
     d.pieslice([pie1[0] - 24, pie1[1] - 10, pie1[0] + 18, pie1[1] + 16], start=180, end=360, fill=(42, 42, 46), outline=(22, 22, 22), width=4)
     d.pieslice([pie2[0] - 18, pie2[1] - 10, pie2[0] + 24, pie2[1] + 16], start=180, end=360, fill=(42, 42, 46), outline=(22, 22, 22), width=4)
 
+    # Torso
     d.rounded_rectangle([px_c - 48, py_c - 28, px_c + 48, py_c + 88], radius=22, fill=sudadera, outline=(22, 22, 22), width=4)
     d.rounded_rectangle([px_c - 30, py_c + 34, px_c + 30, py_c + 78], radius=10, fill=(64, 114, 58), outline=(22, 22, 22), width=3)
     d.line([px_c - 12, py_c - 24, px_c - 12, py_c + 12], fill=(22, 22, 22), width=3)
@@ -273,21 +380,25 @@ def dibujar_personaje_nacho_style(d, px, py, t_norm, accion="hablar"):
     h_izq = (px_c - 44, py_c - 10)
     h_der = (px_c + 44, py_c - 10)
 
-    if accion == "mirar_arriba":
+    if accion == "jugar" or objeto in ("consola", "mando"):
+        # Ambos brazos al frente sosteniendo el control de consola
+        b1_a1, b1_a2 = 65 + math.sin(fase) * 6, -55
+        b2_a1, b2_a2 = 115 - math.sin(fase) * 6, 55
+    elif accion == "guardar":
+        b1_a1, b1_a2 = 135 + math.sin(fase) * 10, -25
+        b2_a1, b2_a2 = 115, -35
+    elif accion == "mirar_arriba":
         b1_a1, b1_a2 = 105 + math.sin(fase) * 6, -45
         b2_a1, b2_a2 = 25 + math.sin(fase) * 4, -85
-    elif accion == "investigar":
-        b1_a1, b1_a2 = 115, -55
-        b2_a1, b2_a2 = -15 + math.sin(fase) * 12, -55
     elif accion == "sorpresa":
-        b1_a1, b1_a2 = -135 + math.sin(fase) * 8, 50
-        b2_a1, b2_a2 = -45 - math.sin(fase) * 8, -50
+        b1_a1, b1_a2 = -135 + math.sin(fase) * 10, 50
+        b2_a1, b2_a2 = -45 - math.sin(fase) * 10, -50
     elif accion == "celebrar":
-        b1_a1, b1_a2 = -140 + math.sin(fase) * 14, 25
-        b2_a1, b2_a2 = -40 - math.sin(fase) * 14, -25
+        b1_a1, b1_a2 = -140 + math.sin(fase) * 16, 25
+        b2_a1, b2_a2 = -40 - math.sin(fase) * 16, -25
     else:
-        b1_a1, b1_a2 = 112 + math.sin(fase) * 16, -65 - math.cos(fase) * 14
-        b2_a1, b2_a2 = 42 - math.sin(fase) * 18, -72 + math.cos(fase) * 14
+        b1_a1, b1_a2 = 112 + math.sin(fase) * 20, -65 - math.cos(fase) * 16
+        b2_a1, b2_a2 = 42 - math.sin(fase) * 22, -72 + math.cos(fase) * 16
 
     _, m_izq = dibujar_extremidad(d, h_izq[0], h_izq[1], b1_a1, 44, b1_a2, 42, 15, sudadera)
     _, m_der = dibujar_extremidad(d, h_der[0], h_der[1], b2_a1, 44, b2_a2, 42, 15, sudadera)
@@ -295,16 +406,21 @@ def dibujar_personaje_nacho_style(d, px, py, t_norm, accion="hablar"):
     d.ellipse([m_izq[0] - 12, m_izq[1] - 12, m_izq[0] + 12, m_izq[1] + 12], fill=piel, outline=(22, 22, 22), width=3)
     d.ellipse([m_der[0] - 12, m_der[1] - 12, m_der[0] + 12, m_der[1] + 12], fill=piel, outline=(22, 22, 22), width=3)
 
-    if accion == "mirar_arriba":
+    # Objeto en manos según lo que ocurre en la escena
+    if accion == "jugar" or objeto in ("consola", "mando"):
+        cx_m = (m_izq[0] + m_der[0]) // 2
+        cy_m = (m_izq[1] + m_der[1]) // 2
+        d.rounded_rectangle([cx_m - 26, cy_m - 12, cx_m + 26, cy_m + 12], radius=8, fill=(35, 38, 46), outline=(22, 22, 22), width=3)
+        d.ellipse([cx_m - 16, cy_m - 5, cx_m - 8, cy_m + 3], fill=(65, 195, 245))
+        d.ellipse([cx_m + 8, cy_m - 5, cx_m + 16, cy_m + 3], fill=(235, 75, 95))
+    elif objeto == "dinero":
         mx, my = m_der[0], m_der[1] - 18
         d.rounded_rectangle([mx - 14, my - 24, mx + 14, my + 20], radius=5, fill=(220, 245, 255), outline=(22, 22, 22), width=3)
-    elif accion == "investigar":
-        lx, ly = m_der[0] + 18, m_der[1] - 24
-        d.line([m_der[0], m_der[1], lx, ly], fill=(70, 48, 36), width=7)
-        d.ellipse([lx - 20, ly - 34, lx + 20, ly + 6], fill=(185, 235, 255), outline=(35, 35, 35), width=5)
+        d.text((mx - 6, my - 10), "$", fill=(215, 45, 45), font=cargar_fuente(18))
 
-    hx = px_c + int(math.sin(fase * 0.5) * 3)
-    hy = py_c - 78 + int(math.cos(fase) * 2.5)
+    # Cabeza con movimiento fluido
+    hx = px_c + int(math.sin(fase * 0.5) * 4)
+    hy = py_c - 78 + int(math.cos(fase) * 3.5)
 
     d.arc([hx - 48, hy - 50, hx + 48, hy + 10], start=180, end=360, fill=(215, 75, 115), width=9)
     d.ellipse([hx - 44, hy - 44, hx + 44, hy + 44], fill=piel, outline=(22, 22, 22), width=4)
@@ -316,7 +432,7 @@ def dibujar_personaje_nacho_style(d, px, py, t_norm, accion="hablar"):
     d.line([hx - 26, hy - 18 + ceja_y, hx - 8, hy - 20 + ceja_y], fill=(55, 38, 28), width=4)
     d.line([hx + 8, hy - 20 + ceja_y, hx + 26, hy - 18 + ceja_y], fill=(55, 38, 28), width=4)
 
-    parpado = (0.88 < t_norm < 0.94)
+    parpado = (0.45 < t_norm < 0.49) or (0.90 < t_norm < 0.94)
     if parpado:
         d.line([hx - 25, hy - 6, hx - 7, hy - 6], fill=(22, 22, 22), width=4)
         d.line([hx + 7, hy - 6, hx + 25, hy - 6], fill=(22, 22, 22), width=4)
@@ -324,12 +440,14 @@ def dibujar_personaje_nacho_style(d, px, py, t_norm, accion="hablar"):
         d.ellipse([hx - 26, hy - 15, hx - 6, hy + 5], fill=(255, 255, 255), outline=(22, 22, 22), width=3)
         d.ellipse([hx + 6, hy - 15, hx + 26, hy + 5], fill=(255, 255, 255), outline=(22, 22, 22), width=3)
         dy_pup = -4 if accion == "mirar_arriba" else int(math.sin(fase) * 2)
-        d.ellipse([hx - 19, hy - 9 + dy_pup, hx - 11, hy - 1 + dy_pup], fill=(22, 22, 22))
-        d.ellipse([hx + 13, hy - 9 + dy_pup, hx + 21, hy - 1 + dy_pup], fill=(22, 22, 22))
+        dx_pup = 4 if objeto in ("consola", "caja_consola") else 0
+        d.ellipse([hx - 19 + dx_pup, hy - 9 + dy_pup, hx - 11 + dx_pup, hy - 1 + dy_pup], fill=(22, 22, 22))
+        d.ellipse([hx + 13 + dx_pup, hy - 9 + dy_pup, hx + 21 + dx_pup, hy - 1 + dy_pup], fill=(22, 22, 22))
 
     d.ellipse([hx - 10, hy - 1, hx + 10, hy + 14], fill=(215, 145, 118), outline=(22, 22, 22), width=3)
 
-    ciclo_boca = int(t_norm * 16) % 4
+    # Boca rápida y fluida sincronizada con el habla
+    ciclo_boca = int(t_norm * 28) % 4
     if ciclo_boca == 0:
         d.arc([hx - 12, hy + 15, hx + 12, hy + 25], start=10, end=170, fill=(22, 22, 22), width=3)
     elif ciclo_boca == 1:
@@ -341,7 +459,7 @@ def dibujar_personaje_nacho_style(d, px, py, t_norm, accion="hablar"):
 
 
 def dibujar_ui_superpuesta(d, w, h, esc, t_norm):
-    ease = min(1.0, t_norm * 6.0)
+    ease = min(1.0, t_norm * 8.0)
     ease_out = 1.0 - (1.0 - ease) ** 3
 
     f_tag = cargar_fuente(18)
@@ -384,7 +502,7 @@ def dibujar_ui_superpuesta(d, w, h, esc, t_norm):
         d.rounded_rectangle([px1 + 5, py1 + 6, px2 + 5, py2 + 6], radius=10, fill=(20, 20, 20))
         d.rectangle([px1, py1, px2, py2], fill=(252, 252, 250), outline=(22, 22, 22), width=4)
         d.rectangle([px1 + 16, py1 + 16, px2 - 16, py2 - 70], fill=(48, 72, 118), outline=(22, 22, 22), width=3)
-        d.text((px1 + 105, py1 + 58), "?", fill=(250, 208, 52), font=cargar_fuente(58))
+        d.text((px1 + 105, py1 + 58), "!", fill=(250, 208, 52), font=cargar_fuente(58))
         d.text((px1 + 18, py2 - 58), titulo[:17], fill=(22, 22, 22), font=f_tag)
         d.text((px1 + 18, py2 - 32), sub[:22], fill=(95, 95, 105), font=cargar_fuente(15))
 
@@ -401,69 +519,25 @@ def dibujar_ui_superpuesta(d, w, h, esc, t_norm):
 def renderizar_fotograma_completo(ruta_destino, esc, f_num, total_frames):
     w, h = 540, 960
     t_norm = f_num / float(max(1, total_frames))
-    tipo_escena = esc.get("escena", "estudio")
+    fase = t_norm * 6 * math.pi
 
     img = Image.new("RGB", (w, h), (56, 64, 78))
     d = ImageDraw.Draw(img)
 
-    if tipo_escena == "dia":
-        # Escenario exterior diurno limpio con cielo azul, sol y parque
-        d.rectangle([0, 0, w, h], fill=(135, 198, 245))
-        d.ellipse([405, 85, 485, 165], fill=(252, 216, 68), outline=(22, 22, 22), width=3)
-        d.pieslice([-60, 560, 310, 770], start=180, end=360, fill=(92, 178, 86), outline=(22, 22, 22), width=4)
-        d.pieslice([230, 540, 600, 770], start=180, end=360, fill=(76, 158, 72), outline=(22, 22, 22), width=4)
-        d.rectangle([0, 710, w, h], fill=(214, 188, 146))
-        d.line([0, 710, w, 710], fill=(22, 22, 22), width=4)
-
-    elif tipo_escena == "noche":
-        # Escenario nocturno limpio con luna y colinas
-        d.rectangle([0, 0, w, h], fill=(24, 30, 52))
-        d.ellipse([415, 85, 475, 145], fill=(248, 242, 198))
-        for st in range(16):
-            sx = (st * 83) % w
-            sy = (st * 59) % 440
-            d.ellipse([sx - 2, sy - 2, sx + 2, sy + 2], fill=(250, 245, 200))
-        d.pieslice([-60, 540, 320, 780], start=180, end=360, fill=(38, 48, 82), outline=(22, 22, 22), width=4)
-        d.pieslice([220, 510, 600, 780], start=180, end=360, fill=(30, 38, 68), outline=(22, 22, 22), width=4)
-        d.rectangle([0, 710, w, h], fill=(44, 54, 80))
-        d.line([0, 710, w, 710], fill=(22, 22, 22), width=4)
-
-    elif tipo_escena == "escritorio":
-        # Oficina / escritorio de trabajo limpio con reloj y monitor
-        d.rectangle([0, 0, w, h], fill=(74, 84, 102))
-        d.ellipse([65, 250, 165, 350], fill=(248, 248, 248), outline=(22, 22, 22), width=4)
-        d.line([115, 300, 115, 268], fill=(22, 22, 22), width=4)
-        d.line([115, 300, 142, 300], fill=(215, 45, 45), width=4)
-        d.rectangle([340, 490, 510, 620], fill=(26, 32, 44), outline=(22, 22, 22), width=4)
-        d.rectangle([356, 506, 494, 604], fill=(52, 148, 215))
-        d.rectangle([0, 710, w, h], fill=(118, 86, 62))
-        d.line([0, 710, w, 710], fill=(22, 22, 22), width=4)
-
-    elif tipo_escena == "calle":
-        # Escenario urbano limpio
-        d.rectangle([0, 0, w, h], fill=(155, 205, 238))
-        d.rectangle([35, 340, 175, 710], fill=(185, 192, 204), outline=(22, 22, 22), width=4)
-        d.rectangle([365, 380, 505, 710], fill=(168, 176, 190), outline=(22, 22, 22), width=4)
-        d.rectangle([0, 710, w, h], fill=(86, 92, 102))
-        d.line([0, 710, w, 710], fill=(22, 22, 22), width=4)
-
-    else:
-        # Habitación / estudio principal estilo @nacho.glowup
-        d.rectangle([0, 0, w, h], fill=(56, 64, 78))
-        d.rectangle([42, 240, 210, 455], fill=(24, 32, 52), outline=(22, 22, 22), width=4)
-        d.ellipse([145, 275, 175, 305], fill=(245, 240, 195))
-        d.rectangle([345, 495, 515, 625], fill=(22, 26, 36), outline=(22, 22, 22), width=4)
-        for bi in range(6):
-            bh = 25 + int(abs(math.sin(t_norm * 10 + bi * 1.1)) * 75)
-            col_b = (65, 215, 185) if bi % 2 == 0 else (235, 85, 115)
-            d.rectangle([362 + bi * 23, 608 - bh, 378 + bi * 23, 608], fill=col_b)
-        d.rectangle([0, 710, w, h], fill=(92, 68, 52))
-        d.line([0, 710, w, 710], fill=(22, 22, 22), width=4)
-
-    dibujar_personaje_nacho_style(d, 270, 615, t_norm, accion=esc.get("accion", "hablar"))
+    dibujar_objetos_escena(
+        d, w, h,
+        esc.get("escena", "sala_gamer"),
+        esc.get("objeto", "ninguno"),
+        fase
+    )
+    dibujar_personaje_nacho_style(
+        d, 270, 615, t_norm,
+        accion=esc.get("accion", "hablar"),
+        objeto=esc.get("objeto", "ninguno")
+    )
     dibujar_ui_superpuesta(d, w, h, esc, t_norm)
 
-    img.save(ruta_destino, "JPEG", quality=86)
+    img.save(ruta_destino, "JPEG", quality=85)
 
 
 def ejecutar_ffmpeg(cmd):
@@ -479,7 +553,7 @@ def generar_short(chat_id, tema):
         escenas = obtener_escenas(tema)
         guion_completo = " ".join([e["narracion"] for e in escenas])
         ruta_voz = f"{work_dir}/voz.mp3"
-        asyncio.run(crear_audio(guion_completo, ruta_voz))
+        palabras_tiempo = asyncio.run(crear_audio_y_tiempos(guion_completo, ruta_voz))
 
         probe = subprocess.check_output([
             "ffprobe", "-v", "error", "-show_entries", "format=duration",
@@ -492,19 +566,19 @@ def generar_short(chat_id, tema):
         generar_sfx_y_mezcla(ruta_voz, len(escenas), duracion_total, work_dir, ruta_audio_mix)
 
         ruta_srt = f"{work_dir}/subs.srt"
-        generar_srt_tiktok(escenas, dur_escena, ruta_srt)
+        generar_srt_sincronizado(palabras_tiempo, guion_completo, duracion_total, ruta_srt)
 
         clips = []
-        frames_por_escena = 14
+        # 20 FPS reales por escena para movimiento ágil y fluido
+        frames_por_escena = max(24, int(round(dur_escena * 20)))
         for i, esc in enumerate(escenas):
             for f_num in range(frames_por_escena):
                 f_path = f"{work_dir}/img_{i}_{f_num}.jpg"
                 renderizar_fotograma_completo(f_path, esc, f_num, frames_por_escena)
 
             clip_path = f"{work_dir}/clip_{i}.mp4"
-            fps_in = max(8, int(round(frames_por_escena / dur_escena)))
             ejecutar_ffmpeg([
-                "ffmpeg", "-y", "-stream_loop", "-1", "-framerate", str(fps_in),
+                "ffmpeg", "-y", "-framerate", "20",
                 "-i", f"{work_dir}/img_{i}_%d.jpg",
                 "-vf", "fps=24",
                 "-c:v", "libx264", "-preset", "ultrafast", "-crf", "26",
