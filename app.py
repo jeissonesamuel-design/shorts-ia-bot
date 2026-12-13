@@ -186,7 +186,7 @@ def generar_guion_y_svgs_ia(tema):
         f'"escenas": [{{"texto": "Frase narrada de 16 a 18 palabras bien redactadas", "cinta": "TITULO 2-3 PALABRAS", '
         f'"color_cinta": "azul|verde|rojo|gris", "emocion": "feliz|pensando|enojado|sorprendido|triste|tranquilo", '
         f'"pose": "normal|senalando|pensando|celebrando|asustado", '
-        f'"dibujo": "Descripción visual de objetos concretos (sin letras ni números) para dibujar a la derecha"}}]}}'
+        f'"dibujo": "Descripción visual de 2 o 3 objetos concretos (sin letras ni números) para dibujar a la derecha"}}]}}'
     )
 
     respuesta = llamar_ia_texto(prompt_guion, json_mode=True, timeout=60)
@@ -210,30 +210,55 @@ def generar_guion_y_svgs_ia(tema):
         desc_visual = esc_item.get("dibujo") or esc_item.get("texto", tema)
         esc_item["svg"] = pedir_svg_individual_ia(tema, desc_visual)
 
-    with ThreadPoolExecutor(max_workers=4) as pool:
+    with ThreadPoolExecutor(max_workers=3) as pool:
         list(pool.map(crear_svg_escena, escenas))
 
     data["escenas"] = escenas
     return data
 
 
+def generar_svg_respaldo_escena():
+    cielos = ["#A7D8F5", "#F9D89C", "#C5D8F7", "#BCE3C5"]
+    suelos = ["#57A65B", "#D2A368", "#4B86B4", "#7D8B99"]
+    c = random.choice(cielos)
+    s = random.choice(suelos)
+    return (
+        f"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 720 1080' width='720' height='1080'>"
+        f"<rect x='0' y='0' width='720' height='960' fill='{c}'/>"
+        f"<rect x='0' y='960' width='720' height='120' fill='{s}'/>"
+        f"<line x1='0' y1='960' x2='720' y2='960' stroke='#181A20' stroke-width='5'/>"
+        f"<g id='objeto_animado'>"
+        f"<circle cx='510' cy='520' r='125' fill='#FFFFFF' stroke='#181A20' stroke-width='5'/>"
+        f"<polygon points='510,430 536,492 602,498 552,542 568,606 510,572 452,606 468,542 418,498 484,492' fill='#F4C430' stroke='#181A20' stroke-width='4'/>"
+        f"</g></svg>"
+    )
+
+
 def pedir_svg_individual_ia(tema, descripcion_escena):
     prompt = (
-        f"Genera una ilustración vectorial SVG 2D plana (estilo animación limpia con contornos negros gruesos) "
+        f"Genera una ilustración vectorial SVG 2D plana y compacta (máximo 18 elementos geométricos en total, con contornos negros) "
         f"para esta escena de un video sobre '{tema}': {descripcion_escena}.\n"
-        f"REGLAS DE COMPOSICIÓN ESTRICTAS:\n"
-        f"1. Responde SOLO con el código <svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 720 1080' width='720' height='1080'>...</svg>.\n"
-        f"2. Usa SOLO colores hexadecimales (#RRGGBB), NUNCA hsl() ni rgb().\n"
-        f"3. Fondo obligatorio: dibuja el cielo o pared desde y=0 hasta y=960 (rect x='0' y='0' width='720' height='960'), "
-        f"y el suelo o mar exactamente desde y=960 hasta y=1080 (rect x='0' y='960' width='720' height='120') "
-        f"con una línea de horizonte en y=960 (line x1='0' y1='960' x2='720' y2='960' stroke='#181A20' stroke-width='5').\n"
-        f"4. ZONA LIBRE A LA IZQUIERDA: NO dibujes ningún objeto, gráfica ni figura en x < 310 (deja esa zona solo con el cielo y el suelo vacío para nuestro personaje).\n"
-        f"5. Dibuja todos los objetos detallados exclusivamente en la mitad derecha (x=330..690, y=240..940) dentro de <g id='objeto_animado'>...</g>, "
-        f"con formas limpias (<rect>, <circle>, <ellipse>, <polygon>, <path>) y stroke='#181A20' stroke-width='4'.\n"
-        f"6. CERO TEXTO: Prohibido dibujar letras, palabras, siglas o números (ni con <text>, ni con <tspan>, ni trazando letras con <path>)."
+        f"REGLAS ESTRICTAS:\n"
+        f"1. Responde SOLO con XML válido <svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 720 1080' width='720' height='1080'>...</svg>.\n"
+        f"2. Usa SOLO colores hexadecimales (#RRGGBB), NUNCA hsl(), rgb() ni caracteres '&'.\n"
+        f"3. Fondo obligatorio: cielo/pared desde y=0 hasta y=960 (rect x='0' y='0' width='720' height='960'), "
+        f"suelo/mar desde y=960 hasta y=1080 (rect x='0' y='960' width='720' height='120') "
+        f"y línea de horizonte en y=960 (line x1='0' y1='960' x2='720' y2='960' stroke='#181A20' stroke-width='5').\n"
+        f"4. ZONA LIBRE A LA IZQUIERDA: NO dibujes nada en x < 310 (deja solo cielo y suelo vacío).\n"
+        f"5. Dibuja los objetos principales en la derecha (x=330..690, y=240..940) dentro de <g id='objeto_animado'>...</g>, "
+        f"con formas simples (<rect>, <circle>, <ellipse>, <polygon>, <path>) y stroke='#181A20' stroke-width='4'.\n"
+        f"6. CERO TEXTO: Prohibido dibujar letras, palabras o números."
     )
-    resp = llamar_ia_texto(prompt, json_mode=False, timeout=45)
-    return sanitizar_svg(resp, descripcion_escena)
+    for intento in range(2):
+        try:
+            resp = llamar_ia_texto(prompt, json_mode=False, timeout=55)
+            svg_limpio = sanitizar_svg(resp, descripcion_escena)
+            if TIENE_CAIROSVG:
+                cairosvg.svg2png(bytestring=svg_limpio.encode("utf-8"), output_width=360, output_height=540)
+            return svg_limpio
+        except Exception as e:
+            print(f"Reintento SVG ({intento + 1}/2) para '{descripcion_escena[:30]}': {e}")
+    return generar_svg_respaldo_escena()
 
 
 def sanitizar_svg(svg_raw, frase_contexto=""):
@@ -245,6 +270,7 @@ def sanitizar_svg(svg_raw, frase_contexto=""):
     svg = re.sub(r"<image[\s\S]*?/?>", "", svg, flags=re.IGNORECASE)
     svg = re.sub(r"<text[\s\S]*?</text>", "", svg, flags=re.IGNORECASE)
     svg = re.sub(r"<tspan[\s\S]*?</tspan>", "", svg, flags=re.IGNORECASE)
+    svg = re.sub(r"&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)", "&amp;", svg)
     if "xmlns=" not in svg:
         svg = svg.replace("<svg", "<svg xmlns='http://www.w3.org/2000/svg'", 1)
     if "viewBox=" not in svg:
@@ -270,7 +296,11 @@ def svg_a_imagen_pil(svg_codigo, w=720, h=1080, dy_anim=0):
     if not TIENE_CAIROSVG:
         raise RuntimeError("cairosvg no está instalado en Render. Verifica requirements.txt.")
 
-    png_bytes = cairosvg.svg2png(bytestring=svg_frame.encode("utf-8"), output_width=w, output_height=h)
+    try:
+        png_bytes = cairosvg.svg2png(bytestring=svg_frame.encode("utf-8"), output_width=w, output_height=h)
+    except Exception:
+        respaldo = generar_svg_respaldo_escena()
+        png_bytes = cairosvg.svg2png(bytestring=respaldo.encode("utf-8"), output_width=w, output_height=h)
     return Image.open(io.BytesIO(png_bytes)).convert("RGB")
 
 
@@ -522,7 +552,6 @@ def construir_video(tema):
         for idx, esc in enumerate(escenas):
             mp3_path = os.path.join(trabajo, f"voz_{idx}.mp3")
             asyncio.run(sintetizar_tts(esc["texto"], mp3_path))
-            # Añade 0.25s de respiro limpio al final de cada escena para naturalidad y duración óptima (~50s)
             dur = obtener_duracion(mp3_path) + 0.25
             total_frames = int(math.ceil(dur * fps))
 
