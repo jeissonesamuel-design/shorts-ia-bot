@@ -11,6 +11,7 @@ import random
 import asyncio
 import threading
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 import requests
 import edge_tts
 from flask import Flask, request, jsonify
@@ -77,7 +78,7 @@ def limpiar_json_ia(texto_crudo):
 
 def llamar_gemini(prompt, json_mode=False, timeout=90):
     if not GEMINI_API_KEY:
-        raise RuntimeError("GEMINI_API_KEY no configurada")
+        raise RuntimeError("GEMINI_API_KEY no configurada en las variables de entorno de Render.")
 
     modelos = ["gemini-2.5-flash", "gemini-2.0-flash"]
     ultimo_error = None
@@ -104,19 +105,16 @@ def llamar_gemini(prompt, json_mode=False, timeout=90):
                     texto = "".join(p.get("text", "") for p in partes).strip()
                     if texto:
                         return texto
-            ultimo_error = f"HTTP {r.status_code}: {r.text[:200]}"
+            ultimo_error = f"HTTP {r.status_code} ({modelo}): {r.text[:220]}"
         except Exception as e:
-            ultimo_error = str(e)
+            ultimo_error = f"{modelo}: {e}"
 
     raise RuntimeError(f"Fallo en Gemini API: {ultimo_error}")
 
 
 def llamar_ia_texto(prompt, json_mode=False, timeout=90):
     if GEMINI_API_KEY:
-        try:
-            return llamar_gemini(prompt, json_mode=json_mode, timeout=timeout)
-        except Exception as e:
-            print("Aviso Gemini (usando respaldo Pollinations):", e)
+        return llamar_gemini(prompt, json_mode=json_mode, timeout=timeout)
 
     payload = {
         "messages": [{"role": "user", "content": prompt}],
@@ -156,114 +154,76 @@ def generar_guion_y_svgs_ia(tema):
     poses_validas = ["normal", "senalando", "pensando", "celebrando", "asustado"]
     colores_cinta = ["azul", "verde", "rojo", "gris"]
 
-    prompt = (
-        f"Eres director de arte vectorial y guionista de un canal animado 2D estilo stickman moderno. "
-        f"Crea un guion de 45 segundos (MÁXIMO 115 palabras en total entre todas las escenas) en español "
-        f"exclusivamente sobre: '{tema}'. "
-        f"Divide la historia en exactamente 8 escenas secuenciales. "
-        f"Para CADA escena debes diseñar un escenario e ilustración vectorial SVG 100% específico al contenido de ESA frase "
-        f"(por ejemplo: si habla de un barco y una tormenta, dibuja cielo oscuro, olas detalladas, rayos y un barco; "
-        f"si habla de una ballena o gran pez, dibuja el fondo marino, burbujas y una ballena gigante; "
-        f"si habla de Venezuela, dibuja la bandera con sus 8 estrellas, montañas o elementos propios del contexto; "
-        f"si habla del cerebro o dopamina, dibuja neuronas, chispas o circuitos). NUNCA recicles escenas genéricas.\n\n"
-        f"REGLAS ESTRICTAS PARA EL CAMPO 'svg' DE CADA ESCENA:\n"
-        f"1. Debe ser código SVG válido autocontenido: <svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 720 900' width='720' height='900'>...</svg>\n"
-        f"2. Estilo ilustración vectorial plana 2D limpia con colores vivos y sombreados simples, usando formas geométricas (<rect>, <circle>, <ellipse>, <polygon>, <path>) con contornos oscuros stroke='#181A20' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'.\n"
-        f"3. Dibuja cielo o pared de fondo completo (0,0 a 720,900), suelo/mar/horizonte alrededor de y=700..900, y coloca los objetos o escenario principal bien detallados en la zona superior y derecha (x=280..690, y=210..690) para dejar libre la zona izquierda (x=70..270, y=460..845) donde actuará nuestro personaje animado.\n"
-        f"4. Envuelve los elementos principales o móviles dentro de <g id='objeto_animado'>...</g> para que el motor los anime suavemente.\n"
-        f"5. PROHIBIDO poner etiquetas <text>, <image>, <script> o <filter> dentro del SVG.\n\n"
-        f"Devuelve SOLO JSON válido con esta estructura exacta:\n"
-        f'{{"titulo": "Título viral max 60 chars", "descripcion": "Descripción corta 2 líneas", '
-        f'"escenas": [{{"texto": "Frase narrada 11-14 palabras sin emojis", "cinta": "TITULO CORTO 2-4 PALABRAS", '
+    prompt_guion = (
+        f"Eres guionista viral de YouTube Shorts animados en español. "
+        f"Crea un guion documental de 45 segundos (máximo 110 palabras en total) sobre: '{tema}'. "
+        f"Divide la historia en exactamente 8 escenas secuenciales con datos reales y específicos del tema.\n"
+        f"Devuelve SOLO JSON válido:\n"
+        f'{{"titulo": "Título max 60 chars", "descripcion": "Descripción corta", '
+        f'"escenas": [{{"texto": "Frase narrada 11-14 palabras", "cinta": "TITULO 2-3 PALABRAS", '
         f'"color_cinta": "azul|verde|rojo|gris", "emocion": "feliz|pensando|enojado|sorprendido|triste|tranquilo", '
-        f'"pose": "normal|senalando|pensando|celebrando|asustado", "mostrar_personaje": true, '
-        f'"svg": "<svg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 720 900\' width=\'720\' height=\'900\'>...</svg>"}}]}}'
+        f'"pose": "normal|senalando|pensando|celebrando|asustado", '
+        f'"dibujo": "Descripción visual concreta de qué dibujar en el fondo y objetos para esta escena"}}]}}'
     )
 
-    try:
-        respuesta = llamar_ia_texto(prompt, json_mode=True, timeout=90)
-        data = limpiar_json_ia(respuesta)
-        if "escenas" in data and len(data["escenas"]) >= 4:
-            for esc in data["escenas"]:
-                if esc.get("emocion") not in emociones_validas:
-                    esc["emocion"] = "pensando"
-                if esc.get("pose") not in poses_validas:
-                    esc["pose"] = "senalando"
-                if esc.get("color_cinta") not in colores_cinta:
-                    esc["color_cinta"] = "azul"
-                if not esc.get("cinta"):
-                    esc["cinta"] = "PRESTA ATENCIÓN"
-                if "mostrar_personaje" not in esc:
-                    esc["mostrar_personaje"] = True
-                esc["svg"] = sanitizar_svg(esc.get("svg", ""), esc.get("texto", tema))
-            return data
-    except Exception as e:
-        print("Error generando guion/SVG IA:", e)
+    respuesta = llamar_ia_texto(prompt_guion, json_mode=True, timeout=60)
+    data = limpiar_json_ia(respuesta)
+    escenas = data.get("escenas", [])[:8]
+    if len(escenas) < 4:
+        raise RuntimeError("La IA devolvió menos de 4 escenas en el guion.")
 
-    return generar_respaldo_dinamico(tema)
-
-
-def generar_respaldo_dinamico(tema):
-    escenas_base = [
-        {"texto": f"Lo que estás a punto de ver sobre {tema} te va a sorprender.", "cinta": "HISTORIA REAL", "color_cinta": "azul", "emocion": "sorprendido", "pose": "senalando"},
-        {"texto": "Todo comenzó en un momento en el que nadie imaginaba lo que ocurriría.", "cinta": "EL COMIENZO", "color_cinta": "gris", "emocion": "pensando", "pose": "pensando"},
-        {"texto": "Las señales estaban ahí pero casi todos decidieron ignorarlas por completo.", "cinta": "SEÑALES CLARAS", "color_cinta": "azul", "emocion": "sorprendido", "pose": "senalando"},
-        {"texto": "De pronto la situación cambió de rumbo de la forma más inesperada.", "cinta": "GIRO INESPERADO", "color_cinta": "rojo", "emocion": "enojado", "pose": "asustado"},
-        {"texto": "En medio del momento más crítico apareció una oportunidad única.", "cinta": "MOMENTO CRÍTICO", "color_cinta": "verde", "emocion": "tranquilo", "pose": "pensando"},
-        {"texto": "La decisión que se tomó en ese instante marcó todo lo que vino después.", "cinta": "LA DECISIÓN", "color_cinta": "azul", "emocion": "feliz", "pose": "senalando"},
-        {"texto": "Al final quedó demostrado que cada acción tiene una consecuencia real.", "cinta": "EL RESULTADO", "color_cinta": "verde", "emocion": "feliz", "pose": "celebrando"},
-        {"texto": "Guarda este video y compártelo con alguien que ame estas historias.", "cinta": "COMPARTE ESTO", "color_cinta": "azul", "emocion": "feliz", "pose": "celebrando"}
-    ]
-    for esc in escenas_base:
+    for esc in escenas:
+        if esc.get("emocion") not in emociones_validas:
+            esc["emocion"] = "pensando"
+        if esc.get("pose") not in poses_validas:
+            esc["pose"] = "senalando"
+        if esc.get("color_cinta") not in colores_cinta:
+            esc["color_cinta"] = "azul"
+        if not esc.get("cinta"):
+            esc["cinta"] = "DATO CLAVE"
         esc["mostrar_personaje"] = True
-        esc["svg"] = pedir_svg_individual_ia(tema, esc["texto"])
-    return {
-        "titulo": tema[:60],
-        "descripcion": f"Historia animada sobre {tema}.",
-        "escenas": escenas_base
-    }
+
+    def crear_svg_escena(esc_item):
+        desc_visual = esc_item.get("dibujo") or esc_item.get("texto", tema)
+        esc_item["svg"] = pedir_svg_individual_ia(tema, desc_visual)
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        list(pool.map(crear_svg_escena, escenas))
+
+    data["escenas"] = escenas
+    return data
 
 
-def pedir_svg_individual_ia(tema, frase):
+def pedir_svg_individual_ia(tema, descripcion_escena):
     prompt = (
-        f"Dibuja una escena vectorial SVG 2D limpia que ilustre exactamente: '{frase}' (contexto: '{tema}'). "
-        f"Responde SOLO con el código <svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 720 900' width='720' height='900'>...</svg> "
-        f"con fondo completo, suelo alrededor de y=720, y los objetos clave ilustrados con contornos stroke='#181A20' stroke-width='4' "
-        f"en la zona derecha/superior (x=290..680, y=220..680) dentro de <g id='objeto_animado'>...</g>. Sin etiquetas <text>."
+        f"Genera una ilustración vectorial SVG 2D plana (estilo animación limpia con contornos negros) "
+        f"para esta escena de un video sobre '{tema}': {descripcion_escena}.\n"
+        f"REGLAS OBLIGATORIAS:\n"
+        f"- Responde SOLO con el código <svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 720 900' width='720' height='900'>...</svg>.\n"
+        f"- Usa SOLO colores hexadecimales (#RRGGBB), NUNCA hsl() ni rgb().\n"
+        f"- Dibuja cielo o pared de fondo completo (rect x='0' y='0' width='720' height='740'), "
+        f"suelo o mar abajo (rect x='0' y='740' width='720' height='160'), y dibuja los elementos principales "
+        f"con varias capas de formas (<rect>, <circle>, <ellipse>, <polygon>, <path>) y stroke='#181A20' stroke-width='4' "
+        f"ubicados en la mitad derecha/superior (x=280..680, y=210..690) dentro de <g id='objeto_animado'>...</g>.\n"
+        f"- PROHIBIDO usar <text>, <image>, <filter> o <script>."
     )
-    try:
-        resp = llamar_ia_texto(prompt, json_mode=False, timeout=45)
-        return sanitizar_svg(resp, frase)
-    except Exception:
-        return sanitizar_svg("", frase)
+    resp = llamar_ia_texto(prompt, json_mode=False, timeout=45)
+    return sanitizar_svg(resp, descripcion_escena)
 
 
 def sanitizar_svg(svg_raw, frase_contexto=""):
-    if not svg_raw:
-        svg_raw = ""
-    match = re.search(r"<svg[\s\S]*?</svg>", svg_raw, re.IGNORECASE)
-    if match:
-        svg = match.group(0)
-        svg = re.sub(r"<script[\s\S]*?</script>", "", svg, flags=re.IGNORECASE)
-        svg = re.sub(r"<image[\s\S]*?/?>", "", svg, flags=re.IGNORECASE)
-        svg = re.sub(r"<text[\s\S]*?</text>", "", svg, flags=re.IGNORECASE)
-        if "xmlns=" not in svg:
-            svg = svg.replace("<svg", "<svg xmlns='http://www.w3.org/2000/svg'", 1)
-        if "viewBox=" not in svg:
-            svg = svg.replace("<svg", "<svg viewBox='0 0 720 900'", 1)
-        return svg
-
-    hue = abs(hash(frase_contexto)) % 360
-    return (
-        f"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 720 900' width='720' height='900'>"
-        f"<rect width='720' height='740' fill='hsl({hue}, 38%, 88%)'/>"
-        f"<rect y='740' width='720' height='160' fill='hsl({hue}, 28%, 72%)'/>"
-        f"<line x1='0' y1='740' x2='720' y2='740' stroke='#181A20' stroke-width='5'/>"
-        f"<g id='objeto_animado'>"
-        f"<circle cx='490' cy='460' r='115' fill='#FFFFFF' stroke='#181A20' stroke-width='5'/>"
-        f"<polygon points='490,375 515,435 580,440 530,482 545,545 490,510 435,545 450,482 400,440 465,435' fill='#FFD43B' stroke='#181A20' stroke-width='4'/>"
-        f"</g></svg>"
-    )
+    match = re.search(r"<svg[\s\S]*?</svg>", svg_raw or "", re.IGNORECASE)
+    if not match:
+        raise RuntimeError(f"La IA no devolvió un SVG válido para: {frase_contexto[:40]}")
+    svg = match.group(0)
+    svg = re.sub(r"<script[\s\S]*?</script>", "", svg, flags=re.IGNORECASE)
+    svg = re.sub(r"<image[\s\S]*?/?>", "", svg, flags=re.IGNORECASE)
+    svg = re.sub(r"<text[\s\S]*?</text>", "", svg, flags=re.IGNORECASE)
+    if "xmlns=" not in svg:
+        svg = svg.replace("<svg", "<svg xmlns='http://www.w3.org/2000/svg'", 1)
+    if "viewBox=" not in svg:
+        svg = svg.replace("<svg", "<svg viewBox='0 0 720 900'", 1)
+    return svg
 
 
 def svg_a_imagen_pil(svg_codigo, w=720, h=900, dy_anim=0):
@@ -281,18 +241,11 @@ def svg_a_imagen_pil(svg_codigo, w=720, h=900, dy_anim=0):
             1
         )
 
-    if TIENE_CAIROSVG:
-        try:
-            png_bytes = cairosvg.svg2png(bytestring=svg_frame.encode("utf-8"), output_width=w, output_height=h)
-            return Image.open(io.BytesIO(png_bytes)).convert("RGB")
-        except Exception as e:
-            print("Error cairosvg frame:", e)
+    if not TIENE_CAIROSVG:
+        raise RuntimeError("cairosvg no está instalado en Render. Verifica requirements.txt.")
 
-    img = Image.new("RGB", (w, h), (236, 240, 246))
-    draw = ImageDraw.Draw(img)
-    draw.rectangle([0, 740, w, h], fill=(180, 192, 208))
-    draw.line([0, 740, w, 740], fill=(24, 26, 32), width=5)
-    return img
+    png_bytes = cairosvg.svg2png(bytestring=svg_frame.encode("utf-8"), output_width=w, output_height=h)
+    return Image.open(io.BytesIO(png_bytes)).convert("RGB")
 
 
 async def sintetizar_tts(texto, salida_mp3):
@@ -660,7 +613,7 @@ def proceso_manual_telegram(chat_id, tema):
     video_path = None
     try:
         motor = "Gemini API" if GEMINI_API_KEY else "respaldo IA"
-        enviar_mensaje(chat_id, f"Generando Short con {motor} + SVG dinámico sobre: {tema}...")
+        enviar_mensaje(chat_id, f"Generando Short con {motor} + 8 SVGs en paralelo sobre: {tema}...")
         video_path, titulo, _ = construir_video(tema)
         enviar_video(chat_id, video_path, caption=titulo)
     except Exception as e:
