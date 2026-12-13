@@ -110,7 +110,7 @@ def llamar_gemini(prompt, json_mode=False, timeout=90):
         payload = {
             "contents": [{"parts": [{"text": prompt}]}],
             "generationConfig": {
-                "temperature": 0.85,
+                "temperature": 0.8,
                 "maxOutputTokens": 8192
             }
         }
@@ -177,15 +177,16 @@ def generar_guion_y_svgs_ia(tema):
     colores_cinta = ["azul", "verde", "rojo", "gris"]
 
     prompt_guion = (
-        f"Eres guionista viral de YouTube Shorts animados en español. "
-        f"Crea un guion documental de 45 segundos (máximo 110 palabras en total) sobre: '{tema}'. "
-        f"Divide la historia en exactamente 8 escenas secuenciales con datos reales y específicos del tema.\n"
+        f"Eres guionista viral de YouTube Shorts animados en español estilo explicación visual limpia. "
+        f"Crea un guion documental de exactamente 50 segundos (entre 130 y 145 palabras en total) sobre: '{tema}'. "
+        f"Divide la historia en exactamente 8 escenas secuenciales con datos reales, profundos y específicos del tema. "
+        f"Cada escena debe tener una frase narrada de 16 a 18 palabras.\n"
         f"Devuelve SOLO JSON válido:\n"
         f'{{"titulo": "Título max 60 chars", "descripcion": "Descripción corta", '
-        f'"escenas": [{{"texto": "Frase narrada 11-14 palabras", "cinta": "TITULO 2-3 PALABRAS", '
+        f'"escenas": [{{"texto": "Frase narrada de 16 a 18 palabras bien redactadas", "cinta": "TITULO 2-3 PALABRAS", '
         f'"color_cinta": "azul|verde|rojo|gris", "emocion": "feliz|pensando|enojado|sorprendido|triste|tranquilo", '
         f'"pose": "normal|senalando|pensando|celebrando|asustado", '
-        f'"dibujo": "Descripción visual concreta de qué dibujar en el fondo y objetos para esta escena"}}]}}'
+        f'"dibujo": "Descripción visual de objetos concretos (sin letras ni números) para dibujar a la derecha"}}]}}'
     )
 
     respuesta = llamar_ia_texto(prompt_guion, json_mode=True, timeout=60)
@@ -218,16 +219,18 @@ def generar_guion_y_svgs_ia(tema):
 
 def pedir_svg_individual_ia(tema, descripcion_escena):
     prompt = (
-        f"Genera una ilustración vectorial SVG 2D plana (estilo animación limpia con contornos negros) "
+        f"Genera una ilustración vectorial SVG 2D plana (estilo animación limpia con contornos negros gruesos) "
         f"para esta escena de un video sobre '{tema}': {descripcion_escena}.\n"
-        f"REGLAS OBLIGATORIAS:\n"
-        f"- Responde SOLO con el código <svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 720 900' width='720' height='900'>...</svg>.\n"
-        f"- Usa SOLO colores hexadecimales (#RRGGBB), NUNCA hsl() ni rgb().\n"
-        f"- Dibuja cielo o pared de fondo completo (rect x='0' y='0' width='720' height='740'), "
-        f"suelo o mar abajo (rect x='0' y='740' width='720' height='160'), y dibuja los elementos principales "
-        f"con varias capas de formas (<rect>, <circle>, <ellipse>, <polygon>, <path>) y stroke='#181A20' stroke-width='4' "
-        f"ubicados en la mitad derecha/superior (x=280..680, y=210..690) dentro de <g id='objeto_animado'>...</g>.\n"
-        f"- PROHIBIDO usar <text>, <image>, <filter> o <script>."
+        f"REGLAS DE COMPOSICIÓN ESTRICTAS:\n"
+        f"1. Responde SOLO con el código <svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 720 1080' width='720' height='1080'>...</svg>.\n"
+        f"2. Usa SOLO colores hexadecimales (#RRGGBB), NUNCA hsl() ni rgb().\n"
+        f"3. Fondo obligatorio: dibuja el cielo o pared desde y=0 hasta y=960 (rect x='0' y='0' width='720' height='960'), "
+        f"y el suelo o mar exactamente desde y=960 hasta y=1080 (rect x='0' y='960' width='720' height='120') "
+        f"con una línea de horizonte en y=960 (line x1='0' y1='960' x2='720' y2='960' stroke='#181A20' stroke-width='5').\n"
+        f"4. ZONA LIBRE A LA IZQUIERDA: NO dibujes ningún objeto, gráfica ni figura en x < 310 (deja esa zona solo con el cielo y el suelo vacío para nuestro personaje).\n"
+        f"5. Dibuja todos los objetos detallados exclusivamente en la mitad derecha (x=330..690, y=240..940) dentro de <g id='objeto_animado'>...</g>, "
+        f"con formas limpias (<rect>, <circle>, <ellipse>, <polygon>, <path>) y stroke='#181A20' stroke-width='4'.\n"
+        f"6. CERO TEXTO: Prohibido dibujar letras, palabras, siglas o números (ni con <text>, ni con <tspan>, ni trazando letras con <path>)."
     )
     resp = llamar_ia_texto(prompt, json_mode=False, timeout=45)
     return sanitizar_svg(resp, descripcion_escena)
@@ -241,14 +244,15 @@ def sanitizar_svg(svg_raw, frase_contexto=""):
     svg = re.sub(r"<script[\s\S]*?</script>", "", svg, flags=re.IGNORECASE)
     svg = re.sub(r"<image[\s\S]*?/?>", "", svg, flags=re.IGNORECASE)
     svg = re.sub(r"<text[\s\S]*?</text>", "", svg, flags=re.IGNORECASE)
+    svg = re.sub(r"<tspan[\s\S]*?</tspan>", "", svg, flags=re.IGNORECASE)
     if "xmlns=" not in svg:
         svg = svg.replace("<svg", "<svg xmlns='http://www.w3.org/2000/svg'", 1)
     if "viewBox=" not in svg:
-        svg = svg.replace("<svg", "<svg viewBox='0 0 720 900'", 1)
+        svg = svg.replace("<svg", "<svg viewBox='0 0 720 1080'", 1)
     return svg
 
 
-def svg_a_imagen_pil(svg_codigo, w=720, h=900, dy_anim=0):
+def svg_a_imagen_pil(svg_codigo, w=720, h=1080, dy_anim=0):
     svg_frame = svg_codigo
     if dy_anim != 0 and "id='objeto_animado'" in svg_frame:
         svg_frame = svg_frame.replace(
@@ -271,7 +275,7 @@ def svg_a_imagen_pil(svg_codigo, w=720, h=900, dy_anim=0):
 
 
 async def sintetizar_tts(texto, salida_mp3):
-    communicate = edge_tts.Communicate(texto, "es-ES-AlvaroNeural", rate="+9%")
+    communicate = edge_tts.Communicate(texto, "es-ES-AlvaroNeural", rate="+4%")
     await communicate.save(salida_mp3)
 
 
@@ -344,7 +348,7 @@ def dibujar_cinta_superior(draw, w, texto_cinta, color_cinta, progreso_pop):
         bw = int((tw + 76) * escala)
         bh = 58
         cx = w // 2
-        cy = 118 + idx * 66
+        cy = 115 + idx * 66
         x1, y1 = cx - bw // 2, cy - bh // 2
         x2, y2 = cx + bw // 2, cy + bh // 2
 
@@ -359,28 +363,30 @@ def dibujar_cinta_superior(draw, w, texto_cinta, color_cinta, progreso_pop):
             draw.text((tx, ty), linea, font=font, fill=(255, 255, 255))
 
 
-def dibujar_personaje_stickman(draw, cx, pies_y, emocion, t_anim, color_camisa="azul", escala=1.0, pose="normal"):
+def dibujar_personaje_stickman(draw, cx, pies_y, emocion, t_anim, color_camisa="azul", escala=1.08, pose="normal"):
     ink = (22, 24, 30)
     piel = (255, 255, 255)
     camisas = {
-        "azul": ((64, 126, 214), (44, 98, 178)),
+        "azul": ((58, 122, 214), (42, 92, 168)),
         "naranja": ((236, 142, 62), (196, 108, 42)),
         "verde": ((68, 168, 106), (46, 132, 78))
     }
-    col_c, col_raya = camisas.get(color_camisa, camisas["azul"])
+    col_c, col_sombra = camisas.get(color_camisa, camisas["azul"])
 
-    rebote = int(math.sin(t_anim * 5.5) * 4 * escala)
-    cadera_y = pies_y - int(95 * escala) - rebote
-    cuello_y = cadera_y - int(92 * escala)
+    draw.ellipse([cx - int(46 * escala), pies_y - 6, cx + int(46 * escala), pies_y + 8], fill=(30, 34, 42))
+
+    rebote = int(abs(math.sin(t_anim * 4.5)) * 4 * escala)
+    cadera_y = pies_y - int(96 * escala) - rebote
+    cuello_y = cadera_y - int(94 * escala)
 
     sep_p = int(20 * escala)
-    w_p = max(3, int(5 * escala))
+    w_p = max(5, int(6 * escala))
     draw.line([cx - sep_p, cadera_y, cx - sep_p - int(4 * escala), pies_y], fill=ink, width=w_p)
     draw.line([cx + sep_p, cadera_y, cx + sep_p + int(4 * escala), pies_y], fill=ink, width=w_p)
-    draw.line([cx - sep_p - int(14 * escala), pies_y, cx - sep_p + int(2 * escala), pies_y], fill=ink, width=w_p)
-    draw.line([cx + sep_p - int(2 * escala), pies_y, cx + sep_p + int(14 * escala), pies_y], fill=ink, width=w_p)
+    draw.line([cx - sep_p - int(16 * escala), pies_y, cx - sep_p + int(4 * escala), pies_y], fill=ink, width=w_p + 1)
+    draw.line([cx + sep_p - int(4 * escala), pies_y, cx + sep_p + int(16 * escala), pies_y], fill=ink, width=w_p + 1)
 
-    tw = int(34 * escala)
+    tw = int(35 * escala)
     mw = int(22 * escala)
     torso_poly = [
         (cx - tw, cuello_y + int(12 * escala)),
@@ -394,26 +400,30 @@ def dibujar_personaje_stickman(draw, cx, pies_y, emocion, t_anim, color_camisa="
         (cx + tw + mw, cuello_y + int(36 * escala)),
         (cx + tw, cuello_y + int(12 * escala))
     ]
-    draw.polygon(torso_poly, fill=col_c, outline=ink, width=max(3, int(4 * escala)))
-    for ry in range(cuello_y + int(22 * escala), cadera_y - int(8 * escala), max(8, int(12 * escala))):
-        draw.line([cx - tw + 6, ry, cx + tw - 6, ry - int(8 * escala)], fill=col_raya, width=2)
+    draw.polygon(torso_poly, fill=col_c, outline=ink, width=max(4, int(5 * escala)))
+    draw.rectangle([cx + tw - int(10 * escala), cuello_y + int(16 * escala), cx + tw - 2, cadera_y - 2], fill=col_sombra)
+    draw.polygon([
+        (cx - int(12 * escala), cuello_y + int(12 * escala)),
+        (cx, cuello_y + int(26 * escala)),
+        (cx + int(12 * escala), cuello_y + int(12 * escala))
+    ], fill=piel, outline=ink, width=3)
 
-    gesto = int(math.sin(t_anim * 8) * 10 * escala)
+    gesto = int(math.sin(t_anim * 7.5) * 9 * escala)
     hom_y = cuello_y + int(44 * escala)
     if pose == "senalando":
-        draw.line([cx - tw - int(4 * escala), hom_y, cx - tw - int(18 * escala), cadera_y + int(16 * escala)], fill=ink, width=w_p)
-        draw.line([cx + tw + int(4 * escala), hom_y, cx + tw + int(56 * escala), hom_y - int(22 * escala) + gesto], fill=ink, width=w_p)
+        draw.line([cx - tw - int(4 * escala), hom_y, cx - tw - int(18 * escala), cadera_y + int(14 * escala)], fill=ink, width=w_p)
+        draw.line([cx + tw + int(4 * escala), hom_y, cx + tw + int(58 * escala), hom_y - int(22 * escala) + gesto], fill=ink, width=w_p)
     elif pose == "pensando":
-        draw.line([cx - tw - int(4 * escala), hom_y, cx - tw - int(14 * escala), cadera_y + int(18 * escala)], fill=ink, width=w_p)
-        draw.line([cx + tw + int(4 * escala), hom_y, cx + tw + int(28 * escala), hom_y + int(14 * escala), cx + int(24 * escala), cuello_y - int(6 * escala)], fill=ink, width=w_p)
+        draw.line([cx - tw - int(4 * escala), hom_y, cx - tw - int(14 * escala), cadera_y + int(16 * escala)], fill=ink, width=w_p)
+        draw.line([cx + tw + int(4 * escala), hom_y, cx + tw + int(28 * escala), hom_y + int(12 * escala), cx + int(22 * escala), cuello_y - int(4 * escala)], fill=ink, width=w_p)
     elif pose in ("celebrando", "asustado"):
-        draw.line([cx - tw - int(4 * escala), hom_y, cx - tw - int(34 * escala), hom_y - int(55 * escala) + gesto], fill=ink, width=w_p)
-        draw.line([cx + tw + int(4 * escala), hom_y, cx + tw + int(34 * escala), hom_y - int(55 * escala) - gesto], fill=ink, width=w_p)
+        draw.line([cx - tw - int(4 * escala), hom_y, cx - tw - int(32 * escala), hom_y - int(52 * escala) + gesto], fill=ink, width=w_p)
+        draw.line([cx + tw + int(4 * escala), hom_y, cx + tw + int(32 * escala), hom_y - int(52 * escala) - gesto], fill=ink, width=w_p)
     else:
-        draw.line([cx - tw - int(4 * escala), hom_y, cx - tw - int(18 * escala), cadera_y + int(22 * escala) + gesto // 2], fill=ink, width=w_p)
-        draw.line([cx + tw + int(4 * escala), hom_y, cx + tw + int(18 * escala), cadera_y + int(22 * escala) - gesto // 2], fill=ink, width=w_p)
+        draw.line([cx - tw - int(4 * escala), hom_y, cx - tw - int(18 * escala), cadera_y + int(20 * escala) + gesto // 2], fill=ink, width=w_p)
+        draw.line([cx + tw + int(4 * escala), hom_y, cx + tw + int(18 * escala), cadera_y + int(20 * escala) - gesto // 2], fill=ink, width=w_p)
 
-    r_cab = int(52 * escala)
+    r_cab = int(54 * escala)
     hy = cuello_y - r_cab + int(8 * escala)
     draw.ellipse([cx - r_cab, hy - r_cab, cx + r_cab, hy + r_cab], fill=piel, outline=ink, width=max(4, int(5 * escala)))
 
@@ -434,7 +444,7 @@ def dibujar_personaje_stickman(draw, cx, pies_y, emocion, t_anim, color_camisa="
     r_ojo = int(15 * escala)
     ox1, ox2 = cx - int(18 * escala), cx + int(18 * escala)
     oy = hy - int(2 * escala)
-    parpadeo = (int(t_anim * 10) % 30) == 0
+    parpadeo = (int(t_anim * 10) % 32) == 0
 
     if parpadeo or emocion == "tranquilo":
         draw.arc([ox1 - r_ojo, oy - 6, ox1 + r_ojo, oy + 10], 180, 360, fill=ink, width=max(3, int(4 * escala)))
@@ -442,9 +452,11 @@ def dibujar_personaje_stickman(draw, cx, pies_y, emocion, t_anim, color_camisa="
     else:
         draw.ellipse([ox1 - r_ojo, oy - r_ojo, ox1 + r_ojo, oy + r_ojo], fill=(255, 255, 255), outline=ink, width=max(3, int(4 * escala)))
         draw.ellipse([ox2 - r_ojo, oy - r_ojo, ox2 + r_ojo, oy + r_ojo], fill=(255, 255, 255), outline=ink, width=max(3, int(4 * escala)))
-        r_pup = max(3, int(6 * escala))
-        draw.ellipse([ox1 - r_pup + 2, oy - r_pup, ox1 + r_pup + 2, oy + r_pup], fill=ink)
-        draw.ellipse([ox2 - r_pup + 2, oy - r_pup, ox2 + r_pup + 2, oy + r_pup], fill=ink)
+        r_pup = max(4, int(6 * escala))
+        draw.ellipse([ox1 - r_pup + 3, oy - r_pup, ox1 + r_pup + 3, oy + r_pup], fill=ink)
+        draw.ellipse([ox2 - r_pup + 3, oy - r_pup, ox2 + r_pup + 3, oy + r_pup], fill=ink)
+        draw.ellipse([ox1 + 1, oy - 4, ox1 + 5, oy], fill=(255, 255, 255))
+        draw.ellipse([ox2 + 1, oy - 4, ox2 + 5, oy], fill=(255, 255, 255))
 
     cw_b = max(3, int(4 * escala))
     if emocion == "enojado":
@@ -457,18 +469,21 @@ def dibujar_personaje_stickman(draw, cx, pies_y, emocion, t_anim, color_camisa="
         draw.line([ox1 - 9, oy - r_ojo - 6, ox1 + 9, oy - r_ojo - 8], fill=ink, width=cw_b)
         draw.line([ox2 - 9, oy - r_ojo - 8, ox2 + 9, oy - r_ojo - 6], fill=ink, width=cw_b)
 
-    apertura = abs(math.sin(t_anim * 17))
+    apertura = abs(math.sin(t_anim * 16))
     my = hy + int(26 * escala)
     if emocion in ("feliz", "tranquilo"):
         if apertura > 0.35:
-            draw.chord([cx - int(18 * escala), my - int(8 * escala), cx + int(18 * escala), my + int((8 + apertura * 10) * escala)], 0, 180, fill=(215, 75, 75), outline=ink, width=3)
+            draw.chord([cx - int(16 * escala), my - int(7 * escala), cx + int(16 * escala), my + int((7 + apertura * 9) * escala)], 0, 180, fill=(215, 75, 75), outline=ink, width=3)
         else:
-            draw.arc([cx - int(18 * escala), my - int(10 * escala), cx + int(18 * escala), my + int(10 * escala)], 15, 165, fill=ink, width=cw_b)
+            draw.arc([cx - int(16 * escala), my - int(9 * escala), cx + int(16 * escala), my + int(9 * escala)], 15, 165, fill=ink, width=cw_b)
     elif emocion == "sorprendido":
-        ro = int((8 + apertura * 5) * escala)
+        ro = int((6 + apertura * 4) * escala)
         draw.ellipse([cx - ro, my - ro, cx + ro, my + ro], fill=(215, 75, 75), outline=ink, width=3)
     else:
-        draw.arc([cx - int(16 * escala), my - int(4 * escala), cx + int(16 * escala), my + int(12 * escala)], 195, 345, fill=ink, width=cw_b)
+        if apertura > 0.45:
+            draw.ellipse([cx - int(11 * escala), my - int(4 * escala), cx + int(11 * escala), my + int(7 * escala)], fill=(215, 75, 75), outline=ink, width=3)
+        else:
+            draw.arc([cx - int(15 * escala), my - int(4 * escala), cx + int(15 * escala), my + int(10 * escala)], 195, 345, fill=ink, width=cw_b)
 
 
 def dibujar_subtitulo_palabra_por_palabra(draw, w, h, texto_sub, progreso_tiempo):
@@ -481,7 +496,7 @@ def dibujar_subtitulo_palabra_por_palabra(draw, w, h, texto_sub, progreso_tiempo
     font = cargar_fuente(66)
     tw = draw.textlength(palabra, font=font)
     tx = (w - tw) / 2
-    ty = 945
+    ty = 1125
 
     for dx in (-5, -3, 0, 3, 5):
         for dy in (-5, -3, 0, 3, 5):
@@ -507,38 +522,39 @@ def construir_video(tema):
         for idx, esc in enumerate(escenas):
             mp3_path = os.path.join(trabajo, f"voz_{idx}.mp3")
             asyncio.run(sintetizar_tts(esc["texto"], mp3_path))
-            dur = obtener_duracion(mp3_path)
+            # Añade 0.25s de respiro limpio al final de cada escena para naturalidad y duración óptima (~50s)
+            dur = obtener_duracion(mp3_path) + 0.25
             total_frames = int(math.ceil(dur * fps))
 
             svg_base = esc.get("svg", "")
-            img_svg_a = svg_a_imagen_pil(svg_base, w=720, h=900, dy_anim=0)
-            img_svg_b = svg_a_imagen_pil(svg_base, w=720, h=900, dy_anim=-10)
+            img_svg_a = svg_a_imagen_pil(svg_base, w=720, h=1080, dy_anim=0)
+            img_svg_b = svg_a_imagen_pil(svg_base, w=720, h=1080, dy_anim=-10)
 
             frames_dir = os.path.join(trabajo, f"frames_{idx}")
             os.makedirs(frames_dir, exist_ok=True)
 
             for f_i in range(total_frames):
                 t_anim = f_i / fps
-                progreso_tiempo = f_i / max(1, total_frames)
+                progreso_tiempo = min(1.0, f_i / max(1, int((dur - 0.20) * fps)))
 
-                frame = Image.new("RGB", (w, h), (32, 36, 46))
+                frame = Image.new("RGB", (w, h), (22, 25, 32))
                 fase = math.sin(t_anim * 4.5)
                 fondo_svg = img_svg_a if fase >= 0 else img_svg_b
                 frame.paste(fondo_svg, (0, 0))
 
                 draw = ImageDraw.Draw(frame)
-                draw.rectangle([0, 880, w, h], fill=(24, 27, 34))
-                draw.line([0, 880, w, 880], fill=(18, 20, 26), width=5)
+                draw.rectangle([0, 1080, w, h], fill=(20, 23, 30))
+                draw.line([0, 1080, w, 1080], fill=(15, 17, 22), width=5)
 
                 if esc.get("mostrar_personaje", True):
                     dibujar_personaje_stickman(
                         draw,
-                        cx=175,
-                        pies_y=845,
+                        cx=165,
+                        pies_y=960,
                         emocion=esc.get("emocion", "pensando"),
                         t_anim=t_anim,
                         color_camisa="azul",
-                        escala=0.98,
+                        escala=1.08,
                         pose=esc.get("pose", "senalando")
                     )
 
@@ -557,8 +573,10 @@ def construir_video(tema):
                 "ffmpeg", "-y", "-framerate", str(fps),
                 "-i", os.path.join(frames_dir, "f_%05d.jpg"),
                 "-i", mp3_path,
+                "-af", "apad=pad_dur=0.25",
+                "-t", f"{dur:.3f}",
                 "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p",
-                "-c:a", "aac", "-b:a", "128k", "-shortest", clip_mp4
+                "-c:a", "aac", "-b:a", "128k", clip_mp4
             ], check=True)
             clips_escena.append(clip_mp4)
             shutil.rmtree(frames_dir, ignore_errors=True)
@@ -576,11 +594,11 @@ def construir_video(tema):
 
         dur_total = obtener_duracion(video_unido)
         amb_wav = os.path.join(trabajo, "ambiente.wav")
-        generar_ambiente_wav(amb_wav, dur_total)
+        generar_ambiente_wav(amb_wav, max(dur_total, 58.0))
 
         video_final = f"/tmp/final_{int(time.time())}.mp4"
-        if dur_total > 58.0:
-            factor = min(1.25, dur_total / 55.0)
+        if dur_total > 56.0:
+            factor = min(1.25, dur_total / 53.5)
             v_pts = 1.0 / factor
             subprocess.run([
                 "ffmpeg", "-y", "-i", video_unido, "-i", amb_wav,
@@ -635,7 +653,7 @@ def proceso_manual_telegram(chat_id, tema):
     video_path = None
     try:
         motor = "Gemini API" if GEMINI_API_KEY else "respaldo IA"
-        enviar_mensaje(chat_id, f"Generando Short con {motor} + 8 SVGs en paralelo sobre: {tema}...")
+        enviar_mensaje(chat_id, f"Generando Short (~50s) con {motor} + 8 SVGs limpios sobre: {tema}...")
         video_path, titulo, _ = construir_video(tema)
         enviar_video(chat_id, video_path, caption=titulo)
     except Exception as e:
