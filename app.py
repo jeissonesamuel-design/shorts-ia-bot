@@ -80,7 +80,7 @@ def llamar_gemini(prompt, json_mode=False, timeout=90):
     if not GEMINI_API_KEY:
         raise RuntimeError("GEMINI_API_KEY no configurada en las variables de entorno de Render.")
 
-    modelos = ["gemini-2.5-flash", "gemini-2.0-flash"]
+    modelos = ["gemini-3.8-flash", "gemini-2.5-flash", "gemini-2.5-flash-lite"]
     ultimo_error = None
 
     for modelo in modelos:
