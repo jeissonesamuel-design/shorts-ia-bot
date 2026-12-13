@@ -76,11 +76,33 @@ def limpiar_json_ia(texto_crudo):
     return json.loads(texto_crudo)
 
 
+def obtener_modelos_gemini_disponibles():
+    modelos_base = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-2.5-flash"]
+    try:
+        r = requests.get(
+            f"https://generativelanguage.googleapis.com/v1beta/models?key={GEMINI_API_KEY}",
+            timeout=15
+        )
+        if r.status_code == 200:
+            detectados = []
+            for m in r.json().get("models", []):
+                nombre = m.get("name", "").replace("models/", "")
+                metodos = m.get("supportedGenerationMethods", [])
+                if "generateContent" in metodos and "flash" in nombre and "tts" not in nombre and "image" not in nombre:
+                    detectados.append(nombre)
+            for d in detectados:
+                if d not in modelos_base:
+                    modelos_base.append(d)
+    except Exception:
+        pass
+    return modelos_base
+
+
 def llamar_gemini(prompt, json_mode=False, timeout=90):
     if not GEMINI_API_KEY:
         raise RuntimeError("GEMINI_API_KEY no configurada en las variables de entorno de Render.")
 
-    modelos = ["gemini-3.8-flash", "gemini-2.5-flash", "gemini-2.5-flash-lite"]
+    modelos = obtener_modelos_gemini_disponibles()
     ultimo_error = None
 
     for modelo in modelos:
