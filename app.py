@@ -25,13 +25,12 @@ TELEGRAM_API = f"https://api.telegram.org/bot{BOT_TOKEN}"
 DEFAULT_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "5932108293")
 
 CATEGORIAS_VIRALES = [
-    "historias reales increíbles y poco conocidas de personajes históricos",
-    "psicología oscura y comportamiento humano explicado con ejemplos",
-    "experimentos psicológicos famosos y perturbadores",
-    "datos del cerebro humano, dopamina y hábitos diarios",
-    "historias reales de decisiones absurdas que cambiaron la historia",
-    "finanzas, mentalidad y errores silenciosos que comete la mayoría",
-    "misterios reales resueltos que parecen sacados de una serie"
+    "psicología práctica, estoicismo y control emocional en la vida diaria",
+    "historias reales sorprendentes de países, ciudades y eventos históricos",
+    "cómo funciona tu mente, hábitos silenciosos y dopamina",
+    "dilemas humanos, relaciones sociales y comportamiento en grupo",
+    "experimentos psicológicos reales que revelan cómo pensamos",
+    "decisiones financieras y errores cotidianos explicados con ejemplos simples"
 ]
 
 HISTORIAL_TEMAS = []
@@ -69,8 +68,8 @@ def generar_tema_nuevo_ia():
     cat = random.choice(CATEGORIAS_VIRALES)
     evitar = ", ".join(HISTORIAL_TEMAS[-8:]) if HISTORIAL_TEMAS else "ninguno"
     prompt = (
-        f"Inventa UN solo tema viral, intrigante y fácil de contar en animación stickman en español "
-        f"dentro de la categoría: '{cat}'. "
+        f"Inventa UN solo tema viral, interesante y cotidiano para un YouTube Short animado estilo @mrsiudi1 "
+        f"en español dentro de la categoría: '{cat}'. "
         f"No repitas ninguno de estos temas anteriores: [{evitar}]. "
         f"Responde únicamente con la frase del tema (máximo 14 palabras), sin comillas ni explicaciones."
     )
@@ -91,29 +90,39 @@ def generar_tema_nuevo_ia():
     except Exception as e:
         print("Error tema IA:", e)
 
-    respaldo = f"La historia real detrás de {cat} que casi nadie conoce"
+    respaldo = f"La verdad sobre {cat} que cambia tu forma de ver el mundo"
     HISTORIAL_TEMAS.append(respaldo)
     return respaldo
 
 def generar_guion_ia(tema):
-    fondos_validos = ["campo", "habitacion", "oficina", "calle", "laboratorio", "escenario", "noche_misterio"]
-    poses_validas = ["explicando", "senalando", "asustado_corriendo", "pensando", "brazos_cruzados", "celebrando"]
-    emociones_validas = ["neutro", "sorprendido", "feliz", "enojado", "asustado", "pensando"]
-    props_validos = ["multitud", "animales", "dinero", "corona", "reloj", "cerebro", "celular", "fuego", "trofeo", "libros", "ninguno"]
+    escenarios_validos = [
+        "pizarra_tarjeta", "dormitorio_noche", "sala_conversacion",
+        "calle_trafico", "parque_banco", "comparacion_arriba_abajo", "circulo_control"
+    ]
+    emociones_validas = ["feliz", "pensando", "enojado", "sorprendido", "triste", "tranquilo"]
+    iconos_validos = [
+        "pregunta", "reloj", "nube_tormenta", "sol", "corazon", "dinero", "cerebro",
+        "celular", "bandera_venezuela", "autobus", "fuego", "trofeo", "libros", "candado", "estrella", "foco"
+    ]
+    colores_cinta = ["azul", "verde", "rojo", "gris"]
 
     prompt = (
-        f"Crea un guion viral de 48 segundos (MÁXIMO 120 palabras en total entre todas las escenas) en español "
-        f"estilo storytelling animado como @nacho.glowup siguiendo exactamente esta historia o instrucción: '{tema}'. "
-        f"Divide la historia en exactamente 10 escenas secuenciales con gancho fuerte, desarrollo y cierre impactante. "
-        f"Para CADA escena elige la actuación del stickman:\n"
-        f"- 'texto': frase narrada en español (10 a 12 palabras máximo, sin emojis).\n"
-        f"- 'fondo': uno de {fondos_validos}\n"
-        f"- 'pose': uno de {poses_validas}\n"
+        f"Eres guionista del canal animado estilo @mrsiudi1 (stickman con ropa, escenas cotidianas, cintas de título arriba y tarjetas explicativas). "
+        f"Crea un guion de 48 segundos (MÁXIMO 120 palabras en total entre todas las escenas) en español "
+        f"exclusivamente sobre este tema o historia del usuario: '{tema}'. "
+        f"NO inventes datos de otros temas; adapta cada escena 100% al contexto exacto de '{tema}'. "
+        f"Divide el guion en exactamente 9 escenas visuales variadas (no repitas el mismo escenario seguido). "
+        f"Para CADA escena devuelve:\n"
+        f"- 'texto': narración natural en español (11 a 14 palabras máximo, sin emojis).\n"
+        f"- 'cinta': frase corta de impacto en MAYÚSCULAS para la cinta superior (2 a 4 palabras, ej: 'EN VENEZUELA PASÓ ESTO').\n"
+        f"- 'color_cinta': uno de {colores_cinta}\n"
+        f"- 'escenario': uno de {escenarios_validos}\n"
         f"- 'emocion': uno de {emociones_validas}\n"
-        f"- 'prop': uno de {props_validos} (el elemento que aparece junto al personaje)\n"
-        f"Responde SOLO en JSON válido con esta estructura exacta:\n"
+        f"- 'icono': el objeto/símbolo principal de esa escena dentro de {iconos_validos}\n"
+        f"- 'titulo_tarjeta': título corto de 1 a 3 palabras para la tarjeta o diagrama si aplica.\n"
+        f"Responde SOLO en JSON válido:\n"
         f'{{"titulo": "Título viral max 60 chars", "descripcion": "Descripción corta 2 líneas", '
-        f'"escenas": [{{"texto": "...", "fondo": "...", "pose": "...", "emocion": "...", "prop": "..."}}]}}'
+        f'"escenas": [{{"texto": "...", "cinta": "...", "color_cinta": "...", "escenario": "...", "emocion": "...", "icono": "...", "titulo_tarjeta": "..."}}]}}'
     )
     try:
         r = requests.post(
@@ -129,14 +138,18 @@ def generar_guion_ia(tema):
         data = limpiar_json_ia(r.text)
         if "escenas" in data and len(data["escenas"]) >= 5:
             for esc in data["escenas"]:
-                if esc.get("fondo") not in fondos_validos:
-                    esc["fondo"] = "noche_misterio"
-                if esc.get("pose") not in poses_validas:
-                    esc["pose"] = "explicando"
+                if esc.get("escenario") not in escenarios_validos:
+                    esc["escenario"] = "pizarra_tarjeta"
                 if esc.get("emocion") not in emociones_validas:
-                    esc["emocion"] = "neutro"
-                if esc.get("prop") not in props_validos:
-                    esc["prop"] = "ninguno"
+                    esc["emocion"] = "pensando"
+                if esc.get("icono") not in iconos_validos:
+                    esc["icono"] = "foco"
+                if esc.get("color_cinta") not in colores_cinta:
+                    esc["color_cinta"] = "azul"
+                if not esc.get("cinta"):
+                    esc["cinta"] = "PRESTA ATENCIÓN"
+                if not esc.get("titulo_tarjeta"):
+                    esc["titulo_tarjeta"] = esc["cinta"]
             return data
     except Exception as e:
         print("Fallback guion:", e)
@@ -145,16 +158,15 @@ def generar_guion_ia(tema):
         "titulo": tema[:60],
         "descripcion": f"Historia animada sobre {tema}.",
         "escenas": [
-            {"texto": f"Lo que estás a punto de descubrir sobre {tema} parece mentira.", "fondo": "noche_misterio", "pose": "senalando", "emocion": "sorprendido", "prop": "ninguno"},
-            {"texto": "Todo comenzó cuando nadie esperaba lo que estaba por suceder.", "fondo": "calle", "pose": "pensando", "emocion": "pensando", "prop": "reloj"},
-            {"texto": "Al principio todo parecía bajo control y perfectamente planeado.", "fondo": "oficina", "pose": "brazos_cruzados", "emocion": "feliz", "prop": "corona"},
-            {"texto": "Pero en cuestión de segundos la situación dio un giro inesperado.", "fondo": "campo", "pose": "senalando", "emocion": "sorprendido", "prop": "animales"},
-            {"texto": "De pronto decenas aparecieron rodeando por completo el lugar.", "fondo": "campo", "pose": "asustado_corriendo", "emocion": "asustado", "prop": "multitud"},
-            {"texto": "Intentaron frenar el caos pero ya era demasiado tarde.", "fondo": "calle", "pose": "asustado_corriendo", "emocion": "enojado", "prop": "fuego"},
-            {"texto": "Nadie podía creer lo que estaba pasando frente a sus ojos.", "fondo": "escenario", "pose": "explicando", "emocion": "sorprendido", "prop": "multitud"},
-            {"texto": "Lo que iba a ser una victoria terminó en una huida histórica.", "fondo": "campo", "pose": "asustado_corriendo", "emocion": "asustado", "prop": "animales"},
-            {"texto": "Hoy este suceso demuestra que hasta los más poderosos cometen errores.", "fondo": "laboratorio", "pose": "explicando", "emocion": "pensando", "prop": "libros"},
-            {"texto": "Guarda este video y compártelo con alguien que ame estas historias.", "fondo": "escenario", "pose": "celebrando", "emocion": "feliz", "prop": "trofeo"}
+            {"texto": f"Si alguna vez te preguntaste qué pasó realmente con {tema}, mira esto.", "cinta": "ESTA HISTORIA", "color_cinta": "azul", "escenario": "pizarra_tarjeta", "emocion": "sorprendido", "icono": "pregunta", "titulo_tarjeta": tema[:20].upper()},
+            {"texto": "Todo comenzó en un momento en el que nadie imaginaba lo que venía.", "cinta": "TODO COMENZÓ ASÍ", "color_cinta": "gris", "escenario": "dormitorio_noche", "emocion": "pensando", "icono": "reloj", "titulo_tarjeta": "EL INICIO"},
+            {"texto": "En la calle la gente comentaba el suceso sin entender la causa real.", "cinta": "LO QUE SE DECÍA", "color_cinta": "azul", "escenario": "sala_conversacion", "emocion": "sorprendido", "icono": "pregunta", "titulo_tarjeta": "RUMORES"},
+            {"texto": "Mientras unos entraban en pánico y perdían la calma por completo.", "cinta": "UNOS REACCIONAN MAL", "color_cinta": "rojo", "escenario": "calle_trafico", "emocion": "enojado", "icono": "nube_tormenta", "titulo_tarjeta": "CAOS"},
+            {"texto": "Otros decidieron observar con cabeza fría lo que estaba ocurriendo.", "cinta": "OTROS PIENSAN FRÍO", "color_cinta": "verde", "escenario": "parque_banco", "emocion": "tranquilo", "icono": "sol", "titulo_tarjeta": "CALMA"},
+            {"texto": "La diferencia nunca estuvo en el problema sino en cómo lo enfrentaron.", "cinta": "LA GRAN DIFERENCIA", "color_cinta": "azul", "escenario": "comparacion_arriba_abajo", "emocion": "feliz", "icono": "foco", "titulo_tarjeta": "PERSPECTIVA"},
+            {"texto": "Hay factores que escapan de tus manos y otros que sí controlas.", "cinta": "LO QUE DEPENDE DE TI", "color_cinta": "verde", "escenario": "circulo_control", "emocion": "feliz", "icono": "cerebro", "titulo_tarjeta": "CONTROL"},
+            {"texto": "Cuando entiendes esa regla tu forma de ver la historia cambia.", "cinta": "EL APRENDIZAJE", "color_cinta": "azul", "escenario": "pizarra_tarjeta", "emocion": "feliz", "icono": "estrella", "titulo_tarjeta": "CLAVE FINAL"},
+            {"texto": "Guarda este video y compártelo con alguien que deba conocer esta historia.", "cinta": "COMPARTE ESTO", "color_cinta": "verde", "escenario": "sala_conversacion", "emocion": "feliz", "icono": "corazon", "titulo_tarjeta": "FIN"}
         ]
     }
 
@@ -172,9 +184,9 @@ def generar_ambiente_wav(ruta_wav, duracion_seg):
         frames = bytearray()
         for i in range(total_samples):
             t = i / sample_rate
-            pulso = 0.5 + 0.5 * math.sin(2 * math.pi * 1.4 * t)
+            pulso = 0.5 + 0.5 * math.sin(2 * math.pi * 1.2 * t)
             onda = math.sin(2 * math.pi * 65.4 * t) * 0.55 + math.sin(2 * math.pi * 98.0 * t) * 0.45
-            val = int(onda * pulso * 850)
+            val = int(onda * pulso * 780)
             frames.extend(struct.pack("<h", max(-32767, min(32767, val))))
         wf.writeframes(frames)
 
@@ -186,292 +198,43 @@ def obtener_duracion(ruta_audio):
     res = subprocess.check_output(cmd).decode().strip()
     return max(1.2, float(res))
 
-def dibujar_fondo_2d(draw, w, h, fondo):
-    # Suelo base tipo ilustración 2D limpia (estilo @nacho.glowup)
-    suelo_y = 755
+def cargar_fuente(tam):
+    for r in (
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf"
+    ):
+        if os.path.exists(r):
+            try:
+                return ImageFont.truetype(r, tam)
+            except Exception:
+                pass
+    return ImageFont.load_default()
 
-    if fondo == "campo":
-        draw.rectangle([0, 0, w, suelo_y], fill=(168, 216, 248))
-        # Nubes suaves
-        for nx, ny in [(140, 170), (540, 220)]:
-            draw.ellipse([nx - 60, ny - 25, nx + 60, ny + 25], fill=(255, 255, 255))
-            draw.ellipse([nx - 30, ny - 40, nx + 40, ny + 20], fill=(255, 255, 255))
-        # Colinas
-        draw.ellipse([-120, 560, 480, 860], fill=(116, 194, 108))
-        draw.ellipse([260, 580, 860, 880], fill=(96, 176, 92))
-        draw.rectangle([0, suelo_y, w, h], fill=(78, 152, 76))
-        draw.line([0, suelo_y, w, suelo_y], fill=(35, 45, 35), width=5)
+def dibujar_fondo_pizarra_radial(draw, w, h):
+    # Fondo gris claro suave estilo @mrsiudi1 con degradado sutil hacia los bordes
+    draw.rectangle([0, 0, w, h], fill=(242, 243, 245))
+    for i in range(14):
+        borde = i * 10
+        gris = 224 + int((i / 14) * 18)
+        draw.rectangle([borde, borde, w - borde, h - borde], outline=(gris, gris + 1, gris + 3), width=10)
 
-    elif fondo == "habitacion":
-        draw.rectangle([0, 0, w, suelo_y], fill=(238, 232, 220))
-        # Ventana
-        draw.rectangle([90, 200, 270, 420], fill=(185, 225, 252), outline=(45, 45, 50), width=6)
-        draw.line([180, 200, 180, 420], fill=(45, 45, 50), width=5)
-        draw.line([90, 310, 270, 310], fill=(45, 45, 50), width=5)
-        # Póster en la pared
-        draw.rectangle([470, 210, 620, 380], fill=(255, 215, 95), outline=(45, 45, 50), width=5)
-        draw.rectangle([0, suelo_y, w, h], fill=(182, 142, 102))
-        draw.line([0, suelo_y, w, suelo_y], fill=(35, 35, 40), width=5)
+def dibujar_cinta_superior(draw, w, texto_cinta, color_cinta, progreso_pop):
+    if progreso_pop <= 0.05:
+        return
+    paletas = {
+        "azul": ((74, 108, 148), (54, 82, 118)),
+        "verde": ((52, 142, 92), (38, 110, 70)),
+        "rojo": ((196, 62, 62), (156, 44, 44)),
+        "gris": ((88, 96, 108), (64, 70, 80))
+    }
+    bg, borde = paletas.get(color_cinta, paletas["azul"])
+    font = cargar_fuente(34)
 
-    elif fondo == "oficina":
-        draw.rectangle([0, 0, w, suelo_y], fill=(224, 232, 240))
-        # Ventanal moderno
-        draw.rectangle([70, 160, 650, 460], fill=(195, 222, 245), outline=(50, 60, 75), width=6)
-        for vx in (260, 455):
-            draw.line([vx, 160, vx, 460], fill=(50, 60, 75), width=5)
-        draw.rectangle([0, suelo_y, w, h], fill=(130, 140, 155))
-        draw.line([0, suelo_y, w, suelo_y], fill=(35, 40, 48), width=5)
-
-    elif fondo == "calle":
-        draw.rectangle([0, 0, w, suelo_y], fill=(182, 212, 238))
-        # Siluetas de edificios limpios
-        edificios = [(40, 260, 190, (165, 178, 196)), (210, 190, 380, (145, 160, 182)), (480, 240, 670, (165, 178, 196))]
-        for x1, y1, x2, col_e in edificios:
-            draw.rectangle([x1, y1, x2, suelo_y], fill=col_e, outline=(45, 52, 65), width=4)
-        draw.rectangle([0, suelo_y, w, h], fill=(95, 100, 112))
-        draw.line([0, suelo_y, w, suelo_y], fill=(30, 32, 38), width=5)
-
-    elif fondo == "laboratorio":
-        draw.rectangle([0, 0, w, suelo_y], fill=(216, 236, 234))
-        # Pizarra atrás
-        draw.rectangle([100, 190, 620, 440], fill=(250, 252, 252), outline=(40, 55, 60), width=6)
-        draw.line([140, 260, 380, 260], fill=(80, 165, 160), width=5)
-        draw.line([140, 310, 520, 310], fill=(140, 160, 165), width=4)
-        draw.rectangle([0, suelo_y, w, h], fill=(145, 168, 170))
-        draw.line([0, suelo_y, w, suelo_y], fill=(30, 40, 42), width=5)
-
-    elif fondo == "escenario":
-        draw.rectangle([0, 0, w, suelo_y], fill=(36, 32, 54))
-        # Haz de luz focal (spotlight)
-        draw.polygon([(360, 80), (110, suelo_y), (610, suelo_y)], fill=(68, 62, 98))
-        draw.rectangle([0, suelo_y, w, h], fill=(88, 56, 44))
-        draw.line([0, suelo_y, w, suelo_y], fill=(25, 20, 25), width=5)
-
-    else:  # noche_misterio
-        draw.rectangle([0, 0, w, suelo_y], fill=(26, 32, 48))
-        # Luna
-        draw.ellipse([520, 140, 620, 240], fill=(248, 242, 205))
-        draw.rectangle([0, suelo_y, w, h], fill=(42, 50, 68))
-        draw.line([0, suelo_y, w, suelo_y], fill=(15, 18, 28), width=5)
-
-def dibujar_prop_escena(draw, px, py, prop, t_anim):
-    bob = int(math.sin(t_anim * 6) * 6)
-    py += bob
-    ink = (25, 28, 34)
-
-    if prop == "animales":
-        # Varios conejos / criaturitas saltando alrededor
-        for idx, (ox, oy) in enumerate([(-40, 45), (35, 55), (105, 40)]):
-            salto = abs(int(math.sin(t_anim * 9 + idx) * 14))
-            cx, cy = px + ox, py + oy - salto
-            # Orejas
-            draw.ellipse([cx - 12, cy - 38, cx - 3, cy - 12], fill=(245, 245, 245), outline=ink, width=3)
-            draw.ellipse([cx + 3, cy - 38, cx + 12, cy - 12], fill=(245, 245, 245), outline=ink, width=3)
-            # Cuerpo/cabeza
-            draw.ellipse([cx - 18, cy - 18, cx + 18, cy + 16], fill=(255, 255, 255), outline=ink, width=3)
-            draw.ellipse([cx - 8, cy - 8, cx - 3, cy - 3], fill=(220, 45, 45))
-            draw.ellipse([cx + 3, cy - 8, cx + 8, cy - 3], fill=(220, 45, 45))
-
-    elif prop == "multitud":
-        # Mini stickmen secundarios reaccionando
-        for idx, ox in enumerate([-35, 35, 100]):
-            mx, my = px + ox, py + 15 + int(math.sin(t_anim * 8 + idx) * 5)
-            draw.ellipse([mx - 22, my - 70, mx + 22, my - 26], fill=(255, 255, 255), outline=ink, width=4)
-            draw.line([mx, my - 26, mx, my + 30], fill=ink, width=5)
-            draw.line([mx, my - 10, mx - 24, my - 32], fill=ink, width=5)
-            draw.line([mx, my - 10, mx + 24, my - 32], fill=ink, width=5)
-            draw.line([mx, my + 30, mx - 16, my + 68], fill=ink, width=5)
-            draw.line([mx, my + 30, mx + 16, my + 68], fill=ink, width=5)
-
-    elif prop == "corona":
-        draw.polygon([
-            (px - 45, py + 15), (px - 55, py - 35), (px - 20, py - 10),
-            (px, py - 45), (px + 20, py - 10), (px + 55, py - 35), (px + 45, py + 15)
-        ], fill=(255, 208, 48), outline=ink, width=4)
-
-    elif prop == "dinero":
-        for idx, (ox, oy) in enumerate([(-25, -15), (15, 5), (-10, 25)]):
-            draw.rectangle([px + ox - 40, py + oy - 20, px + ox + 40, py + oy + 20], fill=(112, 206, 118), outline=ink, width=4)
-            draw.ellipse([px + ox - 12, py + oy - 12, px + ox + 12, py + oy + 12], fill=(76, 168, 82))
-
-    elif prop == "reloj":
-        draw.ellipse([px - 48, py - 48, px + 48, py + 48], fill=(255, 255, 255), outline=ink, width=5)
-        ang = t_anim * 6
-        draw.line([px, py, px + int(math.cos(ang) * 32), py + int(math.sin(ang) * 32)], fill=(225, 55, 55), width=5)
-        draw.line([px, py, px + 22, py - 10], fill=ink, width=5)
-
-    elif prop == "cerebro":
-        draw.ellipse([px - 50, py - 35, px + 10, py + 30], fill=(255, 165, 185), outline=ink, width=4)
-        draw.ellipse([px - 10, py - 35, px + 50, py + 30], fill=(255, 145, 170), outline=ink, width=4)
-
-    elif prop == "celular":
-        draw.rounded_rectangle([px - 28, py - 52, px + 28, py + 52], radius=10, fill=(40, 46, 58), outline=ink, width=4)
-        draw.rectangle([px - 21, py - 38, px + 21, py + 36], fill=(115, 200, 255))
-
-    elif prop == "fuego":
-        for ox, scale in [(-30, 0.8), (25, 0.9), (0, 1.1)]:
-            fx, fy = px + ox, py + 35
-            h_f = int(75 * scale + math.sin(t_anim * 14 + ox) * 8)
-            draw.polygon([(fx - 24, fy), (fx, fy - h_f), (fx + 24, fy)], fill=(255, 110, 30), outline=ink, width=3)
-            draw.polygon([(fx - 12, fy), (fx, fy - int(h_f * 0.6)), (fx + 12, fy)], fill=(255, 220, 60))
-
-    elif prop == "trofeo":
-        draw.polygon([(px - 36, py - 40), (px + 36, py - 40), (px + 20, py + 10), (px - 20, py + 10)], fill=(255, 206, 45), outline=ink, width=4)
-        draw.rectangle([px - 8, py + 10, px + 8, py + 35], fill=(255, 206, 45), outline=ink, width=4)
-        draw.rectangle([px - 28, py + 35, px + 28, py + 50], fill=(95, 65, 45), outline=ink, width=4)
-
-    elif prop == "libros":
-        colores_l = [(225, 75, 65), (65, 145, 225), (245, 195, 55)]
-        for i, c in enumerate(colores_l):
-            ly = py + 25 - i * 24
-            draw.rectangle([px - 45, ly - 10, px + 45, ly + 10], fill=c, outline=ink, width=4)
-
-def dibujar_stickman_nacho(draw, cx, suelo_y, pose, emocion, t_anim, mirando_der=True):
-    ink = (22, 24, 30)
-    blanco = (255, 255, 255)
-    dir_x = 1 if mirando_der else -1
-
-    # Rebote natural de respiración / carrera
-    if pose == "asustado_corriendo":
-        rebote_y = abs(int(math.sin(t_anim * 16) * 16))
-        inclinacion = 18 * dir_x
-    else:
-        rebote_y = int(math.sin(t_anim * 5.5) * 5)
-        inclinacion = 0
-
-    cadera_x = cx
-    cadera_y = suelo_y - 125 - rebote_y
-    cuello_x = cx + inclinacion
-    cuello_y = cadera_y - 135
-    hombro_y = cuello_y + 22
-
-    # 1. Piernas animadas
-    if pose == "asustado_corriendo":
-        paso = math.sin(t_anim * 16)
-        rod_1 = (cadera_x + int(paso * 35), cadera_y + 60)
-        pie_1 = (cadera_x + int(paso * 55) - 15, suelo_y - max(0, int(paso * 22)))
-        rod_2 = (cadera_x - int(paso * 35), cadera_y + 60)
-        pie_2 = (cadera_x - int(paso * 55) - 15, suelo_y - max(0, int(-paso * 22)))
-        draw.line([cadera_x, cadera_y, rod_1[0], rod_1[1], pie_1[0], pie_1[1]], fill=ink, width=10)
-        draw.line([cadera_x, cadera_y, rod_2[0], rod_2[1], pie_2[0], pie_2[1]], fill=ink, width=10)
-    else:
-        draw.line([cadera_x, cadera_y, cadera_x - 32, suelo_y], fill=ink, width=10)
-        draw.line([cadera_x, cadera_y, cadera_x + 32, suelo_y], fill=ink, width=10)
-
-    # 2. Torso
-    draw.line([cadera_x, cadera_y, cuello_x, cuello_y], fill=ink, width=11)
-
-    # 3. Brazos articulados según la pose
-    gesto = int(math.sin(t_anim * 9) * 14)
-    if pose == "senalando":
-        # Brazo derecho apunta hacia el prop
-        draw.line([cuello_x, hombro_y, cuello_x + 65 * dir_x, hombro_y - 15 + gesto // 2, cuello_x + 125 * dir_x, hombro_y - 25], fill=ink, width=9)
-        draw.ellipse([cuello_x + 118 * dir_x, hombro_y - 33, cuello_x + 134 * dir_x, hombro_y - 17], fill=blanco, outline=ink, width=4)
-        # Otro brazo en la cintura
-        draw.line([cuello_x, hombro_y, cuello_x - 45 * dir_x, hombro_y + 45, cadera_x - 10 * dir_x, cadera_y - 15], fill=ink, width=9)
-
-    elif pose == "asustado_corriendo" or pose == "celebrando":
-        # Ambos brazos arriba moviéndose
-        draw.line([cuello_x, hombro_y, cuello_x - 55, hombro_y - 50 + gesto, cuello_x - 75, hombro_y - 115 - gesto], fill=ink, width=9)
-        draw.line([cuello_x, hombro_y, cuello_x + 55, hombro_y - 50 - gesto, cuello_x + 75, hombro_y - 115 + gesto], fill=ink, width=9)
-        draw.ellipse([cuello_x - 84, hombro_y - 124 - gesto, cuello_x - 66, hombro_y - 106 - gesto], fill=blanco, outline=ink, width=4)
-        draw.ellipse([cuello_x + 66, hombro_y - 124 + gesto, cuello_x + 84, hombro_y - 106 + gesto], fill=blanco, outline=ink, width=4)
-
-    elif pose == "pensando":
-        # Mano en el mentón
-        draw.line([cuello_x, hombro_y, cuello_x + 48 * dir_x, hombro_y + 25, cuello_x + 22 * dir_x, cuello_y - 10], fill=ink, width=9)
-        draw.ellipse([cuello_x + 13 * dir_x, cuello_y - 19, cuello_x + 31 * dir_x, cuello_y - 1], fill=blanco, outline=ink, width=4)
-        draw.line([cuello_x, hombro_y, cuello_x - 35 * dir_x, hombro_y + 50, cuello_x + 15 * dir_x, hombro_y + 45], fill=ink, width=9)
-
-    elif pose == "brazos_cruzados":
-        draw.line([cuello_x, hombro_y, cuello_x - 42, hombro_y + 38, cuello_x + 36, hombro_y + 35], fill=ink, width=9)
-        draw.line([cuello_x, hombro_y, cuello_x + 42, hombro_y + 38, cuello_x - 36, hombro_y + 35], fill=ink, width=9)
-
-    else:  # explicando (gesticula al hablar como @nacho.glowup)
-        draw.line([cuello_x, hombro_y, cuello_x - 55, hombro_y + 25, cuello_x - 85, hombro_y - 25 + gesto], fill=ink, width=9)
-        draw.line([cuello_x, hombro_y, cuello_x + 55, hombro_y + 25, cuello_x + 85, hombro_y - 25 - gesto], fill=ink, width=9)
-        draw.ellipse([cuello_x - 94, hombro_y - 34 + gesto, cuello_x - 76, hombro_y - 16 + gesto], fill=blanco, outline=ink, width=4)
-        draw.ellipse([cuello_x + 76, hombro_y - 34 - gesto, cuello_x + 94, hombro_y - 16 - gesto], fill=blanco, outline=ink, width=4)
-
-    # 4. Cabeza grande expresiva (estilo @nacho.glowup)
-    r_cab = 64
-    hx = cuello_x
-    hy = cuello_y - r_cab + 6
-    draw.ellipse([hx - r_cab, hy - r_cab, hx + r_cab, hy + r_cab], fill=blanco, outline=ink, width=7)
-
-    # Ojos animados (con parpadeo cada ~2.5s)
-    parpadeo = (int(t_anim * 10) % 28) == 0
-    ox_izq = hx - 20 + (6 * dir_x)
-    ox_der = hx + 20 + (6 * dir_x)
-    oy = hy - 8
-
-    if parpadeo:
-        draw.line([ox_izq - 10, oy, ox_izq + 10, oy], fill=ink, width=5)
-        draw.line([ox_der - 10, oy, ox_der + 10, oy], fill=ink, width=5)
-    elif emocion in ("sorprendido", "asustado"):
-        draw.ellipse([ox_izq - 12, oy - 12, ox_izq + 12, oy + 12], fill=blanco, outline=ink, width=4)
-        draw.ellipse([ox_der - 12, oy - 12, ox_der + 12, oy + 12], fill=blanco, outline=ink, width=4)
-        draw.ellipse([ox_izq - 4, oy - 4, ox_izq + 4, oy + 4], fill=ink)
-        draw.ellipse([ox_der - 4, oy - 4, ox_der + 4, oy + 4], fill=ink)
-    else:
-        draw.ellipse([ox_izq - 7, oy - 9, ox_izq + 7, oy + 9], fill=ink)
-        draw.ellipse([ox_der - 7, oy - 9, ox_der + 7, oy + 9], fill=ink)
-
-    # Cejas expresivas
-    if emocion == "enojado":
-        draw.line([ox_izq - 12, oy - 22, ox_izq + 12, oy - 13], fill=ink, width=5)
-        draw.line([ox_der - 12, oy - 13, ox_der + 12, oy - 22], fill=ink, width=5)
-    elif emocion in ("sorprendido", "asustado"):
-        draw.arc([ox_izq - 12, oy - 28, ox_izq + 12, oy - 14], 180, 360, fill=ink, width=4)
-        draw.arc([ox_der - 12, oy - 28, ox_der + 12, oy - 14], 180, 360, fill=ink, width=4)
-    elif emocion == "pensando":
-        draw.line([ox_izq - 11, oy - 17, ox_izq + 11, oy - 17], fill=ink, width=4)
-        draw.line([ox_der - 11, oy - 24, ox_der + 11, oy - 19], fill=ink, width=4)
-    else:
-        draw.line([ox_izq - 11, oy - 18, ox_izq + 11, oy - 20], fill=ink, width=4)
-        draw.line([ox_der - 11, oy - 20, ox_der + 11, oy - 18], fill=ink, width=4)
-
-    # Boca sincronizada al hablar (lip-sync dinámico)
-    apertura = abs(math.sin(t_anim * 18))
-    mx = hx + (5 * dir_x)
-    my = hy + 26
-    if emocion in ("sorprendido", "asustado"):
-        rw, rh = 14, int(14 + apertura * 8)
-        draw.ellipse([mx - rw, my - rh, mx + rw, my + rh], fill=(210, 65, 65), outline=ink, width=4)
-    elif emocion == "feliz":
-        alto_boca = int(8 + apertura * 14)
-        draw.chord([mx - 22, my - 10, mx + 22, my + alto_boca], 0, 180, fill=(215, 70, 70), outline=ink, width=4)
-    elif emocion == "enojado":
-        alto_boca = int(6 + apertura * 12)
-        draw.rectangle([mx - 18, my - 4, mx + 18, my + alto_boca], fill=(215, 70, 70), outline=ink, width=4)
-    else:
-        if apertura > 0.35:
-            rh = int(5 + apertura * 10)
-            draw.ellipse([mx - 16, my - rh, mx + 16, my + rh], fill=(215, 70, 70), outline=ink, width=4)
-        else:
-            draw.line([mx - 16, my, mx + 16, my], fill=ink, width=5)
-
-    # Efectos expresivos tipo cómic alrededor de la cabeza
-    if emocion == "asustado":
-        # Gotas de sudor cayendo
-        gota_y = hy - 35 + int((t_anim * 30) % 25)
-        draw.polygon([(hx - r_cab - 18, gota_y), (hx - r_cab - 26, gota_y + 18), (hx - r_cab - 10, gota_y + 18)], fill=(95, 195, 255), outline=ink, width=2)
-    elif emocion == "sorprendido":
-        # Signos de exclamación rojos
-        draw.rectangle([hx + r_cab + 14, hy - 55, hx + r_cab + 24, hy - 22], fill=(235, 55, 55), outline=ink, width=2)
-        draw.ellipse([hx + r_cab + 14, hy - 15, hx + r_cab + 24, hy - 5], fill=(235, 55, 55), outline=ink, width=2)
-
-def dibujar_subtitulos_nacho(draw, w, h, texto_sub):
-    try:
-        font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 42)
-    except Exception:
-        font = ImageFont.load_default()
-
-    palabras = texto_sub.upper().split()
+    palabras = texto_cinta.upper().split()
     lineas, actual = [], ""
     for p in palabras:
         prueba = (actual + " " + p).strip()
-        if draw.textlength(prueba, font=font) <= w - 80:
+        if draw.textlength(prueba, font=font) <= w - 180:
             actual = prueba
         else:
             lineas.append(actual)
@@ -479,38 +242,458 @@ def dibujar_subtitulos_nacho(draw, w, h, texto_sub):
     if actual:
         lineas.append(actual)
 
-    base_y = 815
-    for i, linea in enumerate(lineas):
+    for idx, linea in enumerate(lineas[:2]):
         tw = draw.textlength(linea, font=font)
-        tx = (w - tw) / 2
-        ty = base_y + i * 54
-        # Contorno negro grueso estilo YouTube Shorts viral
-        for dx in (-4, -2, 0, 2, 4):
-            for dy in (-4, -2, 0, 2, 4):
-                if dx != 0 or dy != 0:
-                    draw.text((tx + dx, ty + dy), linea, font=font, fill=(0, 0, 0))
-        color_txt = (255, 226, 52) if i == len(lineas) - 1 else (255, 255, 255)
-        draw.text((tx, ty), linea, font=font, fill=color_txt)
+        escala = min(1.0, progreso_pop * 1.6)
+        bw = int((tw + 76) * escala)
+        bh = 58
+        cx = w // 2
+        cy = 128 + idx * 68
+        x1, y1 = cx - bw // 2, cy - bh // 2
+        x2, y2 = cx + bw // 2, cy + bh // 2
 
-def renderizar_frame_animado(w, h, escena, t_anim):
-    img = Image.new("RGB", (w, h), (240, 240, 240))
+        # Cinta con bordes dentados sutiles estilo tape banner
+        draw.polygon([
+            (x1 - 8, y1 + 4), (x2 + 8, y1), (x2 + 2, y2), (x1 - 4, y2 - 3)
+        ], fill=bg, outline=borde)
+        # Líneas de textura de cinta
+        draw.line([x1 + 10, y1 + 10, x2 - 10, y1 + 10], fill=(255, 255, 255), width=1)
+        if escala > 0.75:
+            tx = cx - tw / 2
+            ty = cy - 18
+            draw.text((tx + 2, ty + 2), linea, font=font, fill=(20, 25, 35))
+            draw.text((tx, ty), linea, font=font, fill=(255, 255, 255))
+
+def dibujar_icono_vectorial(draw, cx, cy, icono, t_anim, radio=55):
+    ink = (25, 28, 35)
+    pulso = int(math.sin(t_anim * 6) * 4)
+
+    if icono == "bandera_venezuela":
+        w_b, h_b = int(radio * 1.7), int(radio * 1.15)
+        x1, y1 = cx - w_b // 2, cy - h_b // 2
+        tercio = h_b // 3
+        draw.rectangle([x1, y1, x1 + w_b, y1 + tercio], fill=(252, 209, 22))
+        draw.rectangle([x1, y1 + tercio, x1 + w_b, y1 + tercio * 2], fill=(0, 56, 147))
+        draw.rectangle([x1, y1 + tercio * 2, x1 + w_b, y1 + h_b], fill=(207, 20, 43))
+        draw.rectangle([x1, y1, x1 + w_b, y1 + h_b], outline=ink, width=4)
+        # Arco de 8 estrellas blancas
+        for i in range(8):
+            ang = math.radians(205 + i * 18.5)
+            sx = cx + int(math.cos(ang) * (w_b * 0.25))
+            sy = cy + int(math.sin(ang) * (h_b * 0.22)) + 6
+            draw.ellipse([sx - 3, sy - 3, sx + 3, sy + 3], fill=(255, 255, 255))
+
+    elif icono == "autobus":
+        bx1, by1, bx2, by2 = cx - 68, cy - 34, cx + 68, cy + 28
+        draw.rounded_rectangle([bx1, by1, bx2, by2], radius=12, fill=(245, 195, 48), outline=ink, width=4)
+        for wx in (-42, -10, 22):
+            draw.rectangle([cx + wx, by1 + 10, cx + wx + 24, by1 + 32], fill=(175, 225, 250), outline=ink, width=3)
+        draw.ellipse([cx - 48, by2 - 12, cx - 22, by2 + 14], fill=(40, 45, 52), outline=ink, width=4)
+        draw.ellipse([cx + 22, by2 - 12, cx + 48, by2 + 14], fill=(40, 45, 52), outline=ink, width=4)
+
+    elif icono == "reloj":
+        draw.ellipse([cx - radio, cy - radio, cx + radio, cy + radio], fill=(255, 255, 255), outline=ink, width=5)
+        draw.ellipse([cx - radio + 8, cy - radio + 8, cx + radio - 8, cy + radio - 8], outline=(210, 215, 222), width=3)
+        ang = t_anim * 5
+        draw.line([cx, cy, cx + int(math.cos(ang) * (radio - 16)), cy + int(math.sin(ang) * (radio - 16))], fill=(215, 55, 55), width=5)
+        draw.line([cx, cy, cx + 22, cy - 12], fill=ink, width=5)
+        draw.ellipse([cx - 5, cy - 5, cx + 5, cy + 5], fill=ink)
+
+    elif icono == "nube_tormenta":
+        draw.ellipse([cx - 52, cy - 22, cx - 4, cy + 22], fill=(125, 135, 150), outline=ink, width=4)
+        draw.ellipse([cx - 26, cy - 42, cx + 30, cy + 16], fill=(135, 145, 160), outline=ink, width=4)
+        draw.ellipse([cx + 6, cy - 22, cx + 54, cy + 22], fill=(125, 135, 150), outline=ink, width=4)
+        draw.rectangle([cx - 34, cy - 4, cx + 34, cy + 22], fill=(130, 140, 155))
+        draw.line([cx - 36, cy + 22, cx + 36, cy + 22], fill=ink, width=4)
+        # Rayo amarillo
+        draw.polygon([(cx + 4, cy + 16), (cx - 12, cy + 40), (cx + 2, cy + 40), (cx - 8, cy + 62), (cx + 18, cy + 32), (cx + 4, cy + 32)], fill=(255, 215, 45), outline=ink, width=2)
+
+    elif icono == "sol":
+        r_s = 34 + pulso // 2
+        for deg in range(0, 360, 30):
+            rad = math.radians(deg + t_anim * 25)
+            draw.line([
+                cx + int(math.cos(rad) * (r_s + 8)), cy + int(math.sin(rad) * (r_s + 8)),
+                cx + int(math.cos(rad) * (r_s + 22)), cy + int(math.sin(rad) * (r_s + 22))
+            ], fill=(245, 175, 35), width=5)
+        draw.ellipse([cx - r_s, cy - r_s, cx + r_s, cy + r_s], fill=(255, 215, 50), outline=ink, width=4)
+
+    elif icono == "corazon":
+        r = 22 + pulso // 2
+        draw.ellipse([cx - r * 2 + 4, cy - r, cx + 4, cy + r], fill=(232, 62, 78))
+        draw.ellipse([cx - 4, cy - r, cx + r * 2 - 4, cy + r], fill=(232, 62, 78))
+        draw.polygon([(cx - r * 2 + 6, cy + 6), (cx + r * 2 - 6, cy + 6), (cx, cy + r * 2 + 12)], fill=(232, 62, 78))
+
+    elif icono == "dinero":
+        for ox, oy in [(-14, -10), (12, 8)]:
+            draw.rectangle([cx + ox - 45, cy + oy - 22, cx + ox + 45, cy + oy + 22], fill=(116, 204, 122), outline=ink, width=4)
+            draw.ellipse([cx + ox - 14, cy + oy - 14, cx + ox + 14, cy + oy + 14], fill=(74, 165, 82))
+
+    elif icono == "cerebro":
+        draw.ellipse([cx - 48, cy - 32, cx + 8, cy + 30], fill=(252, 168, 188), outline=ink, width=4)
+        draw.ellipse([cx - 8, cy - 32, cx + 48, cy + 30], fill=(246, 145, 170), outline=ink, width=4)
+        draw.line([cx, cy - 30, cx, cy + 28], fill=ink, width=3)
+
+    elif icono == "celular":
+        draw.rounded_rectangle([cx - 28, cy - 48, cx + 28, cy + 48], radius=10, fill=(45, 52, 64), outline=ink, width=4)
+        draw.rectangle([cx - 21, cy - 34, cx + 21, cy + 32], fill=(135, 208, 252))
+        draw.ellipse([cx - 4, cy + 37, cx + 4, cy + 43], fill=(220, 225, 232))
+
+    elif icono == "fuego":
+        h_f = 68 + pulso * 2
+        draw.polygon([(cx - 32, cy + 35), (cx, cy + 35 - h_f), (cx + 32, cy + 35)], fill=(248, 102, 34), outline=ink, width=4)
+        draw.polygon([(cx - 16, cy + 35), (cx, cy + 35 - int(h_f * 0.6)), (cx + 16, cy + 35)], fill=(255, 218, 58))
+
+    elif icono == "trofeo":
+        draw.polygon([(cx - 36, cy - 38), (cx + 36, cy - 38), (cx + 20, cy + 12), (cx - 20, cy + 12)], fill=(255, 208, 48), outline=ink, width=4)
+        draw.rectangle([cx - 8, cy + 12, cx + 8, cy + 34], fill=(255, 208, 48), outline=ink, width=4)
+        draw.rectangle([cx - 28, cy + 34, cx + 28, cy + 48], fill=(96, 68, 48), outline=ink, width=4)
+
+    elif icono == "libros":
+        for i, c in enumerate([(224, 74, 68), (68, 146, 224), (246, 196, 56)]):
+            ly = cy + 24 - i * 22
+            draw.rectangle([cx - 44, ly - 9, cx + 44, ly + 9], fill=c, outline=ink, width=4)
+
+    elif icono == "candado":
+        draw.arc([cx - 24, cy - 48, cx + 24, cy + 4], 180, 360, fill=(130, 140, 155), width=8)
+        draw.rounded_rectangle([cx - 34, cy - 16, cx + 34, cy + 42], radius=8, fill=(246, 194, 48), outline=ink, width=4)
+        draw.ellipse([cx - 7, cy + 4, cx + 7, cy + 18], fill=ink)
+
+    elif icono == "foco":
+        draw.ellipse([cx - 32, cy - 46, cx + 32, cy + 16], fill=(255, 224, 64), outline=ink, width=4)
+        draw.rectangle([cx - 16, cy + 14, cx + 16, cy + 34], fill=(165, 175, 188), outline=ink, width=4)
+
+    elif icono == "estrella":
+        pts = []
+        for i in range(10):
+            r_curr = (48 + pulso) if i % 2 == 0 else 21
+            ang = math.radians(-90 + i * 36)
+            pts.append((cx + int(math.cos(ang) * r_curr), cy + int(math.sin(ang) * r_curr)))
+        draw.polygon(pts, fill=(255, 214, 48), outline=ink, width=4)
+
+    else:  # pregunta
+        font_q = cargar_fuente(76)
+        qw = draw.textlength("?", font=font_q)
+        draw.text((cx - qw / 2 + 3, cy - 42 + 3), "?", font=font_q, fill=(180, 188, 200))
+        draw.text((cx - qw / 2, cy - 42), "?", font=font_q, fill=(58, 92, 138))
+
+def dibujar_personaje_mrsiudi(draw, cx, pies_y, emocion, t_anim, color_camisa="azul", genero="hombre", escala=1.0, pose="normal"):
+    ink = (22, 24, 30)
+    piel = (255, 255, 255)
+    camisas = {
+        "azul": ((64, 126, 214), (44, 98, 178)),
+        "naranja": ((236, 142, 62), (196, 108, 42)),
+        "rosa": ((228, 96, 138), (186, 68, 106)),
+        "verde": ((68, 168, 106), (46, 132, 78))
+    }
+    col_c, col_raya = camisas.get(color_camisa, camisas["azul"])
+
+    rebote = int(math.sin(t_anim * 5.5) * 4 * escala)
+    cadera_y = pies_y - int(95 * escala) - rebote
+    cuello_y = cadera_y - int(92 * escala)
+
+    # Piernas delgadas estilo @mrsiudi1 con pies pequeños
+    sep_p = int(20 * escala)
+    w_p = max(3, int(5 * escala))
+    draw.line([cx - sep_p, cadera_y, cx - sep_p - int(4 * escala), pies_y], fill=ink, width=w_p)
+    draw.line([cx + sep_p, cadera_y, cx + sep_p + int(4 * escala), pies_y], fill=ink, width=w_p)
+    draw.line([cx - sep_p - int(14 * escala), pies_y, cx - sep_p + int(2 * escala), pies_y], fill=ink, width=w_p)
+    draw.line([cx + sep_p - int(2 * escala), pies_y, cx + sep_p + int(14 * escala), pies_y], fill=ink, width=w_p)
+
+    # Camisa / torso con mangas y textura rayada tipo lápiz de color
+    tw = int(34 * escala)
+    mw = int(22 * escala)
+    torso_poly = [
+        (cx - tw, cuello_y + int(12 * escala)),
+        (cx - tw - mw, cuello_y + int(36 * escala)),
+        (cx - tw - int(8 * escala), cuello_y + int(52 * escala)),
+        (cx - tw, cuello_y + int(44 * escala)),
+        (cx - tw, cadera_y),
+        (cx + tw, cadera_y),
+        (cx + tw, cuello_y + int(44 * escala)),
+        (cx + tw + int(8 * escala), cuello_y + int(52 * escala)),
+        (cx + tw + mw, cuello_y + int(36 * escala)),
+        (cx + tw, cuello_y + int(12 * escala))
+    ]
+    draw.polygon(torso_poly, fill=col_c, outline=ink, width=max(3, int(4 * escala)))
+    # Textura diagonal sutil en la camisa
+    for ry in range(cuello_y + int(22 * escala), cadera_y - int(8 * escala), max(8, int(12 * escala))):
+        draw.line([cx - tw + 6, ry, cx + tw - 6, ry - int(8 * escala)], fill=col_raya, width=2)
+
+    # Brazos delgados articulados
+    gesto = int(math.sin(t_anim * 8) * 10 * escala)
+    hom_y = cuello_y + int(44 * escala)
+    if pose == "senalando":
+        draw.line([cx - tw - int(4 * escala), hom_y, cx - tw - int(18 * escala), cadera_y + int(16 * escala)], fill=ink, width=w_p)
+        draw.line([cx + tw + int(4 * escala), hom_y, cx + tw + int(52 * escala), hom_y - int(18 * escala) + gesto], fill=ink, width=w_p)
+    elif pose == "pensando":
+        draw.line([cx - tw - int(4 * escala), hom_y, cx - tw - int(14 * escala), cadera_y + int(18 * escala)], fill=ink, width=w_p)
+        draw.line([cx + tw + int(4 * escala), hom_y, cx + tw + int(28 * escala), hom_y + int(14 * escala), cx + int(24 * escala), cuello_y - int(6 * escala)], fill=ink, width=w_p)
+    elif pose == "celebrando":
+        draw.line([cx - tw - int(4 * escala), hom_y, cx - tw - int(34 * escala), hom_y - int(55 * escala) + gesto], fill=ink, width=w_p)
+        draw.line([cx + tw + int(4 * escala), hom_y, cx + tw + int(34 * escala), hom_y - int(55 * escala) - gesto], fill=ink, width=w_p)
+    else:
+        draw.line([cx - tw - int(4 * escala), hom_y, cx - tw - int(18 * escala), cadera_y + int(22 * escala) + gesto // 2], fill=ink, width=w_p)
+        draw.line([cx + tw + int(4 * escala), hom_y, cx + tw + int(18 * escala), cadera_y + int(22 * escala) - gesto // 2], fill=ink, width=w_p)
+
+    # Cabeza grande redonda estilo @mrsiudi1
+    r_cab = int(52 * escala)
+    hy = cuello_y - r_cab + int(8 * escala)
+
+    if genero == "mujer":
+        # Melena oscura detrás de la cabeza
+        draw.chord([cx - r_cab - int(8 * escala), hy - r_cab - int(6 * escala), cx + r_cab + int(8 * escala), hy + r_cab + int(18 * escala)], 160, 20, fill=(24, 24, 28), outline=ink, width=4)
+
+    draw.ellipse([cx - r_cab, hy - r_cab, cx + r_cab, hy + r_cab], fill=piel, outline=ink, width=max(4, int(5 * escala)))
+
+    # Cabello con mechones estilo @mrsiudi1
+    if genero == "hombre":
+        pelo_pts = [
+            (cx - r_cab + 4, hy - int(12 * escala)),
+            (cx - int(38 * escala), hy - r_cab - int(6 * escala)),
+            (cx - int(14 * escala), hy - r_cab + int(10 * escala)),
+            (cx, hy - r_cab - int(12 * escala)),
+            (cx + int(16 * escala), hy - r_cab + int(8 * escala)),
+            (cx + int(38 * escala), hy - r_cab - int(4 * escala)),
+            (cx + r_cab - 4, hy - int(12 * escala)),
+            (cx + int(28 * escala), hy - int(28 * escala)),
+            (cx, hy - int(22 * escala)),
+            (cx - int(28 * escala), hy - int(28 * escala))
+        ]
+        draw.polygon(pelo_pts, fill=(24, 24, 28))
+    else:
+        draw.chord([cx - r_cab, hy - r_cab, cx + r_cab, hy - int(8 * escala)], 180, 360, fill=(24, 24, 28))
+
+    # Ojos grandes blancos con contorno negro y pupila (seña de identidad del Video 2)
+    r_ojo = int(15 * escala)
+    ox1, ox2 = cx - int(18 * escala), cx + int(18 * escala)
+    oy = hy - int(2 * escala)
+    parpadeo = (int(t_anim * 10) % 30) == 0
+
+    if parpadeo or emocion == "tranquilo":
+        draw.arc([ox1 - r_ojo, oy - 6, ox1 + r_ojo, oy + 10], 180, 360, fill=ink, width=max(3, int(4 * escala)))
+        draw.arc([ox2 - r_ojo, oy - 6, ox2 + r_ojo, oy + 10], 180, 360, fill=ink, width=max(3, int(4 * escala)))
+    else:
+        draw.ellipse([ox1 - r_ojo, oy - r_ojo, ox1 + r_ojo, oy + r_ojo], fill=(255, 255, 255), outline=ink, width=max(3, int(4 * escala)))
+        draw.ellipse([ox2 - r_ojo, oy - r_ojo, ox2 + r_ojo, oy + r_ojo], fill=(255, 255, 255), outline=ink, width=max(3, int(4 * escala)))
+        r_pup = max(3, int(6 * escala))
+        draw.ellipse([ox1 - r_pup, oy - r_pup, ox1 + r_pup, oy + r_pup], fill=ink)
+        draw.ellipse([ox2 - r_pup, oy - r_pup, ox2 + r_pup, oy + r_pup], fill=ink)
+
+    # Cejas expresivas
+    cw_b = max(3, int(4 * escala))
+    if emocion == "enojado":
+        draw.line([ox1 - 10, oy - r_ojo - 8, ox1 + 10, oy - r_ojo + 2], fill=ink, width=cw_b)
+        draw.line([ox2 - 10, oy - r_ojo + 2, ox2 + 10, oy - r_ojo - 8], fill=ink, width=cw_b)
+    elif emocion in ("sorprendido", "triste"):
+        draw.arc([ox1 - 10, oy - r_ojo - 12, ox1 + 10, oy - r_ojo], 180, 360, fill=ink, width=cw_b)
+        draw.arc([ox2 - 10, oy - r_ojo - 12, ox2 + 10, oy - r_ojo], 180, 360, fill=ink, width=cw_b)
+    else:
+        draw.line([ox1 - 9, oy - r_ojo - 6, ox1 + 9, oy - r_ojo - 8], fill=ink, width=cw_b)
+        draw.line([ox2 - 9, oy - r_ojo - 8, ox2 + 9, oy - r_ojo - 6], fill=ink, width=cw_b)
+
+    # Boca animada sincronizada
+    apertura = abs(math.sin(t_anim * 17))
+    my = hy + int(26 * escala)
+    if emocion in ("feliz", "tranquilo"):
+        if apertura > 0.35:
+            draw.chord([cx - int(18 * escala), my - int(8 * escala), cx + int(18 * escala), my + int((8 + apertura * 10) * escala)], 0, 180, fill=(215, 75, 75), outline=ink, width=3)
+        else:
+            draw.arc([cx - int(18 * escala), my - int(10 * escala), cx + int(18 * escala), my + int(10 * escala)], 15, 165, fill=ink, width=cw_b)
+    elif emocion == "sorprendido":
+        ro = int((8 + apertura * 5) * escala)
+        draw.ellipse([cx - ro, my - ro, cx + ro, my + ro], fill=(215, 75, 75), outline=ink, width=3)
+    else:
+        draw.arc([cx - int(16 * escala), my - int(4 * escala), cx + int(16 * escala), my + int(12 * escala)], 195, 345, fill=ink, width=cw_b)
+
+def dibujar_escenario_completo(draw, w, h, escena, t_anim, dur_esc):
+    escenario = escena.get("escenario", "pizarra_tarjeta")
+    emocion = escena.get("emocion", "pensando")
+    icono = escena.get("icono", "foco")
+    titulo_tarjeta = escena.get("titulo_tarjeta", "CLAVE").upper()
+    ink = (25, 28, 35)
+    progreso = min(1.0, t_anim / max(0.4, dur_esc * 0.45))
+
+    if escenario == "dormitorio_noche":
+        # Habitación nocturna azul oscuro con ventana, reloj y cama (igual al seg 0:04 del Video 2)
+        draw.rectangle([0, 0, w, 780], fill=(34, 42, 64))
+        draw.rectangle([0, 780, w, h], fill=(78, 56, 44))
+        draw.line([0, 780, w, 780], fill=ink, width=5)
+        # Ventana noche
+        draw.rectangle([60, 210, 220, 380], fill=(22, 28, 44), outline=ink, width=5)
+        draw.line([140, 210, 140, 380], fill=ink, width=4)
+        draw.ellipse([85, 235, 115, 265], fill=(248, 240, 185))
+        # Reloj en pared
+        dibujar_icono_vectorial(draw, 575, 350, "reloj", t_anim, radio=48)
+        # Cama de madera
+        draw.rectangle([75, 580, 105, 810], fill=(156, 104, 58), outline=ink, width=4)
+        draw.rectangle([420, 660, 445, 810], fill=(156, 104, 58), outline=ink, width=4)
+        draw.rectangle([105, 715, 425, 765], fill=(182, 126, 72), outline=ink, width=4)
+        draw.rectangle([105, 685, 420, 718], fill=(235, 238, 245), outline=ink, width=4)
+        # Almohada y protagonista acostado mirando al techo
+        draw.ellipse([112, 650, 175, 690], fill=(255, 255, 255), outline=ink, width=4)
+        draw.ellipse([145, 622, 225, 702], fill=(255, 255, 255), outline=ink, width=4)
+        draw.chord([145, 622, 225, 702], 120, 250, fill=(24, 24, 28))
+        draw.ellipse([172, 642, 198, 668], fill=(255, 255, 255), outline=ink, width=3)
+        draw.ellipse([182, 652, 190, 660], fill=ink)
+        draw.rectangle([225, 642, 315, 696], fill=(64, 126, 214), outline=ink, width=4)
+        draw.line([315, 668, 395, 668], fill=ink, width=5)
+        # Nube de pensamiento con ícono del tema
+        if progreso > 0.25:
+            draw.ellipse([300, 565, 318, 583], fill=(255, 255, 255), outline=ink, width=3)
+            draw.ellipse([325, 535, 352, 562], fill=(255, 255, 255), outline=ink, width=3)
+            draw.rounded_rectangle([290, 370, 550, 520], radius=55, fill=(255, 255, 255), outline=ink, width=4)
+            dibujar_icono_vectorial(draw, 420, 445, icono, t_anim, radio=42)
+
+    elif escenario == "sala_conversacion":
+        # Sala interior cálida con ventana, estante, alfombra y 3 personajes (igual al seg 0:50 del Video 2)
+        draw.rectangle([0, 0, w, 745], fill=(238, 226, 206))
+        draw.rectangle([0, 745, w, h], fill=(182, 134, 88))
+        draw.line([0, 745, w, 745], fill=ink, width=5)
+        # Ventana
+        draw.rectangle([210, 260, 380, 470], fill=(175, 222, 248), outline=ink, width=5)
+        draw.line([295, 260, 295, 470], fill=ink, width=4)
+        draw.line([210, 365, 380, 365], fill=ink, width=4)
+        # Estante con libros
+        draw.line([485, 395, 680, 395], fill=(142, 92, 52), width=10)
+        for idx_b, cb in enumerate([(225, 75, 68), (68, 146, 224), (245, 196, 56), (76, 178, 112)]):
+            bx = 505 + idx_b * 34
+            draw.rectangle([bx, 330, bx + 26, 390], fill=cb, outline=ink, width=3)
+        # Alfombra ovalada
+        draw.ellipse([110, 785, 610, 885], fill=(156, 86, 112), outline=ink, width=4)
+        # 3 personajes interactuando
+        dibujar_personaje_mrsiudi(draw, 165, 835, emocion, t_anim, "azul", "hombre", escala=0.92, pose="normal")
+        dibujar_personaje_mrsiudi(draw, 445, 835, "feliz", t_anim + 0.4, "naranja", "hombre", escala=0.92, pose="senalando")
+        dibujar_personaje_mrsiudi(draw, 585, 835, "sorprendido", t_anim + 0.8, "rosa", "mujer", escala=0.92, pose="normal")
+        # Burbuja con ícono del tema sobre ellos
+        draw.rounded_rectangle([395, 455, 575, 575], radius=35, fill=(255, 255, 255), outline=ink, width=4)
+        dibujar_icono_vectorial(draw, 485, 515, icono, t_anim, radio=36)
+
+    elif escenario == "calle_trafico":
+        # Ciudad con edificios pastel, farolas y carros animados (igual al seg 0:16 del Video 2)
+        draw.rectangle([0, 0, w, 650], fill=(176, 208, 236))
+        edificios = [
+            (20, 290, 160, (242, 224, 178)),
+            (170, 230, 320, (172, 212, 184)),
+            (330, 270, 480, (238, 188, 182)),
+            (490, 220, 690, (186, 204, 232))
+        ]
+        for x1, y1, x2, col_e in edificios:
+            draw.rectangle([x1, y1, x2, 650], fill=col_e, outline=ink, width=4)
+            for wy in range(y1 + 25, 610, 45):
+                for wx in range(x1 + 20, x2 - 25, 42):
+                    draw.rectangle([wx, wy, wx + 22, wy + 26], fill=(248, 245, 225), outline=ink, width=2)
+        # Asfalto
+        draw.rectangle([0, 650, w, h], fill=(74, 78, 88))
+        for lx in range(20, w, 110):
+            draw.rectangle([lx, 765, lx + 65, 777], fill=(248, 212, 68))
+        # Carro rojo con personaje dentro
+        shift = int(math.sin(t_anim * 3) * 18)
+        cx_c = 250 + shift
+        draw.rounded_rectangle([cx_c - 125, 675, cx_c + 125, 745], radius=24, fill=(214, 58, 58), outline=ink, width=4)
+        draw.polygon([(cx_c - 75, 675), (cx_c - 45, 625), (cx_c + 45, 625), (cx_c + 75, 675)], fill=(214, 58, 58), outline=ink, width=4)
+        draw.rectangle([cx_c - 42, 635, cx_c + 38, 672], fill=(195, 228, 248), outline=ink, width=3)
+        draw.ellipse([cx_c - 90, 725, cx_c - 40, 775], fill=(35, 38, 44), outline=ink, width=4)
+        draw.ellipse([cx_c + 40, 725, cx_c + 90, 775], fill=(35, 38, 44), outline=ink, width=4)
+        # Ícono flotante arriba
+        draw.rounded_rectangle([475, 445, 655, 585], radius=30, fill=(255, 255, 255), outline=ink, width=4)
+        dibujar_icono_vectorial(draw, 565, 515, icono, t_anim, radio=40)
+
+    elif escenario == "parque_banco":
+        # Parque con colinas, árboles y personaje sentado en banco (igual al seg 0:38 del Video 2)
+        draw.rectangle([0, 0, w, 580], fill=(176, 214, 244))
+        draw.ellipse([-100, 480, 480, 760], fill=(122, 192, 108), outline=ink, width=3)
+        draw.ellipse([260, 470, 840, 760], fill=(104, 176, 94), outline=ink, width=3)
+        draw.rectangle([0, 620, w, h], fill=(96, 168, 86))
+        # Árboles
+        for tx in (115, 605):
+            draw.rectangle([tx - 14, 490, tx + 14, 640], fill=(134, 88, 52), outline=ink, width=4)
+            draw.ellipse([tx - 65, 385, tx + 65, 515], fill=(74, 152, 72), outline=ink, width=4)
+        # Banco de madera
+        draw.rectangle([215, 615, 505, 685], fill=(176, 124, 68), outline=ink, width=4)
+        draw.rectangle([215, 705, 505, 728], fill=(156, 104, 52), outline=ink, width=4)
+        draw.rectangle([235, 728, 255, 795], fill=(60, 64, 70))
+        draw.rectangle([465, 728, 485, 795], fill=(60, 64, 70))
+        # Personaje sentado en el banco
+        dibujar_personaje_mrsiudi(draw, 360, 765, emocion, t_anim, "azul", "hombre", escala=0.95, pose="pensando")
+        draw.rounded_rectangle([475, 310, 655, 450], radius=30, fill=(255, 255, 255), outline=ink, width=4)
+        dibujar_icono_vectorial(draw, 565, 380, icono, t_anim, radio=40)
+
+    elif escenario == "comparacion_arriba_abajo":
+        # Dos recuadros comparativos con símbolo '=' en el centro (igual al seg 0:28 del Video 2)
+        dibujar_fondo_pizarra_radial(draw, w, h)
+        # Tarjeta superior (reacción negativa / problema)
+        draw.rounded_rectangle([85, 265, 635, 505], radius=26, fill=(255, 238, 238), outline=ink, width=5)
+        dibujar_personaje_mrsiudi(draw, 225, 490, "enojado", t_anim, "naranja", "hombre", escala=0.72, pose="normal")
+        dibujar_icono_vectorial(draw, 465, 385, "nube_tormenta", t_anim, radio=44)
+        # Círculo central con '='
+        draw.ellipse([325, 515, 395, 585], fill=(255, 255, 255), outline=ink, width=4)
+        draw.line([345, 543, 375, 543], fill=ink, width=5)
+        draw.line([345, 557, 375, 557], fill=ink, width=5)
+        # Tarjeta inferior (reacción positiva / solución)
+        draw.rounded_rectangle([85, 595, 635, 835], radius=26, fill=(236, 248, 240), outline=ink, width=5)
+        dibujar_personaje_mrsiudi(draw, 225, 820, "feliz", t_anim, "azul", "hombre", escala=0.72, pose="celebrando")
+        dibujar_icono_vectorial(draw, 465, 715, icono, t_anim, radio=44)
+
+    elif escenario == "circulo_control":
+        # Diagrama de dos círculos concéntricos estilo @mrsiudi1 (seg 0:49 del Video 2)
+        dibujar_fondo_pizarra_radial(draw, w, h)
+        cx, cy = w // 2, 565
+        draw.ellipse([cx - 265, cy - 265, cx + 265, cy + 265], fill=(224, 228, 234), outline=(185, 56, 56), width=6)
+        draw.ellipse([cx - 145, cy - 145, cx + 145, cy + 145], fill=(198, 236, 208), outline=(48, 138, 78), width=6)
+        dibujar_personaje_mrsiudi(draw, cx, cy + 108, emocion, t_anim, "azul", "hombre", escala=0.68, pose="normal")
+        # 2 íconos satélite en el aro exterior
+        draw.ellipse([cx - 255, cy - 155, cx - 165, cy - 65], fill=(255, 255, 255), outline=ink, width=4)
+        dibujar_icono_vectorial(draw, cx - 210, cy - 110, icono, t_anim, radio=26)
+        draw.ellipse([cx + 165, cy - 155, cx + 255, cy - 65], fill=(255, 255, 255), outline=ink, width=4)
+        dibujar_icono_vectorial(draw, cx + 210, cy - 110, "reloj", t_anim, radio=26)
+
+    else:  # pizarra_tarjeta (protagonista a la izquierda + tarjeta ilustrada a la derecha, seg 0:10 Video 2)
+        dibujar_fondo_pizarra_radial(draw, w, h)
+        dibujar_personaje_mrsiudi(draw, 195, 815, emocion, t_anim, "azul", "hombre", escala=1.08, pose="senalando")
+        # Tarjeta ilustrada con cabecera azul oscura
+        tx1, ty1, tx2, ty2 = 345, 415, 675, 695
+        draw.rounded_rectangle([tx1 + 8, ty1 + 8, tx2 + 8, ty2 + 8], radius=22, fill=(205, 210, 218))
+        draw.rounded_rectangle([tx1, ty1, tx2, ty2], radius=22, fill=(255, 255, 255), outline=ink, width=5)
+        draw.rounded_rectangle([tx1, ty2 - 58, tx2, ty2], radius=18, fill=(64, 96, 136), outline=ink, width=4)
+        dibujar_icono_vectorial(draw, (tx1 + tx2) // 2, (ty1 + ty2 - 58) // 2, icono, t_anim, radio=54)
+        font_card = cargar_fuente(24)
+        txt_c = titulo_tarjeta[:18]
+        cw = draw.textlength(txt_c, font=font_card)
+        draw.text(((tx1 + tx2 - cw) / 2, ty2 - 42), txt_c, font=font_card, fill=(255, 255, 255))
+
+def dibujar_subtitulo_palabra_por_palabra(draw, w, h, texto_sub, progreso_tiempo):
+    palabras = [p.upper() for p in texto_sub.split() if p.strip()]
+    if not palabras:
+        return
+    idx = min(len(palabras) - 1, int(progreso_tiempo * len(palabras)))
+    palabra = palabras[idx]
+
+    font = cargar_fuente(66)
+    tw = draw.textlength(palabra, font=font)
+    tx = (w - tw) / 2
+    ty = 915
+
+    # Contorno negro grueso estilo @mrsiudi1 / TikTok / Shorts
+    for dx in (-5, -3, 0, 3, 5):
+        for dy in (-5, -3, 0, 3, 5):
+            if dx != 0 or dy != 0:
+                draw.text((tx + dx, ty + dy), palabra, font=font, fill=(0, 0, 0))
+
+    color_txt = (255, 216, 48) if (idx == len(palabras) - 1 or len(palabra) >= 7) else (255, 255, 255)
+    draw.text((tx, ty), palabra, font=font, fill=color_txt)
+
+def renderizar_frame(w, h, escena, f_idx, total_frames, fps):
+    img = Image.new("RGB", (w, h), (242, 243, 245))
     draw = ImageDraw.Draw(img)
 
-    fondo = escena.get("fondo", "campo")
-    pose = escena.get("pose", "explicando")
-    emocion = escena.get("emocion", "neutro")
-    prop = escena.get("prop", "ninguno")
+    t_anim = f_idx / fps
+    dur_esc = total_frames / fps
+    progreso_tiempo = f_idx / max(1, total_frames)
 
-    dibujar_fondo_2d(draw, w, h, fondo)
-
-    suelo_y = 755
-    if prop == "ninguno":
-        dibujar_stickman_nacho(draw, w // 2, suelo_y, pose, emocion, t_anim, mirando_der=True)
-    else:
-        dibujar_stickman_nacho(draw, 235, suelo_y, pose, emocion, t_anim, mirando_der=True)
-        dibujar_prop_escena(draw, 515, suelo_y - 95, prop, t_anim)
-
-    dibujar_subtitulos_nacho(draw, w, h, escena["texto"])
+    dibujar_escenario_completo(draw, w, h, escena, t_anim, dur_esc)
+    dibujar_cinta_superior(draw, w, escena.get("cinta", "ATENCIÓN"), escena.get("color_cinta", "azul"), min(1.0, progreso_tiempo * 3.0))
+    dibujar_subtitulo_palabra_por_palabra(draw, w, h, escena["texto"], progreso_tiempo)
     return img
 
 def construir_video(tema):
@@ -518,7 +701,7 @@ def construir_video(tema):
     os.makedirs(trabajo, exist_ok=True)
     try:
         guion = generar_guion_ia(tema)
-        escenas = guion["escenas"][:10]
+        escenas = guion["escenas"][:9]
         titulo_tema = guion.get("titulo", tema)
 
         fps = 24
@@ -535,8 +718,7 @@ def construir_video(tema):
             os.makedirs(frames_dir, exist_ok=True)
 
             for f_i in range(total_frames):
-                t_anim = f_i / fps
-                img = renderizar_frame_animado(w, h, esc, t_anim)
+                img = renderizar_frame(w, h, esc, f_i, total_frames, fps)
                 img.save(os.path.join(frames_dir, f"f_{f_i:05d}.jpg"), quality=88)
 
             clip_mp4 = os.path.join(trabajo, f"clip_{idx}.mp4")
@@ -602,8 +784,8 @@ def subir_a_youtube(ruta_video, titulo, descripcion):
     cuerpo = {
         "snippet": {
             "title": (titulo[:90] + " #Shorts").strip(),
-            "description": descripcion + "\n\n#Shorts #Animacion #Historias #Curiosidades",
-            "tags": ["Shorts", "animacion", "stickman", "historias", "curiosidades"],
+            "description": descripcion + "\n\n#Shorts #Animacion #Psicologia #Historias",
+            "tags": ["Shorts", "animacion", "psicologia", "historias", "curiosidades"],
             "categoryId": "22"
         },
         "status": {
@@ -619,7 +801,7 @@ def subir_a_youtube(ruta_video, titulo, descripcion):
 def proceso_manual_telegram(chat_id, tema):
     video_path = None
     try:
-        enviar_mensaje(chat_id, f"Animando Short estilo stickman sobre: {tema}...")
+        enviar_mensaje(chat_id, f"Creando Short animado estilo @mrsiudi1 sobre: {tema}...")
         video_path, titulo, _ = construir_video(tema)
         enviar_video(chat_id, video_path, caption=titulo)
     except Exception as e:
@@ -636,7 +818,7 @@ def proceso_automatico_youtube(chat_id, tema):
         video_path, titulo, desc = construir_video(tema)
         link_yt = subir_a_youtube(video_path, titulo, desc)
         if chat_id:
-            enviar_mensaje(chat_id, f"Short animado publicado en YouTube:\n{link_yt}")
+            enviar_mensaje(chat_id, f"Short publicado en YouTube:\n{link_yt}")
     except Exception as e:
         print("Error auto-short:", e)
         if chat_id:
@@ -647,7 +829,7 @@ def proceso_automatico_youtube(chat_id, tema):
 
 @app.route("/", methods=["GET"])
 def home():
-    return "Bot de Shorts Stickman Animado activo.", 200
+    return "Bot de Shorts Animado Estilo MrSiudi1 activo.", 200
 
 @app.route("/auto-short", methods=["GET", "POST"])
 def auto_short():
