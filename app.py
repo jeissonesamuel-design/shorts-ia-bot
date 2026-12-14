@@ -36,11 +36,12 @@ MARCA_DE_AGUA = os.environ.get("WATERMARK_TEXT", "").strip()
 RENDER_APP_URL = os.environ.get("RENDER_EXTERNAL_URL", "https://shorts-ia-bot.onrender.com").rstrip("/")
 
 CATEGORIAS_VIRALES = [
-    "retos extremos de resistencia física y mental en el gimnasio o entrenamiento",
     "historias reales sorprendentes de países, eventos históricos y personajes únicos",
     "relatos épicos, fábulas filosóficas e historias antiguas con giros inesperados",
     "psicología práctica, comportamiento humano y experimentos sociales reales",
-    "misterios científicos, escalas del universo y paradojas explicadas visualmente"
+    "misterios científicos, escalas del universo y paradojas explicadas visualmente",
+    "casos de dinero, negocios, inventos locos y decisiones que cambiaron el mundo",
+    "supervivencia extrema, hazañas humanas y momentos límite de la historia"
 ]
 
 HISTORIAL_TEMAS = []
@@ -120,7 +121,7 @@ def llamar_gemini(prompt, json_mode=False, timeout=95):
         payload = {
             "contents": [{"parts": [{"text": prompt}]}],
             "generationConfig": {
-                "temperature": 0.75,
+                "temperature": 0.8,
                 "maxOutputTokens": 8192
             }
         }
@@ -183,31 +184,49 @@ def generar_tema_nuevo_ia():
 
 def generar_guion_y_svgs_ia(tema):
     acciones_validas = [
-        "presumir_pesas", "entrar_sorpresa", "alzar_mazo", "caer_plancha",
-        "flexiones_esfuerzo", "intentar_levantar", "flexiones_aura",
-        "escribir_libreta", "colapsar_suelo", "golpear_grietas", "victoria_final"
+        "caminar_grupo", "alzar_objeto", "abrir_brazos_poder", "señalar_debatir",
+        "correr_huir", "caer_rodillas", "escribir_pergamino", "luchar_choque",
+        "ejercicio_flexiones", "victoria_brazos", "investigar_observar", "celebrar_salto",
+        "entregar_objeto", "pensar_duda", "senalar_cielo", "empujar_esfuerzo"
     ]
+    objetos_mano_validos = [
+        "ninguno", "baston", "espada", "antorcha", "pergamino", "pesas",
+        "celular", "maletin_dinero", "pocion_frasco", "corona", "libro", "lupa",
+        "microfono", "llave_dorada", "escudo", "mapa", "trofeo", "reloj_arena"
+    ]
+    efectos_validos = [
+        "ninguno", "dinero_volando", "chispas_fuego", "nieve_ceniza",
+        "burbujas_energia", "rayos_tormenta", "brillos_magia", "humo_vapor"
+    ]
+    arquetipos_validos = [
+        "normal", "bata_cientifico", "traje_elegante", "encapuchado_misterio",
+        "armadura_guerrero", "tunica_antigua", "astronauta_traje"
+    ]
+    accesorios_validos = ["ninguno", "gafas", "corona", "barba", "casco", "sombrero", "pelo_largo"]
     movimientos_validos = ["zoom_in", "zoom_out", "pan_izq", "pan_der", "fijo"]
 
     prompt_guion = (
-        f"Eres director de animación y guionista de YouTube Shorts al estilo exacto de 'unminutodeporques'.\n"
+        f"Eres director de animación y guionista de YouTube Shorts al estilo visual de 'unminutodeporques'.\n"
         f"Crea una historia narrativa atrapante de ~50 segundos (entre 135 y 150 palabras en total) sobre: '{tema}'.\n"
-        f"Divide la historia en 8 escenas secuenciales (17-19 palabras cada una) manteniendo CONSISTENCIA TOTAL de escenario y personajes.\n"
-        f"Define:\n"
-        f"1. 'escenario_base': Descripción del lugar principal donde ocurre la historia (paredes, suelo con baldosas, iluminación, objetos de fondo).\n"
-        f"2. 'protagonista': Nombre, color de ropa en hex (ej '#2563EB'), color de franja/detalle en hex ('#1E3A8A'), color de pelo ('#5C3A21') y color de zapatos ('#DC2626').\n"
-        f"3. 'antagonista': Rol (ej 'encapuchado' o 'rival'), color de túnica/ropa en hex ('#7F1D1D') y color de detalle dorado ('#FACC15').\n"
-        f"4. 'escenas': Lista de 8 objetos con:\n"
-        f"   - 'texto': Frase narrada de 17-19 palabras con ritmo ágil.\n"
-        f"   - 'accion': Elige la acción exacta que mejor encaja con la frase entre: {acciones_validas}.\n"
+        f"Divide la historia en 8 escenas secuenciales (17-19 palabras cada una) haciendo que CADA HISTORIA TENGA SU PROPIA IDENTIDAD ÚNICA.\n"
+        f"REGLAS DE DISEÑO A MEDIDA:\n"
+        f"1. 'escenario_base': Lugar principal detallado donde ocurre esta historia específica.\n"
+        f"2. 'protagonista' y 'antagonista': Vestuario, colores hex, arquetipo ({arquetipos_validos}) y accesorio ({accesorios_validos}) 100% acordes al tema.\n"
+        f"3. En cada escena incluye:\n"
+        f"   - 'texto': Frase narrada de 17-19 palabras.\n"
+        f"   - 'accion': Elige la acción exacta entre: {acciones_validas}.\n"
+        f"   - 'objeto_mano': Objeto en mano entre: {objetos_mano_validos}.\n"
+        f"   - 'prop_escena': Descripción de UN objeto o elemento central exclusivo de esta escena para dibujarlo en el escenario "
+        f"(ej: 'un cofre del tesoro abierto brillando', 'una pizarra con ecuaciones', 'un cohete despegando', 'un trono dorado', 'un reactor brillante', o 'ninguno' si no hace falta).\n"
+        f"   - 'efecto': Partículas ambientales en vivo entre: {efectos_validos}.\n"
         f"   - 'movimiento': 'zoom_in' | 'zoom_out' | 'pan_izq' | 'pan_der' | 'fijo'.\n"
-        f"   - 'detalle_fondo': Qué cambia en el fondo en esta escena (ej 'reloj en 00:00:01', 'reloj en 13:00:00', 'primer plano libreta PRUEBA SUPERADA').\n"
+        f"   - 'detalle_fondo': Qué cambia en el fondo en esta escena.\n"
         f"Devuelve SOLO JSON válido:\n"
         f'{{"titulo": "Título max 60 chars", "descripcion": "Descripción corta", '
         f'"escenario_base": "...", '
-        f'"protagonista": {{"nombre": "Mateo", "ropa": "#2563EB", "detalle": "#1E3A8A", "pelo": "#5C3A21", "zapatos": "#DC2626"}}, '
-        f'"antagonista": {{"ropa": "#7F1D1D", "detalle": "#FACC15"}}, '
-        f'"escenas": [{{"texto": "...", "accion": "...", "movimiento": "...", "detalle_fondo": "..."}}]}}'
+        f'"protagonista": {{"ropa": "#2563EB", "detalle": "#FACC15", "pelo": "#5C3A21", "zapatos": "#1E293B", "arquetipo": "normal", "accesorio": "ninguno"}}, '
+        f'"antagonista": {{"ropa": "#7F1D1D", "detalle": "#FACC15", "pelo": "#1E293B", "zapatos": "#1E293B", "arquetipo": "traje_elegante", "accesorio": "gafas"}}, '
+        f'"escenas": [{{"texto": "...", "accion": "...", "objeto_mano": "...", "prop_escena": "...", "efecto": "...", "movimiento": "...", "detalle_fondo": "..."}}]}}'
     )
 
     respuesta = llamar_ia_texto(prompt_guion, json_mode=True, timeout=65)
@@ -216,22 +235,37 @@ def generar_guion_y_svgs_ia(tema):
     if len(escenas) < 4:
         raise RuntimeError("La IA devolvió menos de 4 escenas en el guion.")
 
+    for clave_p in ("protagonista", "antagonista"):
+        p_obj = data.setdefault(clave_p, {})
+        if p_obj.get("arquetipo") not in arquetipos_validos:
+            p_obj["arquetipo"] = "normal"
+        if p_obj.get("accesorio") not in accesorios_validos:
+            p_obj["accesorio"] = "ninguno"
+
     for esc in escenas:
         if esc.get("accion") not in acciones_validas:
-            esc["accion"] = "presumir_pesas"
+            esc["accion"] = "señalar_debatir"
+        if esc.get("objeto_mano") not in objetos_mano_validos:
+            esc["objeto_mano"] = "ninguno"
+        if esc.get("efecto") not in efectos_validos:
+            esc["efecto"] = "ninguno"
         if esc.get("movimiento") not in movimientos_validos:
             esc["movimiento"] = "zoom_in"
 
     escenario_base = data.get("escenario_base", tema)
 
-    # Generamos el escenario base + variaciones de plano en paralelo para máxima coherencia visual
-    def preparar_fondo(esc_item):
+    def preparar_recursos_escena(esc_item):
         det = esc_item.get("detalle_fondo", "")
         accion = esc_item.get("accion", "")
+        prop_desc = (esc_item.get("prop_escena") or "ninguno").strip()
         esc_item["svg_fondo"] = pedir_svg_fondo_ia(tema, escenario_base, det, accion)
+        if prop_desc.lower() not in ("ninguno", "none", "ninguna", ""):
+            esc_item["svg_prop"] = pedir_svg_prop_ia(tema, prop_desc)
+        else:
+            esc_item["svg_prop"] = None
 
     with ThreadPoolExecutor(max_workers=4) as pool:
-        list(pool.map(preparar_fondo, escenas))
+        list(pool.map(preparar_recursos_escena, escenas))
 
     data["escenas"] = escenas
     return data
@@ -240,26 +274,26 @@ def generar_guion_y_svgs_ia(tema):
 def generar_svg_fondo_respaldo():
     return (
         "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 720 1280' width='720' height='1280'>"
-        "<defs><linearGradient id='wall' x1='0' y1='0' x2='0' y2='1'>"
-        "<stop offset='0%' stop-color='#273043'/><stop offset='100%' stop-color='#4B5563'/></linearGradient></defs>"
-        "<rect x='0' y='0' width='720' height='930' fill='url(#wall)'/>"
-        "<rect x='0' y='930' width='720' height='350' fill='#9CA3AF'/>"
+        "<defs><linearGradient id='sky' x1='0' y1='0' x2='0' y2='1'>"
+        "<stop offset='0%' stop-color='#1E293B'/><stop offset='100%' stop-color='#475569'/></linearGradient></defs>"
+        "<rect x='0' y='0' width='720' height='930' fill='url(#sky)'/>"
+        "<rect x='0' y='930' width='720' height='350' fill='#94A3B8'/>"
         "<line x1='0' y1='930' x2='720' y2='930' stroke='#181A20' stroke-width='5'/>"
         "</svg>"
     )
 
 
 def pedir_svg_fondo_ia(tema, escenario_base, detalle_fondo, accion):
-    es_closeup = accion in ("escribir_libreta", "flexiones_aura")
+    es_closeup = accion in ("escribir_pergamino", "abrir_brazos_poder", "investigar_observar", "pensar_duda")
     encuadre = (
-        "PRIMER PLANO (close-up): el fondo se ve ligeramente más grande y enfocado en el centro de acción."
+        "PRIMER PLANO DRAMÁTICO: fondo atmosférico enfocado en el evento central de la escena."
         if es_closeup else
-        "PLANO GENERAL LIMPIO: pared/paisaje superior (y=0..930) con iluminación atmosférica (<linearGradient>), "
-        "y suelo de baldosas o terreno abajo (y=930..1280) con líneas de perspectiva y horizonte exacto en y=930."
+        "PLANO GENERAL LIMPIO: cielo/pared superior (y=0..930) con degradado suave (<linearGradient>), "
+        "y suelo/terreno abajo (y=930..1280) con horizonte exacto en y=930."
     )
     prompt = (
         f"Dibuja el ESCENARIO DE FONDO en SVG 2D vectorial limpio (720x1280) estilo 'unminutodeporques' "
-        f"para '{tema}'. Lugar: {escenario_base}. Detalle de esta escena: {detalle_fondo}.\n"
+        f"para '{tema}'. Lugar: {escenario_base}. Lo que pasa en el fondo: {detalle_fondo}.\n"
         f"{encuadre}\n"
         f"REGLAS ESTRICTAS:\n"
         f"1. Responde SOLO con XML válido <svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 720 1280' width='720' height='1280'>...</svg>.\n"
@@ -268,7 +302,7 @@ def pedir_svg_fondo_ia(tema, escenario_base, detalle_fondo, accion):
     )
     for intento in range(2):
         try:
-            resp = llamar_ia_texto(prompt, json_mode=False, timeout=50)
+            resp = llamar_ia_texto(prompt, json_mode=False, timeout=45)
             svg_limpio = sanitizar_svg(resp, detalle_fondo)
             if TIENE_CAIROSVG:
                 cairosvg.svg2png(bytestring=svg_limpio.encode("utf-8"), output_width=360, output_height=640)
@@ -278,7 +312,29 @@ def pedir_svg_fondo_ia(tema, escenario_base, detalle_fondo, accion):
     return generar_svg_fondo_respaldo()
 
 
-def sanitizar_svg(svg_raw, frase_contexto=""):
+def pedir_svg_prop_ia(tema, descripcion_prop):
+    """Genera un elemento/objeto único en SVG transparente para cada historia."""
+    prompt = (
+        f"Dibuja UN SOLO OBJETO O ELEMENTO VISUAL ('{descripcion_prop}') en SVG 2D con FONDO 100% TRANSPARENTE (360x360) "
+        f"estilo ilustración vectorial limpia ('unminutodeporques') para la historia '{tema}'.\n"
+        f"REGLAS ESTRICTAS:\n"
+        f"1. Responde SOLO con XML válido <svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 360 360' width='360' height='360'>...</svg>.\n"
+        f"2. Centra el objeto en el lienzo (x=40..320, y=40..320) con colores vivos (#RRGGBB) y contorno oscuro (#181A20, stroke-width='4').\n"
+        f"3. FONDO TRANSPARENTE: No dibujes rectángulos de fondo ni cielo. NO dibujes personas ni <text>."
+    )
+    for intento in range(2):
+        try:
+            resp = llamar_ia_texto(prompt, json_mode=False, timeout=40)
+            svg_limpio = sanitizar_svg(resp, descripcion_prop, default_vb="0 0 360 360")
+            if TIENE_CAIROSVG:
+                cairosvg.svg2png(bytestring=svg_limpio.encode("utf-8"), output_width=180, output_height=180)
+            return svg_limpio
+        except Exception as e:
+            print(f"Reintento SVG prop ({intento + 1}/2): {e}")
+    return None
+
+
+def sanitizar_svg(svg_raw, frase_contexto="", default_vb="0 0 720 1280"):
     match = re.search(r"<svg[\s\S]*?</svg>", svg_raw or "", re.IGNORECASE)
     if not match:
         raise RuntimeError(f"SVG inválido para: {frase_contexto[:40]}")
@@ -291,19 +347,24 @@ def sanitizar_svg(svg_raw, frase_contexto=""):
     if "xmlns=" not in svg:
         svg = svg.replace("<svg", "<svg xmlns='http://www.w3.org/2000/svg'", 1)
     if "viewBox=" not in svg:
-        svg = svg.replace("<svg", "<svg viewBox='0 0 720 1280'", 1)
+        svg = svg.replace("<svg", f"<svg viewBox='{default_vb}'", 1)
     return svg
 
 
-def svg_a_imagen_pil(svg_codigo, w=720, h=1280):
-    if not TIENE_CAIROSVG:
+def svg_a_imagen_pil(svg_codigo, w=720, h=1280, transparente=False):
+    if not TIENE_CAIROSVG or not svg_codigo:
+        if transparente:
+            return None
         raise RuntimeError("cairosvg no está instalado.")
     try:
         png_bytes = cairosvg.svg2png(bytestring=svg_codigo.encode("utf-8"), output_width=w, output_height=h)
     except Exception:
+        if transparente:
+            return None
         respaldo = generar_svg_fondo_respaldo()
         png_bytes = cairosvg.svg2png(bytestring=respaldo.encode("utf-8"), output_width=w, output_height=h)
-    return Image.open(io.BytesIO(png_bytes)).convert("RGB")
+    img = Image.open(io.BytesIO(png_bytes))
+    return img.convert("RGBA") if transparente else img.convert("RGB")
 
 
 def hex_a_rgb(hx, defecto=(37, 99, 235)):
@@ -318,315 +379,450 @@ def hex_a_rgb(hx, defecto=(37, 99, 235)):
     return defecto
 
 
+def oscurecer_rgb(rgb, factor=0.72):
+    return tuple(max(0, int(c * factor)) for c in rgb)
+
+
 # ==============================================================================
-# MOTOR DE ANIMACIÓN ARTICULADA ESTILO @unminutodeporques (CERO PIEZAS SUELTAS)
+# MOTOR DE PERSONAJES 2.5D + PROPS ÚNICOS + PARTÍCULAS AMBIENTALES POR HISTORIA
 # ==============================================================================
 
-def dibujar_cabeza_expresiva(draw, cx, cy, radio, color_pelo, expresion="confiado", t_anim=0.0):
+def dibujar_efectos_ambientales(draw, w, h, efecto, t_anim):
+    if not efecto or efecto == "ninguno":
+        return
     negro = (20, 22, 28)
-    blanco = (252, 252, 255)
-    # Piel ligeramente sonrojada si está en esfuerzo máximo
-    piel = (255, 228, 210) if expresion in ("esfuerzo", "aura", "agrietar") else blanco
 
-    # Orejas
-    draw.ellipse([cx - radio - 9, cy - 8, cx - radio + 7, cy + 12], fill=piel, outline=negro, width=4)
-    draw.ellipse([cx + radio - 7, cy - 8, cx + radio + 9, cy + 12], fill=piel, outline=negro, width=4)
+    if efecto == "dinero_volando":
+        for i in range(10):
+            bx = int((i * 79 + math.sin(t_anim * 2.5 + i) * 45) % (w - 40)) + 20
+            by = int((t_anim * 160 + i * 135) % (h - 280)) + 60
+            draw.rectangle([bx - 18, by - 10, bx + 18, by + 10], fill=(34, 197, 94), outline=negro, width=2)
+            draw.ellipse([bx - 5, by - 5, bx + 5, by + 5], fill=(187, 247, 208))
 
-    # Cabeza redonda
-    draw.ellipse([cx - radio, cy - radio, cx + radio, cy + radio], fill=piel, outline=negro, width=5)
+    elif efecto == "chispas_fuego":
+        for i in range(16):
+            cx = int((i * 53 + math.sin(t_anim * 4.0 + i) * 30) % (w - 20)) + 10
+            cy = h - 320 - int((t_anim * 240 + i * 65) % 780)
+            r = 4 + (i % 4)
+            col = (250, 204, 21) if i % 2 == 0 else (249, 115, 22)
+            draw.ellipse([cx - r, cy - r, cx + r, cy + r], fill=col)
 
-    # Cabello superior estilo @unminutodeporques
-    if color_pelo:
-        draw.pieslice([cx - radio, cy - radio - 2, cx + radio, cy + 8], start=185, end=355, fill=color_pelo, outline=negro, width=4)
+    elif efecto == "nieve_ceniza":
+        for i in range(18):
+            nx = int((i * 47 + math.sin(t_anim * 1.8 + i) * 28) % (w - 20)) + 10
+            ny = int((t_anim * 110 + i * 75) % (h - 320)) + 50
+            r = 4 + (i % 3)
+            draw.ellipse([nx - r, ny - r, nx + r, ny + r], fill=(241, 245, 249))
 
-    # Ojos y cejas según expresión
+    elif efecto == "burbujas_energia":
+        for i in range(12):
+            bx = int((i * 63 + math.cos(t_anim * 2.2 + i) * 35) % (w - 30)) + 15
+            by = h - 330 - int((t_anim * 140 + i * 85) % 750)
+            r = 8 + (i % 6)
+            draw.ellipse([bx - r, by - r, bx + r, by + r], outline=(56, 189, 248), width=3)
+
+    elif efecto == "rayos_tormenta":
+        if int(t_anim * 5) % 4 == 0:
+            rx = 160 + (int(t_anim * 13) % 400)
+            pts = [(rx, 40), (rx - 28, 190), (rx + 18, 210), (rx - 35, 380)]
+            draw.line(pts, fill=(250, 204, 21), width=7)
+            draw.line(pts, fill=(255, 255, 255), width=3)
+
+    elif efecto == "brillos_magia":
+        for i in range(12):
+            sx = int((i * 67 + 40) % (w - 40)) + 20
+            sy = int((i * 97 + 120) % 760) + 80
+            tam = int(6 + 6 * math.sin(t_anim * 7.0 + i))
+            if tam > 2:
+                draw.line([(sx - tam, sy), (sx + tam, sy)], fill=(255, 250, 205), width=3)
+                draw.line([(sx, sy - tam), (sx, sy + tam)], fill=(255, 250, 205), width=3)
+
+    elif efecto == "humo_vapor":
+        for i in range(8):
+            hx = 220 + i * 40 + int(math.sin(t_anim * 2.0 + i) * 18)
+            hy = 780 - int((t_anim * 90 + i * 50) % 340)
+            r = 16 + (i % 3) * 6
+            draw.ellipse([hx - r, hy - r, hx + r, hy + r], fill=(226, 232, 240, 95))
+
+
+def dibujar_utileria(draw, hx, hy, objeto, t_anim):
+    negro = (20, 22, 28)
+    if objeto == "baston":
+        draw.line([(hx - 12, hy + 115), (hx + 14, hy - 125)], fill=(120, 72, 32), width=9)
+        draw.ellipse([hx + 4, hy - 138, hx + 24, hy - 118], fill=(250, 204, 21), outline=negro, width=3)
+    elif objeto == "espada":
+        draw.line([(hx, hy + 18), (hx, hy - 18)], fill=(120, 53, 15), width=8)
+        draw.line([(hx - 18, hy - 18), (hx + 18, hy - 18)], fill=(250, 204, 21), width=7)
+        hoja = [(hx - 8, hy - 20), (hx + 8, hy - 20), (hx + 5, hy - 125), (hx, hy - 142), (hx - 5, hy - 125)]
+        draw.polygon(hoja, fill=(226, 232, 240), outline=negro)
+        draw.line(hoja + [hoja[0]], fill=negro, width=3)
+    elif objeto == "antorcha":
+        draw.line([(hx, hy + 25), (hx, hy - 55)], fill=(120, 72, 32), width=9)
+        flama = int(math.sin(t_anim * 14.0) * 6)
+        draw.ellipse([hx - 16, hy - 95 - flama, hx + 16, hy - 52], fill=(249, 115, 22), outline=negro, width=3)
+        draw.ellipse([hx - 8, hy - 82 - flama, hx + 8, hy - 56], fill=(250, 204, 21))
+    elif objeto == "pergamino":
+        draw.rectangle([hx - 36, hy - 28, hx + 36, hy + 28], fill=(254, 243, 199), outline=negro, width=4)
+        draw.rounded_rectangle([hx - 42, hy - 34, hx + 42, hy - 22], radius=5, fill=(217, 119, 6), outline=negro, width=3)
+        draw.rounded_rectangle([hx - 42, hy + 22, hx + 42, hy + 34], radius=5, fill=(217, 119, 6), outline=negro, width=3)
+        draw.line([(hx - 24, hy - 8), (hx + 24, hy - 8)], fill=(120, 72, 32), width=3)
+        draw.line([(hx - 24, hy + 6), (hx + 18, hy + 6)], fill=(120, 72, 32), width=3)
+    elif objeto == "pesas":
+        draw.line([(hx - 26, hy), (hx + 26, hy)], fill=(75, 85, 99), width=7)
+        draw.rectangle([hx - 32, hy - 16, hx - 20, hy + 16], fill=(220, 38, 38), outline=negro, width=3)
+        draw.rectangle([hx + 20, hy - 16, hx + 32, hy + 16], fill=(220, 38, 38), outline=negro, width=3)
+    elif objeto == "celular":
+        draw.rounded_rectangle([hx - 16, hy - 30, hx + 16, hy + 22], radius=6, fill=(30, 41, 59), outline=negro, width=3)
+        draw.rectangle([hx - 12, hy - 24, hx + 12, hy + 14], fill=(56, 189, 248))
+    elif objeto == "maletin_dinero":
+        draw.rounded_rectangle([hx - 34, hy - 8, hx + 34, hy + 38], radius=6, fill=(120, 53, 15), outline=negro, width=4)
+        draw.arc([hx - 14, hy - 20, hx + 14, hy - 2], start=180, end=360, fill=negro, width=4)
+        draw.rectangle([hx - 8, hy + 10, hx + 8, hy + 22], fill=(250, 204, 21), outline=negro, width=2)
+    elif objeto == "pocion_frasco":
+        draw.ellipse([hx - 20, hy - 12, hx + 20, hy + 28], fill=(16, 185, 129), outline=negro, width=4)
+        draw.rectangle([hx - 7, hy - 26, hx + 7, hy - 10], fill=(226, 232, 240), outline=negro, width=3)
+        burb = int(math.sin(t_anim * 8.0) * 5)
+        draw.ellipse([hx - 5, hy - 42 + burb, hx + 5, hy - 32 + burb], fill=(110, 231, 183))
+    elif objeto == "corona":
+        pts = [(hx - 24, hy + 10), (hx - 28, hy - 18), (hx - 12, hy - 2), (hx, hy - 24), (hx + 12, hy - 2), (hx + 28, hy - 18), (hx + 24, hy + 10)]
+        draw.polygon(pts, fill=(250, 204, 21), outline=negro)
+        draw.line(pts + [pts[0]], fill=negro, width=3)
+    elif objeto == "libro":
+        draw.rectangle([hx - 26, hy - 22, hx + 26, hy + 24], fill=(185, 28, 28), outline=negro, width=4)
+        draw.line([(hx - 18, hy - 20), (hx - 18, hy + 22)], fill=(250, 204, 21), width=4)
+    elif objeto == "lupa":
+        draw.line([(hx, hy + 10), (hx + 22, hy - 14)], fill=(120, 53, 15), width=7)
+        draw.ellipse([hx + 12, hy - 46, hx + 48, hy - 10], fill=(186, 230, 253), outline=negro, width=4)
+    elif objeto == "microfono":
+        draw.line([(hx, hy + 18), (hx, hy - 18)], fill=(51, 65, 85), width=7)
+        draw.ellipse([hx - 12, hy - 38, hx + 12, hy - 14], fill=(148, 163, 184), outline=negro, width=3)
+    elif objeto == "llave_dorada":
+        draw.ellipse([hx - 14, hy - 34, hx + 14, hy - 6], outline=(250, 204, 21), width=6)
+        draw.line([(hx, hy - 6), (hx, hy + 30)], fill=(250, 204, 21), width=6)
+        draw.line([(hx, hy + 18), (hx + 14, hy + 18)], fill=(250, 204, 21), width=5)
+        draw.line([(hx, hy + 28), (hx + 14, hy + 28)], fill=(250, 204, 21), width=5)
+    elif objeto == "escudo":
+        pts = [(hx - 32, hy - 34), (hx + 32, hy - 34), (hx + 28, hy + 14), (hx, hy + 42), (hx - 28, hy + 14)]
+        draw.polygon(pts, fill=(37, 99, 235), outline=negro)
+        draw.line(pts + [pts[0]], fill=(250, 204, 21), width=5)
+    elif objeto == "mapa":
+        draw.rectangle([hx - 34, hy - 24, hx + 34, hy + 24], fill=(253, 230, 138), outline=negro, width=3)
+        draw.line([(hx - 20, hy - 10), (hx, hy + 8), (hx + 18, hy - 8)], fill=(220, 38, 38), width=3)
+    elif objeto == "trofeo":
+        draw.polygon([(hx - 22, hy - 32), (hx + 22, hy - 32), (hx + 12, hy + 4), (hx - 12, hy + 4)], fill=(250, 204, 21), outline=negro)
+        draw.rectangle([hx - 16, hy + 14, hx + 16, hy + 24], fill=(120, 53, 15), outline=negro, width=3)
+    elif objeto == "reloj_arena":
+        draw.polygon([(hx - 18, hy - 28), (hx + 18, hy - 28), (hx, hy)], fill=(186, 230, 253), outline=negro)
+        draw.polygon([(hx, hy), (hx + 18, hy + 28), (hx - 18, hy + 28)], fill=(250, 204, 21), outline=negro)
+
+
+def dibujar_cabeza_25d(draw, cx, cy, radio, color_pelo, expresion="confiado", t_anim=0.0, accesorio="ninguno", arquetipo="normal"):
+    negro = (20, 22, 28)
+
+    if arquetipo == "encapuchado_misterio":
+        draw.ellipse([cx - radio - 4, cy - radio - 4, cx + radio + 4, cy + radio + 4], fill=(45, 20, 44), outline=negro, width=5)
+        draw.ellipse([cx - radio + 18, cy - radio + 20, cx + radio - 18, cy + radio - 14], fill=(15, 15, 22), outline=(250, 204, 21), width=3)
+        for ox in (cx - 18, cx + 18):
+            draw.ellipse([ox - 10, cy - 6, ox + 10, cy + 6], fill=(255, 215, 64))
+        return
+
+    piel = (255, 226, 206) if expresion in ("esfuerzo", "poder", "lucha") else (252, 252, 255)
+    sombra_piel = oscurecer_rgb(piel, 0.88)
+
+    draw.ellipse([cx - radio - 10, cy - 10, cx - radio + 8, cy + 14], fill=piel, outline=negro, width=4)
+    draw.ellipse([cx + radio - 8, cy - 10, cx + radio + 10, cy + 14], fill=sombra_piel, outline=negro, width=4)
+
+    # Pelo largo atrás si corresponde
+    if accesorio == "pelo_largo" and color_pelo:
+        draw.rounded_rectangle([cx - radio - 6, cy - 10, cx + radio + 6, cy + radio + 36], radius=24, fill=color_pelo, outline=negro, width=4)
+
+    draw.ellipse([cx - radio, cy - radio, cx + radio, cy + radio], fill=piel)
+    draw.pieslice([cx - radio + 4, cy - radio + 2, cx + radio, cy + radio], start=-65, end=75, fill=sombra_piel)
+    draw.ellipse([cx - radio, cy - radio, cx + radio, cy + radio], outline=negro, width=5)
+
+    if color_pelo and accesorio != "casco":
+        draw.pieslice([cx - radio, cy - radio - 2, cx + radio, cy + 10], start=185, end=355, fill=color_pelo, outline=negro, width=4)
+
+    if accesorio == "corona":
+        pts = [(cx - 34, cy - radio + 4), (cx - 38, cy - radio - 30), (cx - 16, cy - radio - 10),
+               (cx, cy - radio - 36), (cx + 16, cy - radio - 10), (cx + 38, cy - radio - 30), (cx + 34, cy - radio + 4)]
+        draw.polygon(pts, fill=(250, 204, 21), outline=negro)
+        draw.line(pts + [pts[0]], fill=negro, width=4)
+    elif accesorio == "casco":
+        draw.pieslice([cx - radio - 3, cy - radio - 6, cx + radio + 3, cy + 14], start=180, end=360, fill=(148, 163, 184), outline=negro, width=5)
+        draw.rectangle([cx - 6, cy - radio - 18, cx + 6, cy - radio + 2], fill=(220, 38, 38), outline=negro, width=2)
+    elif accesorio == "sombrero":
+        draw.ellipse([cx - radio - 22, cy - radio + 2, cx + radio + 22, cy - radio + 20], fill=(75, 50, 30), outline=negro, width=4)
+        draw.rounded_rectangle([cx - radio + 8, cy - radio - 28, cx + radio - 8, cy - radio + 10], radius=10, fill=(92, 62, 38), outline=negro, width=4)
+
+    # Visor espacial si es astronauta
+    if arquetipo == "astronauta_traje":
+        draw.rounded_rectangle([cx - radio + 10, cy - radio + 14, cx + radio - 10, cy + radio - 14], radius=24, fill=(56, 189, 248, 130), outline=negro, width=4)
+
     oj_y = cy - 4
-    if expresion in ("aura", "esfuerzo"):
-        # Ojos brillantes dorados con halo
+    if expresion in ("poder", "esfuerzo"):
         dorado = (255, 204, 38)
-        for ox in (cx - 22, cx + 22):
-            draw.ellipse([ox - 16, oj_y - 16, ox + 16, oj_y + 16], fill=(255, 225, 110))
-            draw.ellipse([ox - 11, oj_y - 11, ox + 11, oj_y + 11], fill=dorado, outline=negro, width=3)
-            draw.ellipse([ox - 3, oj_y - 3, ox + 3, oj_y + 3], fill=(255, 250, 220))
+        for ox in (cx - 25, cx + 25):
+            draw.ellipse([ox - 18, oj_y - 18, ox + 18, oj_y + 18], fill=(255, 230, 125))
+            draw.ellipse([ox - 12, oj_y - 12, ox + 12, oj_y + 12], fill=dorado, outline=negro, width=3)
+            draw.ellipse([ox - 4, oj_y - 4, ox + 4, oj_y + 4], fill=(255, 255, 240))
     elif expresion == "colapsado":
-        # Ojos cerrados en ><
-        for ox, sgn in ((cx - 22, 1), (cx + 22, -1)):
-            draw.line([(ox - 9 * sgn, oj_y - 8), (ox + 7 * sgn, oj_y), (ox - 9 * sgn, oj_y + 8)], fill=negro, width=4)
+        for ox, sgn in ((cx - 25, 1), (cx + 25, -1)):
+            draw.line([(ox - 10 * sgn, oj_y - 9), (ox + 8 * sgn, oj_y), (ox - 10 * sgn, oj_y + 9)], fill=negro, width=4)
     elif expresion == "sorpresa":
-        for ox in (cx - 22, cx + 22):
-            draw.ellipse([ox - 13, oj_y - 13, ox + 13, oj_y + 13], fill=blanco, outline=negro, width=3)
-            draw.ellipse([ox - 4, oj_y - 4, ox + 4, oj_y + 4], fill=negro)
+        for ox in (cx - 25, cx + 25):
+            draw.ellipse([ox - 15, oj_y - 15, ox + 15, oj_y + 15], fill=(255, 255, 255), outline=negro, width=3)
+            draw.ellipse([ox - 5, oj_y - 5, ox + 5, oj_y + 5], fill=negro)
     else:
-        for ox in (cx - 22, cx + 22):
-            draw.ellipse([ox - 11, oj_y - 11, ox + 11, oj_y + 11], fill=blanco, outline=negro, width=3)
-            draw.ellipse([ox - 4, oj_y - 4, ox + 4, oj_y + 4], fill=negro)
+        for ox in (cx - 25, cx + 25):
+            draw.ellipse([ox - 13, oj_y - 13, ox + 13, oj_y + 13], fill=(255, 255, 255), outline=negro, width=3)
+            draw.ellipse([ox - 5, oj_y - 5, ox + 5, oj_y + 5], fill=negro)
+            draw.ellipse([ox - 8, oj_y - 8, ox - 4, oj_y - 4], fill=(255, 255, 255))
 
-    # Cejas expresivas
-    if expresion in ("esfuerzo", "agrietar", "victoria"):
-        draw.line([(cx - 34, oj_y - 18), (cx - 10, oj_y - 11)], fill=negro, width=5)
-        draw.line([(cx + 34, oj_y - 18), (cx + 10, oj_y - 11)], fill=negro, width=5)
+    if accesorio == "gafas":
+        draw.rectangle([cx - 43, oj_y - 17, cx - 7, oj_y + 15], outline=negro, width=4)
+        draw.rectangle([cx + 7, oj_y - 17, cx + 43, oj_y + 15], outline=negro, width=4)
+        draw.line([(cx - 7, oj_y - 2), (cx + 7, oj_y - 2)], fill=negro, width=4)
+
+    if expresion in ("esfuerzo", "poder", "lucha", "victoria"):
+        draw.line([(cx - 40, oj_y - 22), (cx - 12, oj_y - 13)], fill=negro, width=5)
+        draw.line([(cx + 40, oj_y - 22), (cx + 12, oj_y - 13)], fill=negro, width=5)
     elif expresion == "sorpresa":
-        draw.arc([cx - 34, oj_y - 24, cx - 10, oj_y - 10], start=190, end=350, fill=negro, width=4)
-        draw.arc([cx + 10, oj_y - 24, cx + 34, oj_y - 10], start=190, end=350, fill=negro, width=4)
+        draw.arc([cx - 40, oj_y - 28, cx - 12, oj_y - 12], start=190, end=350, fill=negro, width=4)
+        draw.arc([cx + 12, oj_y - 28, cx + 40, oj_y - 12], start=190, end=350, fill=negro, width=4)
     else:
-        draw.line([(cx - 33, oj_y - 15), (cx - 11, oj_y - 15)], fill=negro, width=4)
-        draw.line([(cx + 11, oj_y - 15), (cx + 33, oj_y - 15)], fill=negro, width=4)
+        draw.line([(cx - 38, oj_y - 18), (cx - 12, oj_y - 18)], fill=negro, width=4)
+        draw.line([(cx + 12, oj_y - 18), (cx + 38, oj_y - 18)], fill=negro, width=4)
 
-    # Boca animada al hablar o apretando dientes
-    by = cy + 28
-    habla = abs(math.sin(t_anim * 11.0)) > 0.45
-    if expresion in ("esfuerzo", "agrietar"):
-        # Dientes apretados en cuadrícula (idéntico al video)
-        draw.rounded_rectangle([cx - 18, by - 9, cx + 18, by + 9], radius=6, fill=blanco, outline=negro, width=4)
-        draw.line([(cx - 16, by), (cx + 16, by)], fill=negro, width=3)
-        draw.line([(cx - 6, by - 8), (cx - 6, by + 8)], fill=negro, width=3)
-        draw.line([(cx + 6, by - 8), (cx + 6, by + 8)], fill=negro, width=3)
-    elif expresion in ("confiado", "victoria"):
+    if accesorio == "barba" and color_pelo:
+        draw.pieslice([cx - radio + 4, cy + 10, cx + radio - 4, cy + radio + 6], start=15, end=165, fill=color_pelo, outline=negro, width=3)
+
+    by = cy + 32
+    habla = abs(math.sin(t_anim * 11.5)) > 0.45
+    if expresion in ("esfuerzo", "lucha"):
+        draw.rounded_rectangle([cx - 20, by - 10, cx + 20, by + 10], radius=6, fill=(255, 255, 255), outline=negro, width=4)
+        draw.line([(cx - 18, by), (cx + 18, by)], fill=negro, width=3)
+        draw.line([(cx - 7, by - 9), (cx - 7, by + 9)], fill=negro, width=3)
+        draw.line([(cx + 7, by - 9), (cx + 7, by + 9)], fill=negro, width=3)
+    elif expresion in ("confiado", "victoria", "poder"):
         if habla:
-            draw.chord([cx - 18, by - 10, cx + 18, by + 12], start=0, end=180, fill=(180, 40, 55), outline=negro, width=4)
+            draw.chord([cx - 20, by - 11, cx + 20, by + 13], start=0, end=180, fill=(185, 38, 52), outline=negro, width=4)
         else:
-            draw.arc([cx - 16, by - 8, cx + 16, by + 10], start=15, end=165, fill=negro, width=4)
+            draw.arc([cx - 18, by - 9, cx + 18, by + 11], start=15, end=165, fill=negro, width=4)
     elif expresion == "sorpresa":
-        draw.ellipse([cx - 10, by - 9, cx + 10, by + 11], fill=(160, 35, 50), outline=negro, width=4)
+        draw.ellipse([cx - 12, by - 10, cx + 12, by + 12], fill=(165, 35, 50), outline=negro, width=4)
     else:
-        draw.arc([cx - 14, by - 2, cx + 14, by + 12], start=195, end=345, fill=negro, width=4)
+        draw.arc([cx - 16, by - 3, cx + 16, by + 13], start=195, end=345, fill=negro, width=4)
 
 
-def dibujar_personaje_de_pie(draw, foot_x, foot_y, colores, t_anim, modo="normal", fase=0.0):
+def dibujar_personaje_25d(draw, foot_x, foot_y, colores, t_anim, progreso=0.5, modo="debatir", objeto="ninguno", fase=0.0, mirar_izq=False):
     negro = (20, 22, 28)
-    ropa = colores["ropa"]
+    arquetipo = colores.get("arquetipo", "normal")
+    accesorio = colores.get("accesorio", "ninguno")
+    ropa = (248, 250, 252) if arquetipo in ("bata_cientifico", "astronauta_traje") else colores["ropa"]
+    sombra_ropa = oscurecer_rgb(ropa, 0.78)
     detalle = colores["detalle"]
     zapatos = colores["zapatos"]
     pelo = colores["pelo"]
+    dir_x = -1 if mirar_izq else 1
 
-    # Sombra en el piso
-    draw.ellipse([foot_x - 48, foot_y - 10, foot_x + 48, foot_y + 10], fill=(35, 40, 50, 120))
+    draw.ellipse([foot_x - 52, foot_y - 10, foot_x + 52, foot_y + 10], fill=(25, 30, 40, 110))
 
-    # Piernas sólidas conectadas a cadera y zapatos
-    hip_y = foot_y - 125
-    for sgn in (-1, 1):
-        lx = foot_x + sgn * 18
-        draw.line([(lx, hip_y), (lx, foot_y - 8)], fill=negro, width=7)
-        draw.rounded_rectangle([lx - 14, foot_y - 14, lx + 18, foot_y + 2], radius=7, fill=zapatos, outline=negro, width=3)
+    en_marcha = modo in ("caminar", "correr")
+    freq_paso = 11.0 if modo == "correr" else 6.5
+    paso = math.sin(t_anim * freq_paso + fase) if en_marcha else 0.0
+    salto_y = abs(int(math.sin(t_anim * 8.0 + fase) * 26)) if modo == "saltar" else 0
+    rebote_cuerpo = abs(int(paso * (12 if modo == "correr" else 6))) + salto_y
 
-    # Torso cápsula con franjas deportivas
-    torso_top = hip_y - 125
-    draw.rounded_rectangle([foot_x - 44, torso_top, foot_x + 44, hip_y + 8], radius=34, fill=ropa, outline=negro, width=5)
-    draw.line([(foot_x - 16, torso_top + 6), (foot_x - 16, hip_y + 4)], fill=detalle, width=5)
-    draw.line([(foot_x + 16, torso_top + 6), (foot_x + 16, hip_y + 4)], fill=detalle, width=5)
-    # Cinturón
-    draw.rectangle([foot_x - 43, hip_y - 26, foot_x + 43, hip_y - 12], fill=negro)
+    hip_y = foot_y - 115 - rebote_cuerpo
 
-    # Brazos articulados según modo
+    for idx_p, sgn in enumerate((-1, 1)):
+        mult = 1 if idx_p == 0 else -1
+        lx_base = foot_x + sgn * 18
+        foot_px = lx_base + int(paso * mult * (26 if modo == "correr" else 14))
+        foot_py = foot_y - 6 - max(0, int(paso * mult * 14)) - salto_y
+        knee_x = (lx_base + foot_px) // 2 + dir_x * 6
+        knee_y = (hip_y + foot_py) // 2
+        draw.line([(lx_base, hip_y), (knee_x, knee_y), (foot_px, foot_py)], fill=negro, width=8)
+        draw.rounded_rectangle([foot_px - 14, foot_py - 12, foot_px + 18, foot_py + 4], radius=7, fill=zapatos, outline=negro, width=3)
+
+    torso_top = hip_y - 118
+    draw.rounded_rectangle([foot_x - 46, torso_top, foot_x + 46, hip_y + 8], radius=36, fill=ropa)
+    draw.rounded_rectangle([foot_x + 12, torso_top + 4, foot_x + 46, hip_y + 4], radius=24, fill=sombra_ropa)
+    draw.rounded_rectangle([foot_x - 46, torso_top, foot_x + 46, hip_y + 8], radius=36, outline=negro, width=5)
+
+    if arquetipo == "traje_elegante":
+        draw.polygon([(foot_x - 14, torso_top + 4), (foot_x + 14, torso_top + 4), (foot_x, torso_top + 26)], fill=(255, 255, 255), outline=negro)
+        draw.polygon([(foot_x - 6, torso_top + 16), (foot_x + 6, torso_top + 16), (foot_x + 8, hip_y - 26), (foot_x, hip_y - 16), (foot_x - 8, hip_y - 26)], fill=detalle, outline=negro)
+    elif arquetipo == "bata_cientifico":
+        draw.line([(foot_x, torso_top + 8), (foot_x, hip_y + 6)], fill=(148, 163, 184), width=4)
+        draw.rectangle([foot_x - 32, torso_top + 38, foot_x - 10, torso_top + 60], fill=(226, 232, 240), outline=negro, width=2)
+    elif arquetipo == "armadura_guerrero":
+        draw.ellipse([foot_x - 52, torso_top + 4, foot_x - 24, torso_top + 34], fill=(148, 163, 184), outline=negro, width=3)
+        draw.ellipse([foot_x + 24, torso_top + 4, foot_x + 52, torso_top + 34], fill=(148, 163, 184), outline=negro, width=3)
+        draw.line([(foot_x - 38, torso_top + 14), (foot_x + 38, hip_y - 24)], fill=detalle, width=6)
+    elif arquetipo == "tunica_antigua":
+        draw.line([(foot_x - 36, torso_top + 12), (foot_x + 36, hip_y - 18)], fill=detalle, width=9)
+    else:
+        draw.line([(foot_x - 16, torso_top + 6), (foot_x - 16, hip_y + 4)], fill=detalle, width=5)
+        draw.line([(foot_x + 16, torso_top + 6), (foot_x + 16, hip_y + 4)], fill=detalle, width=5)
+
+    draw.rectangle([foot_x - 45, hip_y - 26, foot_x + 45, hip_y - 12], fill=negro)
+    draw.rectangle([foot_x - 10, hip_y - 28, foot_x + 10, hip_y - 10], fill=detalle, outline=negro, width=2)
+
     sh_y = torso_top + 32
-    if modo == "pesas":
-        # Levanta mancuernas alternando/subiendo
-        lift = int(math.sin(t_anim * 5.0 + fase) * 18)
+
+    if modo in ("alzar_objeto", "saltar", "senalar_cielo"):
+        alz = int(math.sin(t_anim * 4.5 + fase) * 14)
+        sh_r = foot_x + 44
+        hand_rx, hand_ry = sh_r + 22, sh_y - 54 + alz
+        draw.line([(sh_r, sh_y), (sh_r + 26, sh_y - 18), (hand_rx, hand_ry)], fill=negro, width=8)
+        if objeto != "ninguno":
+            dibujar_utileria(draw, hand_rx, hand_ry, objeto, t_anim)
+        draw.ellipse([hand_rx - 8, hand_ry - 8, hand_rx + 8, hand_ry + 8], fill=(252, 252, 255), outline=negro, width=3)
+
+        sh_l = foot_x - 44
+        hand_lx, hand_ly = sh_l - 22, (sh_y - 48 - alz) if modo == "saltar" else (sh_y + 42)
+        draw.line([(sh_l, sh_y), (hand_lx, hand_ly)], fill=negro, width=8)
+        draw.ellipse([hand_lx - 8, hand_ly - 8, hand_lx + 8, hand_ly + 8], fill=(252, 252, 255), outline=negro, width=3)
+
+    elif modo == "abrir_brazos_poder":
+        onda = int(math.sin(t_anim * 6.0) * 10)
         for sgn in (-1, 1):
-            sh_x = foot_x + sgn * 42
-            elb_x = sh_x + sgn * 28
-            elb_y = sh_y + 10
-            hand_x = elb_x + sgn * 6
-            hand_y = sh_y - 38 + lift
-            draw.line([(sh_x, sh_y), (elb_x, elb_y), (hand_x, hand_y)], fill=negro, width=7)
-            # Mancuerna
-            draw.line([(hand_x - 22, hand_y), (hand_x + 22, hand_y)], fill=(75, 85, 99), width=6)
-            draw.rectangle([hand_x - 26, hand_y - 14, hand_x - 16, hand_y + 14], fill=(220, 38, 38), outline=negro, width=2)
-            draw.rectangle([hand_x + 16, hand_y - 14, hand_x + 26, hand_y + 14], fill=(220, 38, 38), outline=negro, width=2)
-            draw.ellipse([hand_x - 8, hand_y - 8, hand_x + 8, hand_y + 8], fill=(252, 252, 255), outline=negro, width=3)
+            sh_x = foot_x + sgn * 44
+            elb_x = sh_x + sgn * 42
+            elb_y = sh_y - 14 + onda
+            hand_x = elb_x + sgn * 36
+            hand_y = elb_y - 22
+            draw.line([(sh_x, sh_y), (elb_x, elb_y), (hand_x, hand_y)], fill=negro, width=8)
+            draw.ellipse([hand_x - 9, hand_y - 9, hand_x + 9, hand_y + 9], fill=(255, 230, 120), outline=negro, width=3)
+            r_onda = 18 + int((t_anim * 35) % 24)
+            draw.arc([hand_x - r_onda, hand_y - r_onda, hand_x + r_onda, hand_y + r_onda], start=0, end=360, fill=(250, 204, 21), width=3)
+        if objeto != "ninguno":
+            dibujar_utileria(draw, foot_x + 115, sh_y - 36 + onda, objeto, t_anim)
+
+    elif modo == "pensar_duda":
+        # Mano en la barbilla pensando
+        sh_r = foot_x + 44
+        draw.line([(sh_r, sh_y), (sh_r + 24, sh_y + 12), (foot_x + 16, torso_top - 18)], fill=negro, width=8)
+        draw.ellipse([foot_x + 8, torso_top - 26, foot_x + 24, torso_top - 10], fill=(252, 252, 255), outline=negro, width=3)
+        sh_l = foot_x - 44
+        draw.line([(sh_l, sh_y), (sh_l - 18, sh_y + 42)], fill=negro, width=8)
+
     elif modo == "sorpresa":
-        # Manos a la cabeza asustado
         for sgn in (-1, 1):
-            sh_x = foot_x + sgn * 42
-            elb_x = sh_x + sgn * 32
-            elb_y = sh_y - 25
-            hand_x = foot_x + sgn * 52
-            hand_y = torso_top - 55
-            draw.line([(sh_x, sh_y), (elb_x, elb_y), (hand_x, hand_y)], fill=negro, width=7)
+            sh_x = foot_x + sgn * 44
+            elb_x = sh_x + sgn * 36
+            elb_y = sh_y - 28
+            hand_x = foot_x + sgn * 60
+            hand_y = torso_top - 62
+            draw.line([(sh_x, sh_y), (elb_x, elb_y), (hand_x, hand_y)], fill=negro, width=8)
             draw.ellipse([hand_x - 8, hand_y - 8, hand_x + 8, hand_y + 8], fill=(252, 252, 255), outline=negro, width=3)
-    elif modo == "cintura":
-        # Brazos en jarra victorioso
+
+    elif modo == "victoria":
         for sgn in (-1, 1):
-            sh_x = foot_x + sgn * 42
-            elb_x = sh_x + sgn * 30
+            sh_x = foot_x + sgn * 44
+            elb_x = sh_x + sgn * 32
             elb_y = sh_y + 38
-            hand_x = foot_x + sgn * 42
+            hand_x = foot_x + sgn * 44
             hand_y = hip_y - 18
-            draw.line([(sh_x, sh_y), (elb_x, elb_y), (hand_x, hand_y)], fill=negro, width=7)
+            draw.line([(sh_x, sh_y), (elb_x, elb_y), (hand_x, hand_y)], fill=negro, width=8)
+
     else:
-        # Gesticulación natural al hablar
-        ang = math.sin(t_anim * 4.5 + fase) * 14
+        ang = math.sin(t_anim * 5.0 + fase) * 18
         for sgn in (-1, 1):
-            sh_x = foot_x + sgn * 42
-            hand_x = sh_x + sgn * 24
-            hand_y = sh_y + 42 + int(ang * sgn)
-            draw.line([(sh_x, sh_y), (hand_x, hand_y)], fill=negro, width=7)
-            draw.ellipse([hand_x - 7, hand_y - 7, hand_x + 7, hand_y + 7], fill=(252, 252, 255), outline=negro, width=3)
+            sh_x = foot_x + sgn * 44
+            hand_x = sh_x + sgn * (36 if sgn == dir_x else 20)
+            hand_y = sh_y + (8 if sgn == dir_x else 42) + int(ang * sgn)
+            draw.line([(sh_x, sh_y), (hand_x, hand_y)], fill=negro, width=8)
+            if sgn == 1 and objeto != "ninguno":
+                dibujar_utileria(draw, hand_x, hand_y, objeto, t_anim)
+            draw.ellipse([hand_x - 8, hand_y - 8, hand_x + 8, hand_y + 8], fill=(252, 252, 255), outline=negro, width=3)
 
-    # Cabeza conectada al cuello
-    head_y = torso_top - 52 + int(math.sin(t_anim * 4.0 + fase) * 3)
-    exp = "victoria" if modo == "cintura" else ("sorpresa" if modo == "sorpresa" else "confiado")
-    dibujar_cabeza_expresiva(draw, foot_x, head_y, 56, pelo, expresion=exp, t_anim=t_anim)
-
-
-def dibujar_encapuchado(draw, foot_x, foot_y, colores_ant, t_anim, accion="alzar_mazo"):
-    negro = (20, 22, 28)
-    tunica = colores_ant["ropa"]
-    dorado = colores_ant["detalle"]
-
-    # Pies
-    for sgn in (-1, 1):
-        lx = foot_x + sgn * 22
-        draw.line([(lx, foot_y - 40), (lx, foot_y - 4)], fill=negro, width=7)
-        draw.ellipse([lx - 14, foot_y - 10, lx + 14, foot_y + 4], fill=negro)
-
-    # Túnica larga con bordes dorados
-    top_y = foot_y - 295
-    poly = [(foot_x - 48, top_y + 30), (foot_x + 48, top_y + 30), (foot_x + 68, foot_y - 25), (foot_x - 68, foot_y - 25)]
-    draw.polygon(poly, fill=tunica, outline=negro)
-    draw.line(poly + [poly[0]], fill=negro, width=5)
-    # Ribete dorado central
-    draw.line([(foot_x, top_y + 45), (foot_x, foot_y - 28)], fill=dorado, width=4)
-
-    # Capucha oscura con ojos brillantes amarillos
-    draw.ellipse([foot_x - 62, top_y - 68, foot_x + 62, top_y + 52], fill=tunica, outline=negro, width=5)
-    draw.ellipse([foot_x - 42, top_y - 44, foot_x + 42, top_y + 36], fill=(15, 15, 20), outline=dorado, width=3)
-    for ox in (foot_x - 16, foot_x + 16):
-        draw.ellipse([ox - 9, top_y - 8, ox + 9, top_y + 4], fill=(255, 215, 64))
-
-    # Brazo alzando mazo dorado o sosteniendo libreta
-    sh_x, sh_y = foot_x + 46, top_y + 75
-    if accion == "alzar_mazo":
-        alz = int((0.5 + 0.5 * math.sin(t_anim * 3.8)) * 65)
-        hand_x = sh_x + 48
-        hand_y = sh_y - 10 - alz
-        draw.line([(sh_x, sh_y), (hand_x, hand_y)], fill=negro, width=7)
-        # Mango y cabeza del mazo dorado con brillo
-        draw.line([(hand_x, hand_y + 18), (hand_x, hand_y - 52)], fill=(180, 130, 40), width=6)
-        draw.rounded_rectangle([hand_x - 24, hand_y - 68, hand_x + 24, hand_y - 40], radius=8, fill=dorado, outline=negro, width=4)
-        # Destello blanco
-        draw.line([(hand_x + 22, hand_y - 66), (hand_x + 34, hand_y - 66)], fill=(255, 255, 255), width=3)
-        draw.line([(hand_x + 28, hand_y - 72), (hand_x + 28, hand_y - 60)], fill=(255, 255, 255), width=3)
-    elif accion == "escribir_libreta":
-        # Sostiene libreta abierta frente al pecho
-        lx, ly = foot_x - 48, top_y + 65
-        draw.rectangle([lx, ly, lx + 96, ly + 68], fill=(250, 250, 252), outline=negro, width=4)
-        draw.line([(foot_x, ly), (foot_x, ly + 68)], fill=negro, width=3)
-        draw.line([(lx + 10, ly + 18), (foot_x - 8, ly + 18)], fill=(120, 130, 145), width=3)
-        draw.line([(foot_x + 8, ly + 22), (lx + 86, ly + 22)], fill=(22, 163, 74), width=4)
-        draw.line([(foot_x + 8, ly + 38), (lx + 78, ly + 38)], fill=(22, 163, 74), width=4)
+    head_y = torso_top - 60 + int(math.sin(t_anim * 4.5 + fase) * 3)
+    exp_map = {
+        "abrir_brazos_poder": "poder",
+        "alzar_objeto": "esfuerzo",
+        "sorpresa": "sorpresa",
+        "correr": "sorpresa",
+        "victoria": "victoria",
+        "saltar": "victoria"
+    }
+    dibujar_cabeza_25d(
+        draw, foot_x, head_y, 66, pelo,
+        expresion=exp_map.get(modo, "confiado"),
+        t_anim=t_anim, accesorio=accesorio, arquetipo=arquetipo
+    )
 
 
-def dibujar_personaje_flexiones(draw, suelo_y, colores, t_anim, progreso, modo="esfuerzo"):
-    """Dibuja al personaje haciendo flexiones reales (codos doblándose y pecho subiendo/bajando)."""
+def dibujar_personaje_suelo(draw, suelo_y, colores, t_anim, progreso, modo="flexiones"):
     negro = (20, 22, 28)
     ropa = colores["ropa"]
     detalle = colores["detalle"]
     zapatos = colores["zapatos"]
     pelo = colores["pelo"]
 
-    # Ciclo real de flexión (0 = arriba brazos estirados, 1 = abajo pecho cerca del suelo)
-    if modo == "caer":
-        bajada = min(1.0, progreso * 1.4)
-    elif modo == "colapsado":
-        bajada = 1.0
-    elif modo == "grietas":
-        bajada = 0.25
-    else:
-        freq = 9.0 if modo == "aura" else 5.5
-        bajada = 0.5 - 0.5 * math.cos(t_anim * freq)
+    bajada = min(1.0, progreso * 1.4) if modo == "caer" else (0.5 - 0.5 * math.cos(t_anim * 6.5))
 
-    # Anclaje fijo: pies en x=180, manos en x=455 sobre suelo_y=930
     pie_x, pie_y = 185, suelo_y - 8
-    mano_x, mano_y = 450, suelo_y - 4
+    mano_x, mano_y = 455, suelo_y - 4
 
-    # Charco de sudor debajo del pecho
-    draw.ellipse([390, suelo_y - 8, 495, suelo_y + 10], fill=(147, 197, 253))
-
-    # Grietas en el cemento si golpeó el piso
-    if modo == "grietas":
-        for gx in (mano_x - 30, mano_x + 25):
-            draw.line([(gx, suelo_y), (gx - 45, suelo_y + 18)], fill=negro, width=4)
-            draw.line([(gx, suelo_y), (gx + 50, suelo_y + 22)], fill=negro, width=4)
-            draw.line([(gx, suelo_y), (gx - 15, suelo_y + 32)], fill=negro, width=3)
-
-    # Altura del hombro y cadera según la flexión
-    hombro_y = (suelo_y - 108) + int(bajada * 58)
-    cadera_y = (suelo_y - 68) + int(bajada * 34)
+    hombro_y = (suelo_y - 112) + int(bajada * 60)
+    cadera_y = (suelo_y - 70) + int(bajada * 34)
     hombro_x = 435
     cadera_x = 295
 
-    # Piernas desde pies hasta cadera
     draw.line([(pie_x, pie_y), (cadera_x, cadera_y)], fill=negro, width=8)
     draw.rounded_rectangle([pie_x - 14, pie_y - 24, pie_x + 8, pie_y + 6], radius=7, fill=zapatos, outline=negro, width=3)
 
-    # Torso inclinado
     dx = hombro_x - cadera_x
     dy = hombro_y - cadera_y
     ang = math.atan2(dy, dx)
-    perp_x = -math.sin(ang) * 38
-    perp_y = math.cos(ang) * 38
+    perp_x = -math.sin(ang) * 40
+    perp_y = math.cos(ang) * 40
     p1 = (cadera_x + perp_x, cadera_y + perp_y)
     p2 = (hombro_x + perp_x, hombro_y + perp_y)
     p3 = (hombro_x - perp_x, hombro_y - perp_y)
     p4 = (cadera_x - perp_x, cadera_y - perp_y)
-    draw.polygon([p1, p2, p3, p4], fill=ropa, outline=negro)
+    draw.polygon([p1, p2, p3, p4], fill=ropa)
     draw.line([p1, p2, p3, p4, p1], fill=negro, width=5)
-    # Franja deportiva en el costado
     draw.line([(cadera_x, cadera_y), (hombro_x, hombro_y)], fill=detalle, width=6)
 
-    # Vapor subiendo del cuerpo caliente
-    if modo in ("esfuerzo", "aura", "colapsado"):
-        for vx in (330, 385):
-            off_v = int((t_anim * 35) % 28)
-            draw.arc([vx - 10, hombro_y - 75 - off_v, vx + 10, hombro_y - 35 - off_v], start=90, end=270, fill=(235, 240, 250), width=4)
-
-    # Brazos articulados con codo real doblándose hacia atrás al bajar
     codo_x = mano_x - 18 - int(bajada * 34)
     codo_y = (hombro_y + mano_y) // 2
     draw.line([(hombro_x - 8, hombro_y + 10), (codo_x, codo_y), (mano_x, mano_y)], fill=negro, width=8)
     draw.ellipse([mano_x - 8, mano_y - 7, mano_x + 8, mano_y + 7], fill=(252, 252, 255), outline=negro, width=3)
 
-    # Destellos de curación muscular en modo aura
-    if modo == "aura" and int(t_anim * 8) % 2 == 0:
-        sx, sy = hombro_x - 12, hombro_y - 12
-        draw.line([(sx - 18, sy), (sx + 18, sy)], fill=(255, 255, 255), width=4)
-        draw.line([(sx, sy - 18), (sx, sy + 18)], fill=(255, 255, 255), width=4)
-
-    # Cabeza conectada al cuello
-    head_x = hombro_x + 56
-    head_y = hombro_y - 12
-    exp_map = {
-        "caer": "sorpresa",
-        "esfuerzo": "esfuerzo",
-        "aura": "aura",
-        "colapsado": "colapsado",
-        "grietas": "agrietar"
-    }
-    dibujar_cabeza_expresiva(draw, head_x, head_y, 54, pelo, expresion=exp_map.get(modo, "esfuerzo"), t_anim=t_anim)
+    dibujar_cabeza_25d(draw, hombro_x + 62, hombro_y - 14, 62, pelo, expresion="esfuerzo", t_anim=t_anim)
 
 
-def renderizar_escena_articulada(img_fondo, esc, guion, t_anim, progreso, w=720, h=1280):
-    accion = esc.get("accion", "presumir_pesas")
+def renderizar_escena_articulada(img_fondo, img_prop, esc, guion, t_anim, progreso, w=720, h=1280):
+    accion = esc.get("accion", "señalar_debatir")
+    objeto = esc.get("objeto_mano", "ninguno")
+    efecto = esc.get("efecto", "ninguno")
     movimiento = esc.get("movimiento", "zoom_in")
 
     prot_raw = guion.get("protagonista", {})
     colores_prot = {
         "ropa": hex_a_rgb(prot_raw.get("ropa"), (37, 99, 235)),
-        "detalle": hex_a_rgb(prot_raw.get("detalle"), (30, 58, 138)),
+        "detalle": hex_a_rgb(prot_raw.get("detalle"), (250, 204, 21)),
         "pelo": hex_a_rgb(prot_raw.get("pelo"), (92, 58, 33)),
-        "zapatos": hex_a_rgb(prot_raw.get("zapatos"), (220, 38, 38))
+        "zapatos": hex_a_rgb(prot_raw.get("zapatos"), (30, 41, 59)),
+        "arquetipo": prot_raw.get("arquetipo", "normal"),
+        "accesorio": prot_raw.get("accesorio", "ninguno")
     }
     ant_raw = guion.get("antagonista", {})
     colores_ant = {
         "ropa": hex_a_rgb(ant_raw.get("ropa"), (127, 29, 29)),
-        "detalle": hex_a_rgb(ant_raw.get("detalle"), (250, 204, 21))
+        "detalle": hex_a_rgb(ant_raw.get("detalle"), (250, 204, 21)),
+        "pelo": hex_a_rgb(ant_raw.get("pelo"), (30, 30, 35)),
+        "zapatos": hex_a_rgb(ant_raw.get("zapatos"), (20, 22, 28)),
+        "arquetipo": ant_raw.get("arquetipo", "normal"),
+        "accesorio": ant_raw.get("accesorio", "ninguno")
     }
-    colores_comp1 = {"ropa": (217, 119, 6), "detalle": (146, 64, 14), "pelo": (55, 40, 30), "zapatos": (30, 41, 59)}
-    colores_comp2 = {"ropa": (185, 28, 28), "detalle": (127, 29, 29), "pelo": (75, 45, 30), "zapatos": (30, 41, 59)}
-    colores_coach = {"ropa": (21, 128, 61), "detalle": (20, 83, 45), "pelo": (107, 114, 128), "zapatos": (30, 41, 59)}
+    colores_sec1 = {"ropa": (217, 119, 6), "detalle": (146, 64, 14), "pelo": (55, 40, 30), "zapatos": (30, 41, 59), "arquetipo": "normal", "accesorio": "ninguno"}
+    colores_sec2 = {"ropa": (21, 128, 61), "detalle": (20, 83, 45), "pelo": (75, 45, 30), "zapatos": (30, 41, 59), "arquetipo": "normal", "accesorio": "ninguno"}
 
-    # Cámara cinematográfica
     if movimiento == "zoom_in":
         escala = 1.0 + progreso * 0.08
         cx_off = 0
@@ -635,64 +831,87 @@ def renderizar_escena_articulada(img_fondo, esc, guion, t_anim, progreso, w=720,
         cx_off = 0
     elif movimiento == "pan_izq":
         escala = 1.05
-        cx_off = int((0.5 - progreso) * 32)
+        cx_off = int((0.5 - progreso) * 34)
     elif movimiento == "pan_der":
         escala = 1.05
-        cx_off = int((progreso - 0.5) * 32)
+        cx_off = int((progreso - 0.5) * 34)
     else:
         escala = 1.0
         cx_off = 0
 
     lienzo = img_fondo.copy()
+
+    # Pegamos el Prop único de esta historia si existe (flotando suavemente en el centro)
+    if img_prop is not None:
+        bob_y = int(math.sin(t_anim * 3.2) * 10)
+        lienzo.paste(img_prop, (210, 330 + bob_y), img_prop)
+
     draw = ImageDraw.Draw(lienzo, "RGBA")
     suelo_y = 930
+    entrada = int((1.0 - min(1.0, progreso * 2.5)) * 90)
 
-    if accion == "presumir_pesas":
-        dibujar_personaje_de_pie(draw, 165, suelo_y, colores_comp1, t_anim, modo="normal", fase=0.5)
-        dibujar_personaje_de_pie(draw, 555, suelo_y, colores_comp2, t_anim, modo="normal", fase=1.3)
-        dibujar_personaje_de_pie(draw, 360, suelo_y, colores_prot, t_anim, modo="pesas", fase=0.0)
+    if accion == "caminar_grupo":
+        dx_walk = int((progreso - 0.5) * 60)
+        dibujar_personaje_25d(draw, 175 + dx_walk, suelo_y, colores_sec1, t_anim, progreso, modo="caminar", fase=0.6)
+        dibujar_personaje_25d(draw, 545 + dx_walk, suelo_y, colores_sec2, t_anim, progreso, modo="caminar", fase=1.4)
+        dibujar_personaje_25d(draw, 360 + dx_walk, suelo_y, colores_prot, t_anim, progreso, modo="caminar", objeto=objeto, fase=0.0)
 
-    elif accion == "entrar_sorpresa":
-        dibujar_encapuchado(draw, 175, suelo_y, colores_ant, t_anim, accion="normal")
-        dibujar_personaje_de_pie(draw, 360, suelo_y, colores_comp1, t_anim, modo="sorpresa", fase=0.4)
-        dibujar_personaje_de_pie(draw, 545, suelo_y, colores_prot, t_anim, modo="normal", fase=1.0)
+    elif accion in ("alzar_objeto", "senalar_cielo"):
+        dibujar_personaje_25d(draw, 185 - entrada, suelo_y, colores_sec1, t_anim, progreso, modo="sorpresa", fase=0.4)
+        dibujar_personaje_25d(draw, 545 + entrada, suelo_y, colores_ant, t_anim, progreso, modo="debatir", fase=1.1, mirar_izq=True)
+        dibujar_personaje_25d(draw, 360, suelo_y, colores_prot, t_anim, progreso, modo="alzar_objeto", objeto=objeto, fase=0.0)
 
-    elif accion == "alzar_mazo":
-        dibujar_encapuchado(draw, 220, suelo_y, colores_ant, t_anim, accion="alzar_mazo")
-        dibujar_personaje_de_pie(draw, 505, suelo_y, colores_prot, t_anim, modo="normal", fase=0.8)
+    elif accion == "abrir_brazos_poder":
+        dibujar_personaje_25d(draw, 360, suelo_y, colores_prot, t_anim, progreso, modo="abrir_brazos_poder", objeto=objeto, fase=0.0)
 
-    elif accion == "caer_plancha":
-        dibujar_encapuchado(draw, 150, suelo_y, colores_ant, t_anim, accion="normal")
-        dibujar_personaje_flexiones(draw, suelo_y, colores_prot, t_anim, progreso, modo="caer")
+    elif accion == "correr_huir":
+        dx_run = int(progreso * 110)
+        dibujar_personaje_25d(draw, 220 + dx_run, suelo_y, colores_sec1, t_anim, progreso, modo="correr", fase=0.2)
+        dibujar_personaje_25d(draw, 430 + dx_run, suelo_y, colores_prot, t_anim, progreso, modo="correr", objeto=objeto, fase=0.9)
 
-    elif accion == "flexiones_esfuerzo":
-        dibujar_personaje_flexiones(draw, suelo_y, colores_prot, t_anim, progreso, modo="esfuerzo")
-        dibujar_encapuchado(draw, 595, suelo_y, colores_ant, t_anim, accion="normal")
+    elif accion == "caer_rodillas":
+        dibujar_personaje_25d(draw, 190, suelo_y, colores_ant, t_anim, progreso, modo="alzar_objeto", objeto="espada", fase=0.3)
+        dibujar_personaje_suelo(draw, suelo_y, colores_prot, t_anim, progreso, modo="caer")
 
-    elif accion == "intentar_levantar":
-        dibujar_personaje_de_pie(draw, 235, suelo_y, colores_coach, t_anim, modo="sorpresa", fase=0.2)
-        dibujar_personaje_de_pie(draw, 565, suelo_y, colores_comp2, t_anim, modo="sorpresa", fase=1.1)
-        dibujar_personaje_flexiones(draw, suelo_y, colores_prot, t_anim, progreso, modo="esfuerzo")
+    elif accion == "ejercicio_flexiones":
+        dibujar_personaje_suelo(draw, suelo_y, colores_prot, t_anim, progreso, modo="flexiones")
+        dibujar_personaje_25d(draw, 580, suelo_y, colores_ant, t_anim, progreso, modo="debatir", fase=0.7, mirar_izq=True)
 
-    elif accion == "flexiones_aura":
-        dibujar_personaje_flexiones(draw, suelo_y, colores_prot, t_anim, progreso, modo="aura")
+    elif accion == "escribir_pergamino":
+        dibujar_personaje_25d(draw, 360, suelo_y + 15, colores_prot, t_anim, progreso, modo="debatir", objeto="pergamino", fase=0.0)
 
-    elif accion == "escribir_libreta":
-        dibujar_encapuchado(draw, 360, suelo_y + 20, colores_ant, t_anim, accion="escribir_libreta")
+    elif accion == "pensar_duda":
+        dibujar_personaje_25d(draw, 360, suelo_y, colores_prot, t_anim, progreso, modo="pensar_duda", fase=0.0)
 
-    elif accion == "colapsar_suelo":
-        dibujar_personaje_de_pie(draw, 165, suelo_y, colores_coach, t_anim, modo="sorpresa", fase=0.3)
-        dibujar_personaje_de_pie(draw, 565, suelo_y, colores_comp2, t_anim, modo="sorpresa", fase=1.2)
-        dibujar_personaje_flexiones(draw, suelo_y, colores_prot, t_anim, progreso, modo="colapsado")
+    elif accion == "investigar_observar":
+        dibujar_personaje_25d(draw, 250, suelo_y, colores_prot, t_anim, progreso, modo="debatir", objeto=objeto if objeto != "ninguno" else "lupa", fase=0.0)
+        dibujar_personaje_25d(draw, 490, suelo_y, colores_sec1, t_anim, progreso, modo="sorpresa", fase=0.8, mirar_izq=True)
 
-    elif accion == "golpear_grietas":
-        dibujar_personaje_de_pie(draw, 165, suelo_y, colores_coach, t_anim, modo="sorpresa", fase=0.3)
-        dibujar_personaje_de_pie(draw, 565, suelo_y, colores_comp2, t_anim, modo="sorpresa", fase=1.2)
-        dibujar_personaje_flexiones(draw, suelo_y, colores_prot, t_anim, progreso, modo="grietas")
+    elif accion == "entregar_objeto":
+        dibujar_personaje_25d(draw, 240, suelo_y, colores_prot, t_anim, progreso, modo="debatir", objeto=objeto if objeto != "ninguno" else "maletin_dinero", fase=0.0)
+        dibujar_personaje_25d(draw, 480, suelo_y, colores_ant, t_anim, progreso, modo="sorpresa", fase=0.9, mirar_izq=True)
 
-    else:  # victoria_final
-        dibujar_encapuchado(draw, 185, suelo_y, colores_ant, t_anim, accion="normal")
-        dibujar_personaje_de_pie(draw, 440, suelo_y, colores_prot, t_anim, modo="cintura", fase=0.0)
+    elif accion == "luchar_choque":
+        choque = int(math.sin(t_anim * 7.0) * 18)
+        dibujar_personaje_25d(draw, 255 + choque, suelo_y, colores_prot, t_anim, progreso, modo="alzar_objeto", objeto=objeto if objeto != "ninguno" else "espada", fase=0.0)
+        dibujar_personaje_25d(draw, 465 - choque, suelo_y, colores_ant, t_anim, progreso, modo="alzar_objeto", objeto="espada", fase=1.2, mirar_izq=True)
+
+    elif accion == "celebrar_salto":
+        dibujar_personaje_25d(draw, 185, suelo_y, colores_sec1, t_anim, progreso, modo="saltar", fase=0.3)
+        dibujar_personaje_25d(draw, 545, suelo_y, colores_sec2, t_anim, progreso, modo="saltar", fase=1.1, mirar_izq=True)
+        dibujar_personaje_25d(draw, 360, suelo_y, colores_prot, t_anim, progreso, modo="saltar", objeto=objeto, fase=0.0)
+
+    elif accion == "victoria_brazos":
+        dibujar_personaje_25d(draw, 185, suelo_y, colores_sec1, t_anim, progreso, modo="debatir", fase=0.5)
+        dibujar_personaje_25d(draw, 545, suelo_y, colores_sec2, t_anim, progreso, modo="debatir", fase=1.2, mirar_izq=True)
+        dibujar_personaje_25d(draw, 360, suelo_y, colores_prot, t_anim, progreso, modo="victoria", fase=0.0)
+
+    else:  # señalar_debatir / empujar_esfuerzo
+        dibujar_personaje_25d(draw, 225 - entrada, suelo_y, colores_prot, t_anim, progreso, modo="debatir", objeto=objeto, fase=0.0)
+        dibujar_personaje_25d(draw, 505 + entrada, suelo_y, colores_ant, t_anim, progreso, modo="debatir", fase=1.0, mirar_izq=True)
+
+    # Partículas ambientales exclusivas de la escena
+    dibujar_efectos_ambientales(draw, w, h, efecto, t_anim)
 
     if escala != 1.0 or cx_off != 0:
         nw, nh = int(w * escala), int(h * escala)
@@ -806,7 +1025,9 @@ def construir_video(tema):
             dur = obtener_duracion(mp3_path) + 0.25
             total_frames = int(math.ceil(dur * fps))
 
-            img_fondo = svg_a_imagen_pil(esc.get("svg_fondo", ""), w=w, h=h)
+            img_fondo = svg_a_imagen_pil(esc.get("svg_fondo", ""), w=w, h=h, transparente=False)
+            img_prop = svg_a_imagen_pil(esc.get("svg_prop"), w=300, h=300, transparente=True)
+
             frames_dir = os.path.join(trabajo, f"frames_{idx}")
             os.makedirs(frames_dir, exist_ok=True)
 
@@ -814,7 +1035,7 @@ def construir_video(tema):
                 t_anim = f_i / fps
                 progreso = min(1.0, f_i / max(1, int((dur - 0.20) * fps)))
 
-                frame = renderizar_escena_articulada(img_fondo, esc, guion, t_anim, progreso, w=w, h=h)
+                frame = renderizar_escena_articulada(img_fondo, img_prop, esc, guion, t_anim, progreso, w=w, h=h)
                 draw = ImageDraw.Draw(frame)
                 dibujar_marca_agua(draw, w, t_anim)
                 dibujar_subtitulo_limpio(draw, w, h, esc["texto"], progreso)
@@ -937,7 +1158,7 @@ def proceso_automatico_youtube(chat_id, tema):
 @app.route("/", methods=["GET"])
 def home():
     return (
-        f"Bot Animación Articulada 24FPS activo (gemini_key={bool(GEMINI_API_KEY)}, cairosvg={TIENE_CAIROSVG}).",
+        f"Bot Animación 2.5D Dinámica activo (gemini_key={bool(GEMINI_API_KEY)}, cairosvg={TIENE_CAIROSVG}).",
         200
     )
 
