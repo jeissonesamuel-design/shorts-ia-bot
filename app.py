@@ -121,7 +121,7 @@ def llamar_gemini(prompt, json_mode=False, timeout=95):
         payload = {
             "contents": [{"parts": [{"text": prompt}]}],
             "generationConfig": {
-                "temperature": 0.8,
+                "temperature": 0.78,
                 "maxOutputTokens": 8192
             }
         }
@@ -207,33 +207,31 @@ def generar_guion_y_svgs_ia(tema):
 
     prompt_guion = (
         f"Eres director de animación y guionista de YouTube Shorts al estilo visual de 'unminutodeporques'.\n"
-        f"Crea una historia narrativa atrapante de ~50 segundos (entre 135 y 150 palabras en total) sobre: '{tema}'.\n"
-        f"Divide la historia en 8 escenas secuenciales (17-19 palabras cada una) haciendo que CADA HISTORIA TENGA SU PROPIA IDENTIDAD ÚNICA.\n"
-        f"REGLAS DE DISEÑO A MEDIDA:\n"
-        f"1. 'escenario_base': Lugar principal detallado donde ocurre esta historia específica.\n"
+        f"Crea una historia narrativa atrapante de ~56 segundos (entre 165 y 185 palabras en total) sobre: '{tema}'.\n"
+        f"Divide la historia en exactamente 9 escenas secuenciales (18 a 21 palabras cada una) manteniendo CONSISTENCIA TOTAL.\n"
+        f"REGLAS ESTRICTAS:\n"
+        f"1. 'escenario_base': Lugar principal limpio donde ocurre esta historia (arquitectura, paisaje, colores).\n"
         f"2. 'protagonista' y 'antagonista': Vestuario, colores hex, arquetipo ({arquetipos_validos}) y accesorio ({accesorios_validos}) 100% acordes al tema.\n"
         f"3. En cada escena incluye:\n"
-        f"   - 'texto': Frase narrada de 17-19 palabras.\n"
+        f"   - 'texto': Frase narrada de 18 a 21 palabras exactas.\n"
         f"   - 'accion': Elige la acción exacta entre: {acciones_validas}.\n"
         f"   - 'objeto_mano': Objeto en mano entre: {objetos_mano_validos}.\n"
-        f"   - 'prop_escena': Descripción de UN objeto o elemento central exclusivo de esta escena para dibujarlo en el escenario "
-        f"(ej: 'un cofre del tesoro abierto brillando', 'una pizarra con ecuaciones', 'un cohete despegando', 'un trono dorado', 'un reactor brillante', o 'ninguno' si no hace falta).\n"
         f"   - 'efecto': Partículas ambientales en vivo entre: {efectos_validos}.\n"
         f"   - 'movimiento': 'zoom_in' | 'zoom_out' | 'pan_izq' | 'pan_der' | 'fijo'.\n"
-        f"   - 'detalle_fondo': Qué cambia en el fondo en esta escena.\n"
+        f"   - 'detalle_fondo': Qué se ve en el paisaje/pared de fondo en esta escena (sin flechas ni diagramas).\n"
         f"Devuelve SOLO JSON válido:\n"
         f'{{"titulo": "Título max 60 chars", "descripcion": "Descripción corta", '
         f'"escenario_base": "...", '
         f'"protagonista": {{"ropa": "#2563EB", "detalle": "#FACC15", "pelo": "#5C3A21", "zapatos": "#1E293B", "arquetipo": "normal", "accesorio": "ninguno"}}, '
         f'"antagonista": {{"ropa": "#7F1D1D", "detalle": "#FACC15", "pelo": "#1E293B", "zapatos": "#1E293B", "arquetipo": "traje_elegante", "accesorio": "gafas"}}, '
-        f'"escenas": [{{"texto": "...", "accion": "...", "objeto_mano": "...", "prop_escena": "...", "efecto": "...", "movimiento": "...", "detalle_fondo": "..."}}]}}'
+        f'"escenas": [{{"texto": "...", "accion": "...", "objeto_mano": "...", "efecto": "...", "movimiento": "...", "detalle_fondo": "..."}}]}}'
     )
 
     respuesta = llamar_ia_texto(prompt_guion, json_mode=True, timeout=65)
     data = limpiar_json_ia(respuesta)
-    escenas = data.get("escenas", [])[:8]
-    if len(escenas) < 4:
-        raise RuntimeError("La IA devolvió menos de 4 escenas en el guion.")
+    escenas = data.get("escenas", [])[:9]
+    if len(escenas) < 5:
+        raise RuntimeError("La IA devolvió menos de 5 escenas en el guion.")
 
     for clave_p in ("protagonista", "antagonista"):
         p_obj = data.setdefault(clave_p, {})
@@ -257,12 +255,7 @@ def generar_guion_y_svgs_ia(tema):
     def preparar_recursos_escena(esc_item):
         det = esc_item.get("detalle_fondo", "")
         accion = esc_item.get("accion", "")
-        prop_desc = (esc_item.get("prop_escena") or "ninguno").strip()
         esc_item["svg_fondo"] = pedir_svg_fondo_ia(tema, escenario_base, det, accion)
-        if prop_desc.lower() not in ("ninguno", "none", "ninguna", ""):
-            esc_item["svg_prop"] = pedir_svg_prop_ia(tema, prop_desc)
-        else:
-            esc_item["svg_prop"] = None
 
     with ThreadPoolExecutor(max_workers=4) as pool:
         list(pool.map(preparar_recursos_escena, escenas))
@@ -286,19 +279,19 @@ def generar_svg_fondo_respaldo():
 def pedir_svg_fondo_ia(tema, escenario_base, detalle_fondo, accion):
     es_closeup = accion in ("escribir_pergamino", "abrir_brazos_poder", "investigar_observar", "pensar_duda")
     encuadre = (
-        "PRIMER PLANO DRAMÁTICO: fondo atmosférico enfocado en el evento central de la escena."
+        "PRIMER PLANO DRAMÁTICO: fondo atmosférico enfocado en el entorno de la escena."
         if es_closeup else
         "PLANO GENERAL LIMPIO: cielo/pared superior (y=0..930) con degradado suave (<linearGradient>), "
         "y suelo/terreno abajo (y=930..1280) con horizonte exacto en y=930."
     )
     prompt = (
         f"Dibuja el ESCENARIO DE FONDO en SVG 2D vectorial limpio (720x1280) estilo 'unminutodeporques' "
-        f"para '{tema}'. Lugar: {escenario_base}. Lo que pasa en el fondo: {detalle_fondo}.\n"
+        f"para '{tema}'. Lugar: {escenario_base}. Escena: {detalle_fondo}.\n"
         f"{encuadre}\n"
         f"REGLAS ESTRICTAS:\n"
         f"1. Responde SOLO con XML válido <svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 720 1280' width='720' height='1280'>...</svg>.\n"
-        f"2. Usa degradados suaves (<linearGradient>), colores hexadecimales (#RRGGBB) y contornos limpios (#181A20, stroke-width='3').\n"
-        f"3. NO dibujes personas ni texto largo."
+        f"2. Usa formas sólidas rellenas con degradados (<linearGradient>), colores hexadecimales (#RRGGBB) y contornos limpios (#181A20, stroke-width='3').\n"
+        f"3. PROHIBIDO dibujar flechas, líneas de viento, diagramas, gráficos, pies/huellas flotantes, personas o texto."
     )
     for intento in range(2):
         try:
@@ -310,28 +303,6 @@ def pedir_svg_fondo_ia(tema, escenario_base, detalle_fondo, accion):
         except Exception as e:
             print(f"Reintento SVG fondo ({intento + 1}/2): {e}")
     return generar_svg_fondo_respaldo()
-
-
-def pedir_svg_prop_ia(tema, descripcion_prop):
-    """Genera un elemento/objeto único en SVG transparente para cada historia."""
-    prompt = (
-        f"Dibuja UN SOLO OBJETO O ELEMENTO VISUAL ('{descripcion_prop}') en SVG 2D con FONDO 100% TRANSPARENTE (360x360) "
-        f"estilo ilustración vectorial limpia ('unminutodeporques') para la historia '{tema}'.\n"
-        f"REGLAS ESTRICTAS:\n"
-        f"1. Responde SOLO con XML válido <svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 360 360' width='360' height='360'>...</svg>.\n"
-        f"2. Centra el objeto en el lienzo (x=40..320, y=40..320) con colores vivos (#RRGGBB) y contorno oscuro (#181A20, stroke-width='4').\n"
-        f"3. FONDO TRANSPARENTE: No dibujes rectángulos de fondo ni cielo. NO dibujes personas ni <text>."
-    )
-    for intento in range(2):
-        try:
-            resp = llamar_ia_texto(prompt, json_mode=False, timeout=40)
-            svg_limpio = sanitizar_svg(resp, descripcion_prop, default_vb="0 0 360 360")
-            if TIENE_CAIROSVG:
-                cairosvg.svg2png(bytestring=svg_limpio.encode("utf-8"), output_width=180, output_height=180)
-            return svg_limpio
-        except Exception as e:
-            print(f"Reintento SVG prop ({intento + 1}/2): {e}")
-    return None
 
 
 def sanitizar_svg(svg_raw, frase_contexto="", default_vb="0 0 720 1280"):
@@ -351,20 +322,15 @@ def sanitizar_svg(svg_raw, frase_contexto="", default_vb="0 0 720 1280"):
     return svg
 
 
-def svg_a_imagen_pil(svg_codigo, w=720, h=1280, transparente=False):
-    if not TIENE_CAIROSVG or not svg_codigo:
-        if transparente:
-            return None
+def svg_a_imagen_pil(svg_codigo, w=720, h=1280):
+    if not TIENE_CAIROSVG:
         raise RuntimeError("cairosvg no está instalado.")
     try:
         png_bytes = cairosvg.svg2png(bytestring=svg_codigo.encode("utf-8"), output_width=w, output_height=h)
     except Exception:
-        if transparente:
-            return None
         respaldo = generar_svg_fondo_respaldo()
         png_bytes = cairosvg.svg2png(bytestring=respaldo.encode("utf-8"), output_width=w, output_height=h)
-    img = Image.open(io.BytesIO(png_bytes))
-    return img.convert("RGBA") if transparente else img.convert("RGB")
+    return Image.open(io.BytesIO(png_bytes)).convert("RGB")
 
 
 def hex_a_rgb(hx, defecto=(37, 99, 235)):
@@ -384,7 +350,7 @@ def oscurecer_rgb(rgb, factor=0.72):
 
 
 # ==============================================================================
-# MOTOR DE PERSONAJES 2.5D + PROPS ÚNICOS + PARTÍCULAS AMBIENTALES POR HISTORIA
+# MOTOR DE PERSONAJES 2.5D + PARTÍCULAS AMBIENTALES LIMPIAS POR HISTORIA
 # ==============================================================================
 
 def dibujar_efectos_ambientales(draw, w, h, efecto, t_anim):
@@ -532,7 +498,6 @@ def dibujar_cabeza_25d(draw, cx, cy, radio, color_pelo, expresion="confiado", t_
     draw.ellipse([cx - radio - 10, cy - 10, cx - radio + 8, cy + 14], fill=piel, outline=negro, width=4)
     draw.ellipse([cx + radio - 8, cy - 10, cx + radio + 10, cy + 14], fill=sombra_piel, outline=negro, width=4)
 
-    # Pelo largo atrás si corresponde
     if accesorio == "pelo_largo" and color_pelo:
         draw.rounded_rectangle([cx - radio - 6, cy - 10, cx + radio + 6, cy + radio + 36], radius=24, fill=color_pelo, outline=negro, width=4)
 
@@ -555,7 +520,6 @@ def dibujar_cabeza_25d(draw, cx, cy, radio, color_pelo, expresion="confiado", t_
         draw.ellipse([cx - radio - 22, cy - radio + 2, cx + radio + 22, cy - radio + 20], fill=(75, 50, 30), outline=negro, width=4)
         draw.rounded_rectangle([cx - radio + 8, cy - radio - 28, cx + radio - 8, cy - radio + 10], radius=10, fill=(92, 62, 38), outline=negro, width=4)
 
-    # Visor espacial si es astronauta
     if arquetipo == "astronauta_traje":
         draw.rounded_rectangle([cx - radio + 10, cy - radio + 14, cx + radio - 10, cy + radio - 14], radius=24, fill=(56, 189, 248, 130), outline=negro, width=4)
 
@@ -702,7 +666,6 @@ def dibujar_personaje_25d(draw, foot_x, foot_y, colores, t_anim, progreso=0.5, m
             dibujar_utileria(draw, foot_x + 115, sh_y - 36 + onda, objeto, t_anim)
 
     elif modo == "pensar_duda":
-        # Mano en la barbilla pensando
         sh_r = foot_x + 44
         draw.line([(sh_r, sh_y), (sh_r + 24, sh_y + 12), (foot_x + 16, torso_top - 18)], fill=negro, width=8)
         draw.ellipse([foot_x + 8, torso_top - 26, foot_x + 24, torso_top - 10], fill=(252, 252, 255), outline=negro, width=3)
@@ -796,7 +759,7 @@ def dibujar_personaje_suelo(draw, suelo_y, colores, t_anim, progreso, modo="flex
     dibujar_cabeza_25d(draw, hombro_x + 62, hombro_y - 14, 62, pelo, expresion="esfuerzo", t_anim=t_anim)
 
 
-def renderizar_escena_articulada(img_fondo, img_prop, esc, guion, t_anim, progreso, w=720, h=1280):
+def renderizar_escena_articulada(img_fondo, esc, guion, t_anim, progreso, w=720, h=1280):
     accion = esc.get("accion", "señalar_debatir")
     objeto = esc.get("objeto_mano", "ninguno")
     efecto = esc.get("efecto", "ninguno")
@@ -840,12 +803,6 @@ def renderizar_escena_articulada(img_fondo, img_prop, esc, guion, t_anim, progre
         cx_off = 0
 
     lienzo = img_fondo.copy()
-
-    # Pegamos el Prop único de esta historia si existe (flotando suavemente en el centro)
-    if img_prop is not None:
-        bob_y = int(math.sin(t_anim * 3.2) * 10)
-        lienzo.paste(img_prop, (210, 330 + bob_y), img_prop)
-
     draw = ImageDraw.Draw(lienzo, "RGBA")
     suelo_y = 930
     entrada = int((1.0 - min(1.0, progreso * 2.5)) * 90)
@@ -910,7 +867,6 @@ def renderizar_escena_articulada(img_fondo, img_prop, esc, guion, t_anim, progre
         dibujar_personaje_25d(draw, 225 - entrada, suelo_y, colores_prot, t_anim, progreso, modo="debatir", objeto=objeto, fase=0.0)
         dibujar_personaje_25d(draw, 505 + entrada, suelo_y, colores_ant, t_anim, progreso, modo="debatir", fase=1.0, mirar_izq=True)
 
-    # Partículas ambientales exclusivas de la escena
     dibujar_efectos_ambientales(draw, w, h, efecto, t_anim)
 
     if escala != 1.0 or cx_off != 0:
@@ -926,7 +882,7 @@ def renderizar_escena_articulada(img_fondo, img_prop, esc, guion, t_anim, progre
 
 
 async def sintetizar_tts(texto, salida_mp3):
-    communicate = edge_tts.Communicate(texto, "es-ES-AlvaroNeural", rate="+6%")
+    communicate = edge_tts.Communicate(texto, "es-ES-AlvaroNeural", rate="+3%")
     await communicate.save(salida_mp3)
 
 
@@ -1012,7 +968,7 @@ def construir_video(tema):
     os.makedirs(trabajo, exist_ok=True)
     try:
         guion = generar_guion_y_svgs_ia(tema)
-        escenas = guion["escenas"][:8]
+        escenas = guion["escenas"][:9]
         titulo_tema = guion.get("titulo", tema)
 
         fps = 24
@@ -1022,20 +978,19 @@ def construir_video(tema):
         for idx, esc in enumerate(escenas):
             mp3_path = os.path.join(trabajo, f"voz_{idx}.mp3")
             asyncio.run(sintetizar_tts(esc["texto"], mp3_path))
-            dur = obtener_duracion(mp3_path) + 0.25
+            dur = obtener_duracion(mp3_path) + 0.35
             total_frames = int(math.ceil(dur * fps))
 
-            img_fondo = svg_a_imagen_pil(esc.get("svg_fondo", ""), w=w, h=h, transparente=False)
-            img_prop = svg_a_imagen_pil(esc.get("svg_prop"), w=300, h=300, transparente=True)
+            img_fondo = svg_a_imagen_pil(esc.get("svg_fondo", ""), w=w, h=h)
 
             frames_dir = os.path.join(trabajo, f"frames_{idx}")
             os.makedirs(frames_dir, exist_ok=True)
 
             for f_i in range(total_frames):
                 t_anim = f_i / fps
-                progreso = min(1.0, f_i / max(1, int((dur - 0.20) * fps)))
+                progreso = min(1.0, f_i / max(1, int((dur - 0.25) * fps)))
 
-                frame = renderizar_escena_articulada(img_fondo, img_prop, esc, guion, t_anim, progreso, w=w, h=h)
+                frame = renderizar_escena_articulada(img_fondo, esc, guion, t_anim, progreso, w=w, h=h)
                 draw = ImageDraw.Draw(frame)
                 dibujar_marca_agua(draw, w, t_anim)
                 dibujar_subtitulo_limpio(draw, w, h, esc["texto"], progreso)
@@ -1046,7 +1001,7 @@ def construir_video(tema):
                 "ffmpeg", "-y", "-framerate", str(fps),
                 "-i", os.path.join(frames_dir, "f_%05d.jpg"),
                 "-i", mp3_path,
-                "-af", "apad=pad_dur=0.25",
+                "-af", "apad=pad_dur=0.35",
                 "-t", f"{dur:.3f}",
                 "-c:v", "libx264", "-preset", "ultrafast", "-crf", "24", "-pix_fmt", "yuv420p",
                 "-c:a", "aac", "-b:a", "128k", clip_mp4
@@ -1067,11 +1022,11 @@ def construir_video(tema):
 
         dur_total = obtener_duracion(video_unido)
         amb_wav = os.path.join(trabajo, "ambiente.wav")
-        generar_ambiente_wav(amb_wav, max(dur_total, 58.0))
+        generar_ambiente_wav(amb_wav, max(dur_total, 60.0))
 
         video_final = f"/tmp/final_{int(time.time())}.mp4"
-        if dur_total > 56.0:
-            factor = min(1.25, dur_total / 53.5)
+        if dur_total > 58.5:
+            factor = min(1.22, dur_total / 56.5)
             v_pts = 1.0 / factor
             subprocess.run([
                 "ffmpeg", "-y", "-i", video_unido, "-i", amb_wav,
@@ -1127,7 +1082,7 @@ def proceso_manual_telegram(chat_id, tema):
     video_path = None
     try:
         motor = "Gemini API" if GEMINI_API_KEY else "respaldo IA"
-        enviar_mensaje(chat_id, f"Generando Short (~50s) con {motor} sobre: {tema}...")
+        enviar_mensaje(chat_id, f"Generando Short (~56s) con {motor} sobre: {tema}...")
         video_path, titulo, _ = construir_video(tema)
         enviar_video(chat_id, video_path, caption=titulo)
     except Exception as e:
@@ -1158,7 +1113,7 @@ def proceso_automatico_youtube(chat_id, tema):
 @app.route("/", methods=["GET"])
 def home():
     return (
-        f"Bot Animación 2.5D Dinámica activo (gemini_key={bool(GEMINI_API_KEY)}, cairosvg={TIENE_CAIROSVG}).",
+        f"Bot Animación 2.5D Limpia activo (gemini_key={bool(GEMINI_API_KEY)}, cairosvg={TIENE_CAIROSVG}).",
         200
     )
 
