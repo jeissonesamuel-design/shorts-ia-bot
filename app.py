@@ -33,8 +33,8 @@ BOT_TOKEN = os.environ.get("BOT_TOKEN", "9103296553:AAH8ZMBJbT-3_EMSBLKle9vWFNae
 TELEGRAM_API = f"https://api.telegram.org/bot{BOT_TOKEN}"
 DEFAULT_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "5932108293")
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
-# Vacío por defecto para que NO salga ninguna marca de agua ajena
 MARCA_DE_AGUA = os.environ.get("WATERMARK_TEXT", "").strip()
+RENDER_APP_URL = os.environ.get("RENDER_EXTERNAL_URL", "https://shorts-ia-bot.onrender.com").rstrip("/")
 
 CATEGORIAS_VIRALES = [
     "historias reales sorprendentes de países, eventos históricos y personajes únicos",
@@ -69,6 +69,15 @@ def enviar_video(chat_id, ruta_video, caption=""):
             )
     except Exception as e:
         print("Error Telegram video:", e)
+
+
+def mantener_render_despierto(evento_fin):
+    """Evita que Render suspenda el contenedor tras 15 min de silencio HTTP mientras renderiza."""
+    while not evento_fin.wait(210):
+        try:
+            requests.get(f"{RENDER_APP_URL}/", timeout=10)
+        except Exception:
+            pass
 
 
 def limpiar_json_ia(texto_crudo):
@@ -323,18 +332,16 @@ def sanitizar_svg(svg_raw, frase_contexto="", permitir_texto=False):
     return svg
 
 
-def animar_svg_personajes(svg_codigo, t_anim, progreso, accion):
-    """Aplica movimiento articulado real por partes (brazos, cabeza y desplazamiento) sin saltos rígidos."""
+def animar_svg_personajes(svg_codigo, fase_ciclo, accion):
+    """Genera una pose clave articulada (fase_ciclo de 0 a 2*pi) para el ciclo de animación."""
     if not svg_codigo:
         return None
     try:
         ET.register_namespace("", "http://www.w3.org/2000/svg")
         root = ET.fromstring(svg_codigo)
 
-        # Velocidad y amplitud según la acción narrativa
-        freq = 5.5 if accion in ("caminar", "combatir", "remar") else 3.2
-        amp_brazo = 14.0 if accion in ("combatir", "gesticular", "remar") else 8.0
-        amp_cabeza = 4.5
+        amp_brazo = 15.0 if accion in ("combatir", "gesticular", "remar") else 9.0
+        amp_cabeza = 5.0
 
         for elem in root.iter():
             gid = (elem.attrib.get("id") or "").lower()
@@ -346,37 +353,32 @@ def animar_svg_personajes(svg_codigo, t_anim, progreso, accion):
             if gid.startswith("personaje_"):
                 idx = 2 if "2" in gid else (3 if "3" in gid else 1)
                 fase = idx * 1.4
-                if accion == "caminar":
-                    dx = ((progreso - 0.5) * 46.0) * (1 if idx != 2 else -1)
-                    inclinacion = math.sin(t_anim * freq + fase) * 2.2
+                if accion in ("caminar", "combatir"):
+                    dx = math.sin(fase_ciclo + fase) * 16.0
+                    inclinacion = math.sin(fase_ciclo + fase) * 2.8
                     nuevo_tf = f"translate({dx:.1f}, 0) rotate({inclinacion:.2f} 360 880)"
-                elif accion == "combatir":
-                    dx = math.sin(t_anim * 4.5 + fase) * 14.0
-                    inclinacion = math.sin(t_anim * 4.5 + fase) * 3.5
-                    nuevo_tf = f"translate({dx:.1f}, 0) rotate({inclinacion:.2f} 360 860)"
                 else:
-                    # Balanceo natural del torso sin despegar los pies del suelo
-                    inclinacion = math.sin(t_anim * 2.4 + fase) * 1.8
+                    inclinacion = math.sin(fase_ciclo + fase) * 2.0
                     nuevo_tf = f"rotate({inclinacion:.2f} 360 910)"
                 elem.attrib["transform"] = f"{nuevo_tf} {prev}".strip()
 
             elif "cabeza" in gid:
                 fase = 1.2 if "2" in gid else 0.0
-                ang = math.sin(t_anim * (freq * 1.1) + fase) * amp_cabeza
+                ang = math.sin(fase_ciclo + fase) * amp_cabeza
                 cx = "480" if "2" in gid else "260"
                 nuevo_tf = f"rotate({ang:.2f} {cx} 590)"
                 elem.attrib["transform"] = f"{nuevo_tf} {prev}".strip()
 
             elif "brazo_izq" in gid:
                 fase = 1.1 if "2" in gid else 0.0
-                ang = math.sin(t_anim * freq + fase) * amp_brazo
+                ang = math.sin(fase_ciclo + fase) * amp_brazo
                 cx = "450" if "2" in gid else "240"
                 nuevo_tf = f"rotate({ang:.2f} {cx} 670)"
                 elem.attrib["transform"] = f"{nuevo_tf} {prev}".strip()
 
             elif "brazo_der" in gid:
                 fase = 1.1 if "2" in gid else 0.0
-                ang = -math.sin(t_anim * freq + fase) * amp_brazo
+                ang = -math.sin(fase_ciclo + fase) * amp_brazo
                 cx = "510" if "2" in gid else "290"
                 nuevo_tf = f"rotate({ang:.2f} {cx} 670)"
                 elem.attrib["transform"] = f"{nuevo_tf} {prev}".strip()
@@ -398,6 +400,20 @@ def svg_a_imagen_pil(svg_codigo, w=720, h=1280, transparente=False):
         png_bytes = cairosvg.svg2png(bytestring=respaldo.encode("utf-8"), output_width=w, output_height=h)
     img = Image.open(io.BytesIO(png_bytes))
     return img.convert("RGBA") if transparente else img.convert("RGB")
+
+
+def pre_renderizar_ciclo_personajes(svg_base, accion, w=800, h=1422, num_poses=8):
+    """Pre-renderiza 8 poses clave por escena (64 renders totales en vez de ~500) para ir 5x más rápido."""
+    if not svg_base:
+        return []
+    poses = []
+    for i in range(num_poses):
+        fase = (2.0 * math.pi * i) / num_poses
+        svg_pose = animar_svg_personajes(svg_base, fase, accion)
+        img_pose = svg_a_imagen_pil(svg_pose, w=w, h=h, transparente=True)
+        if img_pose is not None:
+            poses.append(img_pose)
+    return poses
 
 
 async def sintetizar_tts(texto, salida_mp3):
@@ -445,7 +461,6 @@ def cargar_fuente(tam):
 
 
 def dibujar_marca_agua(draw, w, t_anim):
-    # Solo se dibuja si el usuario definió WATERMARK_TEXT explícitamente
     if not MARCA_DE_AGUA:
         return
     font = cargar_fuente(23)
@@ -480,6 +495,10 @@ def dibujar_subtitulo_limpio(draw, w, h, texto_sub, progreso_tiempo):
 
 
 def construir_video(tema):
+    evento_fin = threading.Event()
+    hilo_ping = threading.Thread(target=mantener_render_despierto, args=(evento_fin,), daemon=True)
+    hilo_ping.start()
+
     trabajo = f"/tmp/short_{int(time.time())}_{random.randint(100,999)}"
     os.makedirs(trabajo, exist_ok=True)
     try:
@@ -501,20 +520,14 @@ def construir_video(tema):
             svg_pers_base = esc.get("svg_personajes")
             movimiento = esc.get("movimiento", "zoom_in")
             accion = esc.get("accion", "gesticular")
+            poses_pers = pre_renderizar_ciclo_personajes(svg_pers_base, accion, w=800, h=1422, num_poses=8)
 
             frames_dir = os.path.join(trabajo, f"frames_{idx}")
             os.makedirs(frames_dir, exist_ok=True)
 
-            # Renderizamos personajes articulados a 12 FPS efectivos (reutilizando cada 2 frames) para mantener alta velocidad en Render
-            img_pers_cache = None
-
             for f_i in range(total_frames):
                 t_anim = f_i / fps
                 progreso = min(1.0, f_i / max(1, int((dur - 0.20) * fps)))
-
-                if svg_pers_base and (f_i % 2 == 0 or img_pers_cache is None):
-                    svg_animado = animar_svg_personajes(svg_pers_base, t_anim, progreso, accion)
-                    img_pers_cache = svg_a_imagen_pil(svg_animado, w=800, h=1422, transparente=True)
 
                 if movimiento == "zoom_in":
                     escala_cam = 1.0 + progreso * 0.09
@@ -539,9 +552,9 @@ def construir_video(tema):
                 frame = Image.new("RGB", (w, h), (18, 22, 32))
                 frame.paste(fondo_frame, (fx, fy))
 
-                if img_pers_cache is not None:
-                    pers_frame = img_pers_cache.resize((nw, nh), Image.Resampling.BILINEAR)
-                    # Pies fijos en el suelo (sin saltos verticales artificiales)
+                if poses_pers:
+                    idx_pose = int((f_i / 3)) % len(poses_pers)
+                    pers_frame = poses_pers[idx_pose].resize((nw, nh), Image.Resampling.BILINEAR)
                     frame.paste(pers_frame, (fx, fy), pers_frame)
 
                 draw = ImageDraw.Draw(frame)
@@ -599,6 +612,7 @@ def construir_video(tema):
 
         return video_final, titulo_tema, guion.get("descripcion", tema)
     finally:
+        evento_fin.set()
         shutil.rmtree(trabajo, ignore_errors=True)
 
 
