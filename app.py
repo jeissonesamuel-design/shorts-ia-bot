@@ -98,7 +98,7 @@ def obtener_modelos_gemini_disponibles():
     return modelos_base
 
 
-def llamar_gemini(prompt, json_mode=False, timeout=90):
+def llamar_gemini(prompt, json_mode=False, timeout=95):
     if not GEMINI_API_KEY:
         raise RuntimeError("GEMINI_API_KEY no configurada en las variables de entorno de Render.")
 
@@ -110,7 +110,7 @@ def llamar_gemini(prompt, json_mode=False, timeout=90):
         payload = {
             "contents": [{"parts": [{"text": prompt}]}],
             "generationConfig": {
-                "temperature": 0.8,
+                "temperature": 0.75,
                 "maxOutputTokens": 8192
             }
         }
@@ -134,7 +134,7 @@ def llamar_gemini(prompt, json_mode=False, timeout=90):
     raise RuntimeError(f"Fallo en Gemini API: {ultimo_error}")
 
 
-def llamar_ia_texto(prompt, json_mode=False, timeout=90):
+def llamar_ia_texto(prompt, json_mode=False, timeout=95):
     if GEMINI_API_KEY:
         return llamar_gemini(prompt, json_mode=json_mode, timeout=timeout)
 
@@ -172,104 +172,136 @@ def generar_tema_nuevo_ia():
 
 
 def generar_guion_y_svgs_ia(tema):
-    emociones_validas = ["feliz", "pensando", "enojado", "sorprendido", "triste", "tranquilo"]
-    acciones_validas = [
-        "navegando", "atacando", "atado_mastil", "disparando",
-        "corriendo", "caminando", "antorcha", "pocion", "senalando"
-    ]
     colores_cinta = ["azul", "verde", "rojo", "gris"]
+    movimientos_validos = ["caminar", "correr", "saltar", "hablar", "acercar"]
 
     prompt_guion = (
-        f"Eres director de cine y guionista viral de YouTube Shorts animados en español. "
-        f"Crea una historia cinematográfica de 50 segundos (entre 130 y 145 palabras en total) sobre: '{tema}'. "
-        f"El protagonista es un personaje animado que ACTÚA dentro de cada escena (navega en barco, ataca con lanza, "
-        f"corre huyendo, dispara arco, sostiene antorcha/poción, queda atado al mástil o camina explorando). "
+        f"Eres director artístico y guionista de YouTube Shorts animados al estilo exacto del canal @mrsiudi1 "
+        f"(ilustraciones vectoriales 2D planas con personajes tipo stickman estilizados que llevan ropa, peinados y objetos "
+        f"acordes a su época y contexto, ojos blancos expresivos con pupilas y contornos negros firmes).\n"
+        f"Crea una historia atrapante de 50 segundos (entre 130 y 145 palabras en total) sobre: '{tema}'.\n"
         f"Divide la historia en 8 escenas secuenciales (16-18 palabras cada una).\n"
+        f"Para cada escena describe por separado:\n"
+        f"1) 'fondo': El escenario, arquitectura, época, clima y elementos grandes (ej: selva prehistórica con volcán y T-Rex; "
+        f"o calle moderna de Nueva York en 2012 con rascacielos y autos; o templo griego).\n"
+        f"2) 'personajes': Los personajes en primer/segundo plano con su VESTIMENTA DE ÉPOCA, peinado, expresión facial y "
+        f"objetos en mano actuando la escena (ej: cavernícola con túnica de piel de leopardo y lanza corriendo asustado; "
+        f"o ejecutivo con traje y corbata moderna señalando un gráfico).\n"
+        f"3) 'movimiento': caminar|correr|saltar|hablar|acercar\n"
         f"Devuelve SOLO JSON válido:\n"
         f'{{"titulo": "Título max 60 chars", "descripcion": "Descripción corta", '
         f'"escenas": [{{"texto": "Frase narrada de 16 a 18 palabras", "cinta": "TITULO 2-3 PALABRAS", '
-        f'"color_cinta": "azul|verde|rojo|gris", "emocion": "feliz|pensando|enojado|sorprendido|triste|tranquilo", '
-        f'"accion": "navegando|atacando|atado_mastil|disparando|corriendo|caminando|antorcha|pocion|senalando", '
-        f'"dibujo": "Escenario y elementos del entorno/enemigo (SIN dibujar al protagonista ni objetos que ya lleva en mano)"}}]}}'
+        f'"color_cinta": "azul|verde|rojo|gris", "movimiento": "caminar|correr|saltar|hablar|acercar", '
+        f'"fondo": "Descripción detallada del escenario y época sin personajes humanos", '
+        f'"personajes": "Descripción detallada de los personajes estilo @mrsiudi1 con su ropa de época, rostro y acción"}}]}}'
     )
 
-    respuesta = llamar_ia_texto(prompt_guion, json_mode=True, timeout=60)
+    respuesta = llamar_ia_texto(prompt_guion, json_mode=True, timeout=65)
     data = limpiar_json_ia(respuesta)
     escenas = data.get("escenas", [])[:8]
     if len(escenas) < 4:
         raise RuntimeError("La IA devolvió menos de 4 escenas en el guion.")
 
     for esc in escenas:
-        if esc.get("emocion") not in emociones_validas:
-            esc["emocion"] = "pensando"
-        if esc.get("accion") not in acciones_validas:
-            esc["accion"] = "caminando"
         if esc.get("color_cinta") not in colores_cinta:
             esc["color_cinta"] = "azul"
+        if esc.get("movimiento") not in movimientos_validos:
+            esc["movimiento"] = "hablar"
         if not esc.get("cinta"):
-            esc["cinta"] = "ACTO CLAVE"
+            esc["cinta"] = "HISTORIA REAL"
 
-    def crear_svg_escena(esc_item):
-        desc_visual = esc_item.get("dibujo") or esc_item.get("texto", tema)
-        accion = esc_item.get("accion", "caminando")
-        esc_item["svg"] = pedir_svg_individual_ia(tema, desc_visual, accion)
+    def construir_capas_escena(esc_item):
+        desc_fondo = esc_item.get("fondo") or esc_item.get("texto", tema)
+        desc_pers = esc_item.get("personajes") or esc_item.get("texto", tema)
+        esc_item["svg_fondo"] = pedir_svg_fondo_ia(tema, desc_fondo)
+        esc_item["svg_personajes"] = pedir_svg_personajes_ia(tema, desc_pers, desc_fondo)
 
-    with ThreadPoolExecutor(max_workers=3) as pool:
-        list(pool.map(crear_svg_escena, escenas))
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        list(pool.map(construir_capas_escena, escenas))
 
     data["escenas"] = escenas
     return data
 
 
-def generar_svg_respaldo_escena(accion="caminando"):
-    if accion in ("navegando", "atado_mastil"):
-        return (
-            "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 720 1080' width='720' height='1080'>"
-            "<rect x='0' y='0' width='720' height='960' fill='#9AD0F5'/>"
-            "<circle cx='560' cy='310' r='55' fill='#FFD54F' stroke='#181A20' stroke-width='4'/>"
-            "<g id='objeto_animado'>"
-            "<ellipse cx='520' cy='280' rx='65' ry='28' fill='#FFFFFF' stroke='#181A20' stroke-width='4'/>"
-            "<path d='M0,960 Q180,930 360,960 T720,960 L720,1080 L0,1080 Z' fill='#2B7BB9' stroke='#181A20' stroke-width='5'/>"
-            "</g></svg>"
-        )
+def generar_svg_fondo_respaldo():
     return (
         "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 720 1080' width='720' height='1080'>"
-        "<rect x='0' y='0' width='720' height='960' fill='#F6D79C'/>"
-        "<rect x='0' y='960' width='720' height='120' fill='#5CA45E'/>"
+        "<rect x='0' y='0' width='720' height='960' fill='#9ED2F6'/>"
+        "<rect x='0' y='960' width='720' height='120' fill='#5FA85B'/>"
         "<line x1='0' y1='960' x2='720' y2='960' stroke='#181A20' stroke-width='5'/>"
-        "<g id='objeto_animado'>"
-        "<polygon points='440,960 540,700 640,960' fill='#7E8A97' stroke='#181A20' stroke-width='4'/>"
-        "<polygon points='540,700 510,775 570,775' fill='#FFFFFF' stroke='#181A20' stroke-width='3'/>"
-        "</g></svg>"
+        "<polygon points='450,960 560,640 670,960' fill='#7D8A99' stroke='#181A20' stroke-width='4'/>"
+        "<circle cx='140' cy='290' r='52' fill='#FFD54F' stroke='#181A20' stroke-width='4'/>"
+        "</svg>"
     )
 
 
-def pedir_svg_individual_ia(tema, descripcion_escena, accion):
-    indicacion_zona = (
-        "4. Si la acción es en el mar ('navegando' o 'atado_mastil'), dibuja el cielo (y=0..950) y olas de mar abajo (y=950..1080, color #2B7BB9), SIN dibujar el barco ni el mástil (ya los dibujamos integrados con el personaje). "
-        "Para cualquier otra acción, dibuja el cielo/pared (y=0..960), el suelo (y=960..1080) con horizonte en y=960, "
-        "y coloca los elementos del escenario o amenaza en la mitad derecha (x=370..690, y=260..950) dentro de <g id='objeto_animado'>...</g>."
+def generar_svg_personaje_respaldo():
+    return (
+        "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 720 1080' width='720' height='1080'>"
+        "<line x1='240' y1='860' x2='220' y2='960' stroke='#181A20' stroke-width='8' stroke-linecap='round'/>"
+        "<line x1='280' y1='860' x2='300' y2='960' stroke='#181A20' stroke-width='8' stroke-linecap='round'/>"
+        "<rect x='222' y='730' width='76' height='135' rx='14' fill='#3B82F6' stroke='#181A20' stroke-width='5'/>"
+        "<line x1='222' y1='760' x2='180' y2='835' stroke='#181A20' stroke-width='8' stroke-linecap='round'/>"
+        "<line x1='298' y1='760' x2='355' y2='720' stroke='#181A20' stroke-width='8' stroke-linecap='round'/>"
+        "<circle cx='260' cy='670' r='56' fill='#FFFFFF' stroke='#181A20' stroke-width='5'/>"
+        "<circle cx='246' cy='665' r='14' fill='#FFFFFF' stroke='#181A20' stroke-width='4'/>"
+        "<circle cx='282' cy='665' r='14' fill='#FFFFFF' stroke='#181A20' stroke-width='4'/>"
+        "<circle cx='250' cy='665' r='6' fill='#181A20'/>"
+        "<circle cx='286' cy='665' r='6' fill='#181A20'/>"
+        "<path d='M244,696 Q264,712 284,696' fill='none' stroke='#181A20' stroke-width='4'/>"
+        "</svg>"
     )
+
+
+def pedir_svg_fondo_ia(tema, descripcion_fondo):
     prompt = (
-        f"Genera una ilustración de escenario SVG 2D plana y compacta (máximo 18 elementos geométricos, contornos negros) "
-        f"para una escena cinematográfica sobre '{tema}' (acción del héroe: {accion}): {descripcion_escena}.\n"
+        f"Dibuja el ESCENARIO DE FONDO en SVG 2D plano estilo ilustración animada @mrsiudi1 "
+        f"para una historia sobre '{tema}': {descripcion_fondo}.\n"
         f"REGLAS ESTRICTAS:\n"
         f"1. Responde SOLO con XML válido <svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 720 1080' width='720' height='1080'>...</svg>.\n"
-        f"2. Usa SOLO colores hexadecimales (#RRGGBB), NUNCA hsl(), rgb() ni caracteres '&'.\n"
-        f"3. NO dibujes personas ni figuras humanas (el protagonista animado se renderiza encima).\n"
-        f"{indicacion_zona}\n"
-        f"5. CERO TEXTO: Prohibido dibujar letras, palabras o números."
+        f"2. Usa SOLO colores hexadecimales (#RRGGBB) y contornos negros (#181A20) de grosor 3 a 5. NUNCA hsl(), rgb() ni '&'.\n"
+        f"3. Dibuja el cielo/pared desde y=0 hasta y=960, y el suelo/piso/mar desde y=960 hasta y=1080 con línea de horizonte clara en y=960.\n"
+        f"4. Ambienta con detalles ricos de la época (edificios, árboles, volcanes, dinosaurios, naves, muebles o vehículos según corresponda), "
+        f"pero NO dibujes personas ni texto/números."
     )
     for intento in range(2):
         try:
             resp = llamar_ia_texto(prompt, json_mode=False, timeout=55)
-            svg_limpio = sanitizar_svg(resp, descripcion_escena)
+            svg_limpio = sanitizar_svg(resp, descripcion_fondo)
             if TIENE_CAIROSVG:
                 cairosvg.svg2png(bytestring=svg_limpio.encode("utf-8"), output_width=360, output_height=540)
             return svg_limpio
         except Exception as e:
-            print(f"Reintento SVG ({intento + 1}/2) para '{descripcion_escena[:30]}': {e}")
-    return generar_svg_respaldo_escena(accion)
+            print(f"Reintento SVG fondo ({intento + 1}/2): {e}")
+    return generar_svg_fondo_respaldo()
+
+
+def pedir_svg_personajes_ia(tema, descripcion_personajes, contexto_fondo):
+    prompt = (
+        f"Dibuja ÚNICAMENTE LOS PERSONAJES Y SUS OBJETOS EN MANO en SVG 2D con FONDO 100% TRANSPARENTE "
+        f"al estilo exacto del canal @mrsiudi1 para '{tema}' (escenario: {contexto_fondo}): {descripcion_personajes}.\n"
+        f"ESTILO VISUAL OBLIGATORIO DE LOS PERSONAJES (@mrsiudi1):\n"
+        f"- Cabeza redonda blanca (#FFFFFF) con contorno negro (#181A20, stroke-width='5'), peinado característico de su época/rol, "
+        f"dos ojos blancos grandes con pupilas negras mirando hacia la acción y cejas/boca muy expresivas.\n"
+        f"- Extremidades tipo stickman gruesas (#181A20, stroke-width='8', stroke-linecap='round') articuladas en plena acción.\n"
+        f"- VESTIMENTA COMPLETA ACORDE A LA ÉPOCA: túnicas de piel prehistóricas, armaduras, trajes modernos con corbata, "
+        f"batas de laboratorio, ropa casual o uniformes según el contexto, más los objetos que sostienen.\n"
+        f"- Los pies de los personajes deben apoyar exactamente sobre y=960 (zona horizontal x=110 a x=610, altura y=480 a y=960).\n"
+        f"REGLAS TÉCNICAS:\n"
+        f"1. Responde SOLO con XML válido <svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 720 1080' width='720' height='1080'>...</svg>.\n"
+        f"2. NO pongas rectángulo de fondo ni suelo (el lienzo debe ser transparente para superponerse sobre el escenario).\n"
+        f"3. Usa SOLO colores hexadecimales (#RRGGBB). NUNCA hsl(), rgb(), '&' ni etiquetas <text>."
+    )
+    for intento in range(2):
+        try:
+            resp = llamar_ia_texto(prompt, json_mode=False, timeout=60)
+            svg_limpio = sanitizar_svg(resp, descripcion_personajes)
+            if TIENE_CAIROSVG:
+                cairosvg.svg2png(bytestring=svg_limpio.encode("utf-8"), output_width=360, output_height=540)
+            return svg_limpio
+        except Exception as e:
+            print(f"Reintento SVG personajes ({intento + 1}/2): {e}")
+    return generar_svg_personaje_respaldo()
 
 
 def sanitizar_svg(svg_raw, frase_contexto=""):
@@ -289,15 +321,16 @@ def sanitizar_svg(svg_raw, frase_contexto=""):
     return svg
 
 
-def svg_a_imagen_pil(svg_codigo, w=720, h=1080):
+def svg_a_imagen_pil(svg_codigo, w=720, h=1080, transparente=False):
     if not TIENE_CAIROSVG:
-        raise RuntimeError("cairosvg no está instalado en Render. Verifica requirements.txt.")
+        raise RuntimeError("cairosvg no está instalado en Render.")
     try:
         png_bytes = cairosvg.svg2png(bytestring=svg_codigo.encode("utf-8"), output_width=w, output_height=h)
     except Exception:
-        respaldo = generar_svg_respaldo_escena()
+        respaldo = generar_svg_personaje_respaldo() if transparente else generar_svg_fondo_respaldo()
         png_bytes = cairosvg.svg2png(bytestring=respaldo.encode("utf-8"), output_width=w, output_height=h)
-    return Image.open(io.BytesIO(png_bytes)).convert("RGB")
+    img = Image.open(io.BytesIO(png_bytes))
+    return img.convert("RGBA") if transparente else img.convert("RGB")
 
 
 async def sintetizar_tts(texto, salida_mp3):
@@ -389,240 +422,6 @@ def dibujar_cinta_superior(draw, w, texto_cinta, color_cinta, progreso_pop):
             draw.text((tx, ty), linea, font=font, fill=(255, 255, 255))
 
 
-def dibujar_barco_con_heroe(draw, bx, by, t_anim, emocion, atado=False):
-    ink = (22, 24, 30)
-    oleaje_y = int(math.sin(t_anim * 3.8) * 10)
-    by_actual = by + oleaje_y
-
-    # Mástil y vela detrás del héroe
-    mast_x = bx + (0 if atado else -35)
-    draw.rectangle([mast_x - 8, by_actual - 260, mast_x + 8, by_actual - 20], fill=(142, 92, 48), outline=ink, width=4)
-    # Vela blanca ondeando
-    viento = int(math.sin(t_anim * 5.0) * 12)
-    draw.polygon([
-        (mast_x + 8, by_actual - 245),
-        (mast_x + 135 + viento, by_actual - 175),
-        (mast_x + 8, by_actual - 105)
-    ], fill=(250, 248, 240), outline=ink, width=4)
-    # Banderín rojo arriba
-    draw.polygon([
-        (mast_x, by_actual - 260),
-        (mast_x + 48 + viento // 2, by_actual - 248),
-        (mast_x, by_actual - 236)
-    ], fill=(214, 62, 62), outline=ink, width=3)
-
-    # Personaje dentro del barco (o amarrado al mástil)
-    hx = mast_x if atado else (bx + 45)
-    dibujar_personaje_actor(
-        draw,
-        cx=hx,
-        pies_y=by_actual - 8,
-        emocion=emocion,
-        t_anim=t_anim,
-        accion="atado_mastil" if atado else "navegando",
-        escala=1.02
-    )
-
-    # Casco del barco de madera delante de las piernas
-    casco = [
-        (bx - 145, by_actual - 42),
-        (bx + 155, by_actual - 42),
-        (bx + 115, by_actual + 22),
-        (bx - 105, by_actual + 22)
-    ]
-    draw.polygon(casco, fill=(166, 104, 52), outline=ink, width=5)
-    draw.line([bx - 130, by_actual - 18, bx + 140, by_actual - 18], fill=(116, 70, 32), width=4)
-
-    # Olas del mar cubriendo la base del casco
-    draw.rectangle([0, by + 12, 720, 1080], fill=(43, 123, 185))
-    for wx in range(-40, 760, 90):
-        off = int(math.sin(t_anim * 4.2 + wx * 0.03) * 7)
-        draw.arc([wx, by + 4 + off, wx + 95, by + 28 + off], 180, 360, fill=(210, 240, 255), width=4)
-
-
-def dibujar_personaje_actor(draw, cx, pies_y, emocion, t_anim, accion="caminando", escala=1.08):
-    ink = (22, 24, 30)
-    piel = (255, 255, 255)
-    col_c = (58, 122, 214)
-    col_sombra = (42, 92, 168)
-
-    if accion not in ("navegando", "atado_mastil"):
-        draw.ellipse([cx - int(46 * escala), pies_y - 6, cx + int(46 * escala), pies_y + 8], fill=(30, 34, 42))
-
-    en_movimiento = accion in ("caminando", "corriendo")
-    vel_paso = 11.0 if accion == "corriendo" else 6.5
-    rebote = int(abs(math.sin(t_anim * vel_paso)) * (9 if en_movimiento else 4) * escala)
-    cadera_y = pies_y - int(96 * escala) - rebote
-    cuello_y = cadera_y - int(94 * escala)
-
-    # Piernas animadas (caminando/corriendo vs quieto)
-    sep_p = int(20 * escala)
-    w_p = max(5, int(6 * escala))
-    if en_movimiento:
-        amplitud = 34 if accion == "corriendo" else 22
-        paso = int(math.sin(t_anim * vel_paso) * amplitud * escala)
-        levanta_izq = max(0, int(math.cos(t_anim * vel_paso) * 14 * escala))
-        levanta_der = max(0, int(-math.cos(t_anim * vel_paso) * 14 * escala))
-        p1x, p1y = cx + paso, pies_y - levanta_izq
-        p2x, p2y = cx - paso, pies_y - levanta_der
-        draw.line([cx - 6, cadera_y, p1x, p1y], fill=ink, width=w_p)
-        draw.line([p1x, p1y, p1x + int(16 * escala), p1y], fill=ink, width=w_p + 1)
-        draw.line([cx + 6, cadera_y, p2x, p2y], fill=ink, width=w_p)
-        draw.line([p2x, p2y, p2x + int(16 * escala), p2y], fill=ink, width=w_p + 1)
-    else:
-        draw.line([cx - sep_p, cadera_y, cx - sep_p - int(4 * escala), pies_y], fill=ink, width=w_p)
-        draw.line([cx + sep_p, cadera_y, cx + sep_p + int(4 * escala), pies_y], fill=ink, width=w_p)
-        draw.line([cx - sep_p - int(14 * escala), pies_y, cx - sep_p + int(6 * escala), pies_y], fill=ink, width=w_p + 1)
-        draw.line([cx + sep_p - int(4 * escala), pies_y, cx + sep_p + int(18 * escala), pies_y], fill=ink, width=w_p + 1)
-
-    # Torso / Camisa
-    tw = int(35 * escala)
-    mw = int(22 * escala)
-    torso_poly = [
-        (cx - tw, cuello_y + int(12 * escala)),
-        (cx - tw - mw, cuello_y + int(36 * escala)),
-        (cx - tw - int(8 * escala), cuello_y + int(52 * escala)),
-        (cx - tw, cuello_y + int(44 * escala)),
-        (cx - tw, cadera_y),
-        (cx + tw, cadera_y),
-        (cx + tw, cuello_y + int(44 * escala)),
-        (cx + tw + int(8 * escala), cuello_y + int(52 * escala)),
-        (cx + tw + mw, cuello_y + int(36 * escala)),
-        (cx + tw, cuello_y + int(12 * escala))
-    ]
-    draw.polygon(torso_poly, fill=col_c, outline=ink, width=max(4, int(5 * escala)))
-    draw.rectangle([cx + tw - int(10 * escala), cuello_y + int(16 * escala), cx + tw - 2, cadera_y - 2], fill=col_sombra)
-    draw.polygon([
-        (cx - int(12 * escala), cuello_y + int(12 * escala)),
-        (cx, cuello_y + int(26 * escala)),
-        (cx + int(12 * escala), cuello_y + int(12 * escala))
-    ], fill=piel, outline=ink, width=3)
-
-    # Brazos + Objetos sostenidos en mano según acción
-    hom_y = cuello_y + int(44 * escala)
-    gesto = int(math.sin(t_anim * 8.0) * 10 * escala)
-
-    if accion == "atado_mastil":
-        # Brazos pegados y cuerdas doradas atándolo al mástil
-        draw.line([cx - tw, hom_y, cx - tw - 6, cadera_y - 4], fill=ink, width=w_p)
-        draw.line([cx + tw, hom_y, cx + tw + 6, cadera_y - 4], fill=ink, width=w_p)
-        for ry in (cuello_y + 34, cuello_y + 54, cuello_y + 74):
-            draw.line([cx - tw - 10, ry, cx + tw + 10, ry + 5], fill=(214, 168, 86), width=6)
-            draw.line([cx - tw - 10, ry + 3, cx + tw + 10, ry + 8], fill=ink, width=2)
-    elif accion == "atacando":
-        # Lanza larga de madera con punta metálica empujando hacia adelante
-        empuje = int(math.sin(t_anim * 7.0) * 18)
-        mano_x = cx + tw + 38 + empuje
-        mano_y = hom_y - 10
-        draw.line([cx - tw, hom_y, cx + 10, hom_y + 12], fill=ink, width=w_p)
-        draw.line([cx + tw, hom_y, mano_x, mano_y], fill=ink, width=w_p)
-        lx1, ly1 = mano_x - 85, mano_y + 22
-        lx2, ly2 = mano_x + 165, mano_y - 42
-        draw.line([lx1, ly1, lx2, ly2], fill=(134, 84, 42), width=7)
-        draw.polygon([(lx2, ly2), (lx2 - 24, ly2 - 6), (lx2 - 18, ly2 + 14)], fill=(210, 218, 228), outline=ink, width=3)
-    elif accion == "disparando":
-        # Arco tensado y flecha apuntando a la derecha
-        mano_izq_x = cx + tw + 52
-        mano_y = hom_y - 12
-        draw.line([cx + tw, hom_y, mano_izq_x, mano_y], fill=ink, width=w_p)
-        draw.line([cx - tw, hom_y, cx + 12, mano_y], fill=ink, width=w_p)
-        draw.arc([mano_izq_x - 36, mano_y - 72, mano_izq_x + 24, mano_y + 72], 270, 90, fill=(138, 86, 42), width=6)
-        tenso = int(abs(math.sin(t_anim * 3.5)) * 18)
-        draw.line([mano_izq_x - 4, mano_y - 70, mano_izq_x - 4 - tenso, mano_y, mano_izq_x - 4, mano_y + 70], fill=(230, 230, 230), width=2)
-        fx1 = mano_izq_x - 10 - tenso
-        fx2 = mano_izq_x + 78 - tenso
-        draw.line([fx1, mano_y, fx2, mano_y], fill=(90, 58, 30), width=4)
-        draw.polygon([(fx2 + 14, mano_y), (fx2 - 4, mano_y - 8), (fx2 - 4, mano_y + 8)], fill=(200, 210, 220), outline=ink, width=2)
-    elif accion == "antorcha":
-        mx, my = cx + tw + 42, hom_y - 26 + gesto // 2
-        draw.line([cx - tw, hom_y, cx - tw - 14, cadera_y + 14], fill=ink, width=w_p)
-        draw.line([cx + tw, hom_y, mx, my], fill=ink, width=w_p)
-        draw.line([mx, my + 24, mx + 6, my - 34], fill=(130, 82, 40), width=8)
-        flama = int(math.sin(t_anim * 14) * 6)
-        draw.polygon([(mx - 12, my - 34), (mx + 6 + flama, my - 78), (mx + 22, my - 34)], fill=(255, 132, 32), outline=ink, width=3)
-        draw.polygon([(mx - 5, my - 34), (mx + 6 - flama // 2, my - 60), (mx + 14, my - 34)], fill=(255, 226, 68))
-    elif accion == "pocion":
-        mx, my = cx + tw + 40, hom_y - 18 + gesto // 2
-        draw.line([cx - tw, hom_y, cx - tw - 14, cadera_y + 14], fill=ink, width=w_p)
-        draw.line([cx + tw, hom_y, mx, my], fill=ink, width=w_p)
-        draw.ellipse([mx - 18, my - 28, mx + 18, my + 8], fill=(176, 86, 235), outline=ink, width=3)
-        draw.rectangle([mx - 6, my - 40, mx + 6, my - 26], fill=(220, 235, 245), outline=ink, width=3)
-    elif accion == "corriendo":
-        braceo = int(math.sin(t_anim * vel_paso) * 28 * escala)
-        draw.line([cx - tw, hom_y, cx - tw - 22 - braceo, hom_y + 24], fill=ink, width=w_p)
-        draw.line([cx + tw, hom_y, cx + tw + 26 + braceo, hom_y - 12], fill=ink, width=w_p)
-    else:
-        draw.line([cx - tw - 4, hom_y, cx - tw - 18, cadera_y + 16], fill=ink, width=w_p)
-        draw.line([cx + tw + 4, hom_y, cx + tw + 54, hom_y - 22 + gesto], fill=ink, width=w_p)
-
-    # Cabeza y cabello
-    r_cab = int(54 * escala)
-    hy = cuello_y - r_cab + int(8 * escala)
-    draw.ellipse([cx - r_cab, hy - r_cab, cx + r_cab, hy + r_cab], fill=piel, outline=ink, width=max(4, int(5 * escala)))
-
-    pelo_pts = [
-        (cx - r_cab + 4, hy - int(12 * escala)),
-        (cx - int(38 * escala), hy - r_cab - int(6 * escala)),
-        (cx - int(14 * escala), hy - r_cab + int(10 * escala)),
-        (cx, hy - r_cab - int(12 * escala)),
-        (cx + int(16 * escala), hy - r_cab + int(8 * escala)),
-        (cx + int(38 * escala), hy - r_cab - int(4 * escala)),
-        (cx + r_cab - 4, hy - int(12 * escala)),
-        (cx + int(28 * escala), hy - int(28 * escala)),
-        (cx, hy - int(22 * escala)),
-        (cx - int(28 * escala), hy - int(28 * escala))
-    ]
-    draw.polygon(pelo_pts, fill=(24, 24, 28))
-
-    # Ojos mirando hacia la acción (derecha, desplazados +8px)
-    r_ojo = int(15 * escala)
-    ox1, ox2 = cx - int(10 * escala), cx + int(24 * escala)
-    oy = hy - int(2 * escala)
-    parpadeo = (int(t_anim * 10) % 32) == 0
-
-    if parpadeo or emocion == "tranquilo":
-        draw.arc([ox1 - r_ojo, oy - 6, ox1 + r_ojo, oy + 10], 180, 360, fill=ink, width=max(3, int(4 * escala)))
-        draw.arc([ox2 - r_ojo, oy - 6, ox2 + r_ojo, oy + 10], 180, 360, fill=ink, width=max(3, int(4 * escala)))
-    else:
-        draw.ellipse([ox1 - r_ojo, oy - r_ojo, ox1 + r_ojo, oy + r_ojo], fill=(255, 255, 255), outline=ink, width=max(3, int(4 * escala)))
-        draw.ellipse([ox2 - r_ojo, oy - r_ojo, ox2 + r_ojo, oy + r_ojo], fill=(255, 255, 255), outline=ink, width=max(3, int(4 * escala)))
-        r_pup = max(4, int(6 * escala))
-        draw.ellipse([ox1 - r_pup + 4, oy - r_pup, ox1 + r_pup + 4, oy + r_pup], fill=ink)
-        draw.ellipse([ox2 - r_pup + 4, oy - r_pup, ox2 + r_pup + 4, oy + r_pup], fill=ink)
-        draw.ellipse([ox1 + 2, oy - 4, ox1 + 6, oy], fill=(255, 255, 255))
-        draw.ellipse([ox2 + 2, oy - 4, ox2 + 6, oy], fill=(255, 255, 255))
-
-    # Cejas
-    cw_b = max(3, int(4 * escala))
-    if emocion == "enojado" or accion in ("atacando", "disparando"):
-        draw.line([ox1 - 10, oy - r_ojo - 8, ox1 + 10, oy - r_ojo + 2], fill=ink, width=cw_b)
-        draw.line([ox2 - 10, oy - r_ojo + 2, ox2 + 10, oy - r_ojo - 8], fill=ink, width=cw_b)
-    elif emocion in ("sorprendido", "triste") or accion == "atado_mastil":
-        draw.arc([ox1 - 10, oy - r_ojo - 12, ox1 + 10, oy - r_ojo], 180, 360, fill=ink, width=cw_b)
-        draw.arc([ox2 - 10, oy - r_ojo - 12, ox2 + 10, oy - r_ojo], 180, 360, fill=ink, width=cw_b)
-    else:
-        draw.line([ox1 - 9, oy - r_ojo - 6, ox1 + 9, oy - r_ojo - 8], fill=ink, width=cw_b)
-        draw.line([ox2 - 9, oy - r_ojo - 8, ox2 + 9, oy - r_ojo - 6], fill=ink, width=cw_b)
-
-    # Boca animada
-    apertura = abs(math.sin(t_anim * 16))
-    my = hy + int(26 * escala)
-    mx_boca = cx + int(6 * escala)
-    if emocion in ("feliz", "tranquilo"):
-        if apertura > 0.35:
-            draw.chord([mx_boca - int(15 * escala), my - int(7 * escala), mx_boca + int(15 * escala), my + int((7 + apertura * 9) * escala)], 0, 180, fill=(215, 75, 75), outline=ink, width=3)
-        else:
-            draw.arc([mx_boca - int(15 * escala), my - int(9 * escala), mx_boca + int(15 * escala), my + int(9 * escala)], 15, 165, fill=ink, width=cw_b)
-    elif emocion == "sorprendido" or accion == "atado_mastil":
-        ro = int((6 + apertura * 4) * escala)
-        draw.ellipse([mx_boca - ro, my - ro, mx_boca + ro, my + ro], fill=(215, 75, 75), outline=ink, width=3)
-    else:
-        if apertura > 0.45:
-            draw.ellipse([mx_boca - int(10 * escala), my - int(4 * escala), mx_boca + int(10 * escala), my + int(7 * escala)], fill=(215, 75, 75), outline=ink, width=3)
-        else:
-            draw.arc([mx_boca - int(14 * escala), my - int(4 * escala), mx_boca + int(14 * escala), my + int(10 * escala)], 195, 345, fill=ink, width=cw_b)
-
-
 def dibujar_subtitulo_palabra_por_palabra(draw, w, h, texto_sub, progreso_tiempo):
     palabras = [p.upper() for p in texto_sub.split() if p.strip()]
     if not palabras:
@@ -662,9 +461,9 @@ def construir_video(tema):
             dur = obtener_duracion(mp3_path) + 0.25
             total_frames = int(math.ceil(dur * fps))
 
-            svg_base = esc.get("svg", "")
-            img_fondo = svg_a_imagen_pil(svg_base, w=720, h=1080)
-            accion = esc.get("accion", "caminando")
+            img_fondo = svg_a_imagen_pil(esc.get("svg_fondo", ""), w=720, h=1080, transparente=False)
+            img_pers = svg_a_imagen_pil(esc.get("svg_personajes", ""), w=720, h=1080, transparente=True)
+            movimiento = esc.get("movimiento", "hablar")
 
             frames_dir = os.path.join(trabajo, f"frames_{idx}")
             os.makedirs(frames_dir, exist_ok=True)
@@ -674,41 +473,44 @@ def construir_video(tema):
                 progreso_tiempo = min(1.0, f_i / max(1, int((dur - 0.20) * fps)))
 
                 frame = Image.new("RGB", (w, h), (22, 25, 32))
-                # Paneo/respiración suave de cámara cinematográfica
-                dy_cam = int(math.sin(t_anim * 2.2) * 5)
-                frame.paste(img_fondo, (0, dy_cam))
+
+                # Movimiento suave del fondo (paralaje)
+                bg_dx = int(-progreso_tiempo * 18)
+                bg_dy = int(math.sin(t_anim * 1.8) * 3)
+                frame.paste(img_fondo, (bg_dx, bg_dy))
+
+                # Animación dinámica de los personajes de época según el tipo de acción
+                if movimiento == "correr":
+                    px = int(-35 + progreso_tiempo * 95)
+                    py = -int(abs(math.sin(t_anim * 12.0)) * 16)
+                elif movimiento == "caminar":
+                    px = int(-25 + progreso_tiempo * 65)
+                    py = -int(abs(math.sin(t_anim * 7.0)) * 9)
+                elif movimiento == "saltar":
+                    px = int(math.sin(t_anim * 3.0) * 14)
+                    py = -int(abs(math.sin(t_anim * 5.5)) * 28)
+                elif movimiento == "acercar":
+                    escala = 1.0 + progreso_tiempo * 0.10
+                    nw, nh = int(720 * escala), int(1080 * escala)
+                    pers_frame = img_pers.resize((nw, nh), Image.Resampling.BILINEAR)
+                    px = -(nw - 720) // 2
+                    py = -(nh - 1080) - int(abs(math.sin(t_anim * 6.0)) * 6)
+                    frame.paste(pers_frame, (px, py), pers_frame)
+                else:
+                    px = int(math.sin(t_anim * 3.2) * 8)
+                    py = -int(abs(math.sin(t_anim * 6.5)) * 6)
+
+                if movimiento != "acercar":
+                    frame.paste(img_pers, (px, py), img_pers)
 
                 draw = ImageDraw.Draw(frame)
                 draw.rectangle([0, 1080, w, h], fill=(20, 23, 30))
                 draw.line([0, 1080, w, 1080], fill=(15, 17, 22), width=5)
 
-                if accion == "navegando":
-                    bx = int(230 + progreso_tiempo * 140)
-                    dibujar_barco_con_heroe(draw, bx=bx, by=945, t_anim=t_anim, emocion=esc.get("emocion", "feliz"), atado=False)
-                elif accion == "atado_mastil":
-                    dibujar_barco_con_heroe(draw, bx=340, by=945, t_anim=t_anim, emocion=esc.get("emocion", "sorprendido"), atado=True)
-                else:
-                    if accion in ("caminando", "corriendo"):
-                        cx_actor = int(140 + progreso_tiempo * 155)
-                    elif accion == "atacando":
-                        cx_actor = int(210 + math.sin(t_anim * 4.0) * 28)
-                    else:
-                        cx_actor = 215
-
-                    dibujar_personaje_actor(
-                        draw,
-                        cx=cx_actor,
-                        pies_y=960,
-                        emocion=esc.get("emocion", "pensando"),
-                        t_anim=t_anim,
-                        accion=accion,
-                        escala=1.08
-                    )
-
                 dibujar_cinta_superior(
                     draw,
                     w,
-                    esc.get("cinta", "ATENCIÓN"),
+                    esc.get("cinta", "HISTORIA"),
                     esc.get("color_cinta", "azul"),
                     min(1.0, progreso_tiempo * 3.0)
                 )
@@ -800,7 +602,7 @@ def proceso_manual_telegram(chat_id, tema):
     video_path = None
     try:
         motor = "Gemini API" if GEMINI_API_KEY else "respaldo IA"
-        enviar_mensaje(chat_id, f"Generando Short cinematográfico (~50s) con {motor} sobre: {tema}...")
+        enviar_mensaje(chat_id, f"Generando Short estilo @mrsiudi1 (~50s) con {motor} sobre: {tema}...")
         video_path, titulo, _ = construir_video(tema)
         enviar_video(chat_id, video_path, caption=titulo)
     except Exception as e:
@@ -814,7 +616,7 @@ def proceso_automatico_youtube(chat_id, tema):
     video_path = None
     try:
         if chat_id:
-            enviar_mensaje(chat_id, f"Auto-Short cinematográfico iniciado: {tema}")
+            enviar_mensaje(chat_id, f"Auto-Short estilo @mrsiudi1 iniciado: {tema}")
         video_path, titulo, desc = construir_video(tema)
         link_yt = subir_a_youtube(video_path, titulo, desc)
         if chat_id:
@@ -831,7 +633,7 @@ def proceso_automatico_youtube(chat_id, tema):
 @app.route("/", methods=["GET"])
 def home():
     return (
-        f"Bot SVG Cinematográfico activo (gemini_key={bool(GEMINI_API_KEY)}, cairosvg={TIENE_CAIROSVG}).",
+        f"Bot SVG Estilo @mrsiudi1 activo (gemini_key={bool(GEMINI_API_KEY)}, cairosvg={TIENE_CAIROSVG}).",
         200
     )
 
@@ -857,7 +659,7 @@ def webhook():
         argumento = partes[1].strip() if len(partes) > 1 else ""
 
         if comando == "/start":
-            enviar_mensaje(chat_id, f"Bot Gemini Cinematográfico listo. Tu Chat ID es: {chat_id}\nUsa /short [prompt] o /subir [prompt].")
+            enviar_mensaje(chat_id, f"Bot Estilo @mrsiudi1 listo. Tu Chat ID es: {chat_id}\nUsa /short [prompt] o /subir [prompt].")
         elif comando == "/short":
             tema = argumento or generar_tema_nuevo_ia()
             threading.Thread(target=proceso_manual_telegram, args=(chat_id, tema)).start()
