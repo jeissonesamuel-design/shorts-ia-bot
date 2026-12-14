@@ -11,6 +11,7 @@ import random
 import asyncio
 import threading
 import subprocess
+import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 import requests
 import edge_tts
@@ -32,7 +33,8 @@ BOT_TOKEN = os.environ.get("BOT_TOKEN", "9103296553:AAH8ZMBJbT-3_EMSBLKle9vWFNae
 TELEGRAM_API = f"https://api.telegram.org/bot{BOT_TOKEN}"
 DEFAULT_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "5932108293")
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
-MARCA_DE_AGUA = os.environ.get("WATERMARK_TEXT", "@unminutodeporques")
+# Vacío por defecto para que NO salga ninguna marca de agua ajena
+MARCA_DE_AGUA = os.environ.get("WATERMARK_TEXT", "").strip()
 
 CATEGORIAS_VIRALES = [
     "historias reales sorprendentes de países, eventos históricos y personajes únicos",
@@ -174,28 +176,31 @@ def generar_tema_nuevo_ia():
 
 def generar_guion_y_svgs_ia(tema):
     planos_validos = ["plano_medio", "plano_general", "primer_plano", "corte_subterraneo"]
-    movimientos_validos = ["zoom_in", "zoom_out", "pan_izq", "pan_der", "rebote"]
+    movimientos_validos = ["zoom_in", "zoom_out", "pan_izq", "pan_der"]
+    acciones_validas = ["caminar", "gesticular", "combatir", "conversar", "sorpresa", "remar"]
 
     prompt_guion = (
-        f"Eres director de animación y guionista de YouTube Shorts con la estética exacta de 'unminutodeporques' "
-        f"(ilustraciones vectoriales 2D limpias a pantalla completa 9:16 con cielos degradados, arquitectura detallada, "
-        f"personajes tipo stickman estilizados con cabeza blanca redonda, vestimenta completa de época, cabellos/barbas detallados, "
-        f"ojos blancos expresivos y cortes cinematográficos variados: planos generales, primeros planos de objetos/rostros y cortes subterráneos).\n"
+        f"Eres director de animación y guionista de YouTube Shorts animados en 2D (estilo ilustración vectorial limpia 9:16 "
+        f"con cielos degradados, escenarios detallados y múltiples personajes expresivos completamente vestidos según su época).\n"
         f"Crea una historia narrativa atrapante de 50 segundos (entre 130 y 145 palabras en total) sobre: '{tema}'.\n"
         f"Divide la historia en 8 escenas secuenciales (16-18 palabras cada una), variando los planos cinematográficos.\n"
+        f"REGLA DE PERSONAJES: Siempre que haya personas en la escena, incluye entre 2 y 3 personajes interactuando entre sí "
+        f"(ej: protagonista + compañeros, guardias, tripulantes, ciudadanos o rivales), todos COMPLETAMENTE VESTIDOS con prendas detalladas de su época.\n"
         f"Para cada escena define:\n"
         f"- 'plano': 'plano_medio' | 'plano_general' | 'primer_plano' | 'corte_subterraneo'\n"
-        f"- 'movimiento': 'zoom_in' | 'zoom_out' | 'pan_izq' | 'pan_der' | 'rebote'\n"
-        f"- 'fondo': Escenario completo de la época (ej: selva prehistórica con volcanes y dinosaurios; o ciudad moderna de 2012 con edificios; "
-        f"o interior con vitrina brillante; o terreno con corte subterráneo).\n"
-        f"- 'personajes': Personajes con su VESTIMENTA DE ÉPOCA exacta, peinados, expresiones faciales y objetos en mano "
-        f"(si es primer_plano de un objeto sin personas, deja 'ninguno').\n"
+        f"- 'movimiento': 'zoom_in' | 'zoom_out' | 'pan_izq' | 'pan_der'\n"
+        f"- 'accion': 'caminar' | 'gesticular' | 'combatir' | 'conversar' | 'sorpresa' | 'remar'\n"
+        f"- 'fondo': Escenario completo de la época sin personas.\n"
+        f"- 'personajes': Descripción de 2 a 3 personajes, sus poses dinámicas (corriendo, señalando, peleando, hablando), "
+        f"su VESTIMENTA COMPLETA (camisa/túnica con mangas, pantalón/falda, cinturón, calzado) y objetos en mano "
+        f"(solo si es primer_plano de un objeto sin personas, pon 'ninguno').\n"
         f"Devuelve SOLO JSON válido:\n"
         f'{{"titulo": "Título max 60 chars", "descripcion": "Descripción corta", '
         f'"escenas": [{{"texto": "Frase narrada de 16 a 18 palabras", "plano": "plano_medio|plano_general|primer_plano|corte_subterraneo", '
-        f'"movimiento": "zoom_in|zoom_out|pan_izq|pan_der|rebote", '
+        f'"movimiento": "zoom_in|zoom_out|pan_izq|pan_der", '
+        f'"accion": "caminar|gesticular|combatir|conversar|sorpresa|remar", '
         f'"fondo": "Descripción detallada del escenario y época sin personajes", '
-        f'"personajes": "Descripción detallada de los personajes con ropa de época, rostro y objetos, o ninguno"}}]}}'
+        f'"personajes": "Descripción de 2-3 personajes vestidos completamente, sus poses y acciones, o ninguno"}}]}}'
     )
 
     respuesta = llamar_ia_texto(prompt_guion, json_mode=True, timeout=65)
@@ -209,14 +214,17 @@ def generar_guion_y_svgs_ia(tema):
             esc["plano"] = "plano_medio"
         if esc.get("movimiento") not in movimientos_validos:
             esc["movimiento"] = "zoom_in"
+        if esc.get("accion") not in acciones_validas:
+            esc["accion"] = "gesticular"
 
     def construir_capas_escena(esc_item):
         desc_fondo = esc_item.get("fondo") or esc_item.get("texto", tema)
         desc_pers = esc_item.get("personajes", "ninguno")
         plano = esc_item.get("plano", "plano_medio")
+        accion = esc_item.get("accion", "gesticular")
         esc_item["svg_fondo"] = pedir_svg_fondo_ia(tema, desc_fondo, plano)
         if desc_pers and desc_pers.strip().lower() not in ("ninguno", "none", "ninguna", ""):
-            esc_item["svg_personajes"] = pedir_svg_personajes_ia(tema, desc_pers, desc_fondo, plano)
+            esc_item["svg_personajes"] = pedir_svg_personajes_ia(tema, desc_pers, desc_fondo, plano, accion)
         else:
             esc_item["svg_personajes"] = None
 
@@ -249,19 +257,19 @@ def pedir_svg_fondo_ia(tema, descripcion_fondo, plano):
     }.get(plano, "Encuadre limpio con horizonte en y=920.")
 
     prompt = (
-        f"Dibuja el ESCENARIO DE FONDO a pantalla completa vertical (720x1280) en SVG 2D vectorial limpio, "
-        f"con la estética visual exacta de 'unminutodeporques' para '{tema}': {descripcion_fondo}.\n"
+        f"Dibuja el ESCENARIO DE FONDO a pantalla completa vertical (720x1280) en SVG 2D vectorial limpio "
+        f"para '{tema}': {descripcion_fondo}.\n"
         f"TIPO DE PLANO: {guia_plano}\n"
         f"ESTILO Y REGLAS:\n"
         f"1. Responde SOLO con XML válido <svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 720 1280' width='720' height='1280'>...</svg>.\n"
         f"2. Usa degradados suaves (<linearGradient>) en cielos/luces y colores hexadecimales (#RRGGBB) con contornos limpios (#181A20, stroke-width='3' o '4').\n"
-        f"3. Ambienta fielmente la época y lugar (dinosaurios y volcanes si es prehistoria; edificios y autos si es moderno; arquitectura antigua si es histórico).\n"
-        f"4. NO dibujes figuras humanas ni texto largo (solo se permiten rótulos muy cortos si son parte de un cartel del escenario)."
+        f"3. Ambienta fielmente la época y lugar.\n"
+        f"4. NO dibujes figuras humanas ni texto."
     )
     for intento in range(2):
         try:
             resp = llamar_ia_texto(prompt, json_mode=False, timeout=55)
-            svg_limpio = sanitizar_svg(resp, descripcion_fondo, permitir_texto=(plano == "primer_plano"))
+            svg_limpio = sanitizar_svg(resp, descripcion_fondo, permitir_texto=False)
             if TIENE_CAIROSVG:
                 cairosvg.svg2png(bytestring=svg_limpio.encode("utf-8"), output_width=360, output_height=640)
             return svg_limpio
@@ -270,25 +278,24 @@ def pedir_svg_fondo_ia(tema, descripcion_fondo, plano):
     return generar_svg_fondo_respaldo()
 
 
-def pedir_svg_personajes_ia(tema, descripcion_personajes, contexto_fondo, plano):
+def pedir_svg_personajes_ia(tema, descripcion_personajes, contexto_fondo, plano, accion):
     zona_y = "y=580 a y=840 (dentro de la cámara subterránea)" if plano == "corte_subterraneo" else "pies apoyados en y=920 (altura y=460 a y=920)"
     prompt = (
-        f"Dibuja ÚNICAMENTE LOS PERSONAJES Y SUS OBJETOS EN MANO en SVG 2D con FONDO 100% TRANSPARENTE (720x1280), "
-        f"imitando exactamente el diseño de personajes de 'unminutodeporques' para '{tema}' (escenario: {contexto_fondo}): {descripcion_personajes}.\n"
-        f"DISEÑO EXACTO DE LOS PERSONAJES:\n"
-        f"- Cabeza redonda grande blanca (#FFFFFF) con contorno negro (#181A20, stroke-width='4'), orejas redondeadas a los lados, "
-        f"peinado/barba/sombrero detallado de su época y ojos blancos expresivos con pupilas negras y cejas marcadas.\n"
-        f"- Cuerpo estilizado vestido con ROPA COMPLETA DE ÉPOCA (ej: pieles prehistóricas con manchas, pijamas a rayas, suéter con bufanda, "
-        f"trajes con corbata, batas, armaduras o túnicas), más brazos y piernas delgadas negras (#181A20, stroke-width='6', stroke-linecap='round') con zapatos ovalados.\n"
-        f"- Ubícalos en {zona_y}, zona horizontal x=120 a x=600.\n"
-        f"REGLAS TÉCNICAS:\n"
-        f"1. Responde SOLO con XML válido <svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 720 1280' width='720' height='1280'>...</svg>.\n"
-        f"2. FONDO TRANSPARENTE: No dibujes cielo, suelo ni rectángulos de fondo.\n"
-        f"3. Usa SOLO colores hexadecimales (#RRGGBB). NUNCA hsl(), rgb(), '&' ni etiquetas <text>."
+        f"Dibuja ENTRE 2 Y 3 PERSONAJES INTERACTUANDO EN ACCIÓN ('{accion}') en SVG 2D con FONDO 100% TRANSPARENTE (720x1280) "
+        f"para '{tema}' (escenario: {contexto_fondo}): {descripcion_personajes}.\n"
+        f"REQUISITOS OBLIGATORIOS DE DISEÑO Y VESTIMENTA:\n"
+        f"1. MÚLTIPLES PERSONAJES: Dibuja al menos 2 personajes distintos (por ejemplo x=230 y x=490) mirándose, caminando, peleando o usando objetos.\n"
+        f"2. ROPA COMPLETA Y DETALLADA (NUNCA figuras desnudas ni simples rectángulos): Cada personaje debe llevar torso con camisa/túnica/armadura con mangas y cuello, "
+        f"cinturón o faja, pantalones o falda larga de época, y calzado visible, además de peinado/barba/casco y expresiones faciales distintas.\n"
+        f"3. ESTRUCTURA PARA ANIMACIÓN ARTICULADA: Agrupa cada personaje en <g id='personaje_1'>, <g id='personaje_2'> (y <g id='personaje_3'> si hay 3). "
+        f"Dentro de cada personaje agrupa sus partes móviles con IDs exactos: <g id='cabeza_1'>, <g id='brazo_izq_1'>, <g id='brazo_der_1'> (y <g id='cabeza_2'>, <g id='brazo_izq_2'>, <g id='brazo_der_2'>).\n"
+        f"4. Ubícalos en {zona_y}, zona horizontal x=110 a x=610.\n"
+        f"5. Responde SOLO con XML válido <svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 720 1280' width='720' height='1280'>...</svg>.\n"
+        f"6. FONDO TRANSPARENTE: No dibujes cielo, suelo ni rectángulos de fondo. Usa SOLO colores hexadecimales (#RRGGBB). NUNCA <text>."
     )
     for intento in range(2):
         try:
-            resp = llamar_ia_texto(prompt, json_mode=False, timeout=60)
+            resp = llamar_ia_texto(prompt, json_mode=False, timeout=65)
             svg_limpio = sanitizar_svg(resp, descripcion_personajes, permitir_texto=False)
             if TIENE_CAIROSVG:
                 cairosvg.svg2png(bytestring=svg_limpio.encode("utf-8"), output_width=360, output_height=640)
@@ -314,6 +321,69 @@ def sanitizar_svg(svg_raw, frase_contexto="", permitir_texto=False):
     if "viewBox=" not in svg:
         svg = svg.replace("<svg", "<svg viewBox='0 0 720 1280'", 1)
     return svg
+
+
+def animar_svg_personajes(svg_codigo, t_anim, progreso, accion):
+    """Aplica movimiento articulado real por partes (brazos, cabeza y desplazamiento) sin saltos rígidos."""
+    if not svg_codigo:
+        return None
+    try:
+        ET.register_namespace("", "http://www.w3.org/2000/svg")
+        root = ET.fromstring(svg_codigo)
+
+        # Velocidad y amplitud según la acción narrativa
+        freq = 5.5 if accion in ("caminar", "combatir", "remar") else 3.2
+        amp_brazo = 14.0 if accion in ("combatir", "gesticular", "remar") else 8.0
+        amp_cabeza = 4.5
+
+        for elem in root.iter():
+            gid = (elem.attrib.get("id") or "").lower()
+            if not gid:
+                continue
+
+            prev = elem.attrib.get("transform", "").strip()
+
+            if gid.startswith("personaje_"):
+                idx = 2 if "2" in gid else (3 if "3" in gid else 1)
+                fase = idx * 1.4
+                if accion == "caminar":
+                    dx = ((progreso - 0.5) * 46.0) * (1 if idx != 2 else -1)
+                    inclinacion = math.sin(t_anim * freq + fase) * 2.2
+                    nuevo_tf = f"translate({dx:.1f}, 0) rotate({inclinacion:.2f} 360 880)"
+                elif accion == "combatir":
+                    dx = math.sin(t_anim * 4.5 + fase) * 14.0
+                    inclinacion = math.sin(t_anim * 4.5 + fase) * 3.5
+                    nuevo_tf = f"translate({dx:.1f}, 0) rotate({inclinacion:.2f} 360 860)"
+                else:
+                    # Balanceo natural del torso sin despegar los pies del suelo
+                    inclinacion = math.sin(t_anim * 2.4 + fase) * 1.8
+                    nuevo_tf = f"rotate({inclinacion:.2f} 360 910)"
+                elem.attrib["transform"] = f"{nuevo_tf} {prev}".strip()
+
+            elif "cabeza" in gid:
+                fase = 1.2 if "2" in gid else 0.0
+                ang = math.sin(t_anim * (freq * 1.1) + fase) * amp_cabeza
+                cx = "480" if "2" in gid else "260"
+                nuevo_tf = f"rotate({ang:.2f} {cx} 590)"
+                elem.attrib["transform"] = f"{nuevo_tf} {prev}".strip()
+
+            elif "brazo_izq" in gid:
+                fase = 1.1 if "2" in gid else 0.0
+                ang = math.sin(t_anim * freq + fase) * amp_brazo
+                cx = "450" if "2" in gid else "240"
+                nuevo_tf = f"rotate({ang:.2f} {cx} 670)"
+                elem.attrib["transform"] = f"{nuevo_tf} {prev}".strip()
+
+            elif "brazo_der" in gid:
+                fase = 1.1 if "2" in gid else 0.0
+                ang = -math.sin(t_anim * freq + fase) * amp_brazo
+                cx = "510" if "2" in gid else "290"
+                nuevo_tf = f"rotate({ang:.2f} {cx} 670)"
+                elem.attrib["transform"] = f"{nuevo_tf} {prev}".strip()
+
+        return ET.tostring(root, encoding="unicode")
+    except Exception:
+        return svg_codigo
 
 
 def svg_a_imagen_pil(svg_codigo, w=720, h=1280, transparente=False):
@@ -375,6 +445,7 @@ def cargar_fuente(tam):
 
 
 def dibujar_marca_agua(draw, w, t_anim):
+    # Solo se dibuja si el usuario definió WATERMARK_TEXT explícitamente
     if not MARCA_DE_AGUA:
         return
     font = cargar_fuente(23)
@@ -385,7 +456,7 @@ def dibujar_marca_agua(draw, w, t_anim):
     draw.text((x, y), MARCA_DE_AGUA, font=font, fill=(235, 240, 250))
 
 
-def dibujar_subtitulo_estilo_referencia(draw, w, h, texto_sub, progreso_tiempo):
+def dibujar_subtitulo_limpio(draw, w, h, texto_sub, progreso_tiempo):
     palabras = [p for p in texto_sub.split() if p.strip()]
     if not palabras:
         return
@@ -397,13 +468,11 @@ def dibujar_subtitulo_estilo_referencia(draw, w, h, texto_sub, progreso_tiempo):
     tx = (w - tw) / 2
     ty = 1015
 
-    # Contorno negro grueso estilo @unminutodeporques
     for dx in range(-5, 6):
         for dy in range(-5, 6):
             if dx * dx + dy * dy <= 28:
                 draw.text((tx + dx, ty + dy), palabra, font=font, fill=(12, 14, 18))
 
-    # Resaltado amarillo dorado en palabras clave/largas o finales
     palabra_limpia = re.sub(r"[^\wáéíóúÁÉÍÓÚñÑ]", "", palabra)
     es_clave = (len(palabra_limpia) >= 6) or (idx == len(palabras) - 1)
     color_txt = (255, 204, 38) if es_clave else (255, 255, 255)
@@ -428,20 +497,25 @@ def construir_video(tema):
             dur = obtener_duracion(mp3_path) + 0.25
             total_frames = int(math.ceil(dur * fps))
 
-            # Renderizamos en alta resolución para hacer zooms/paneos nítidos sin pixelar
             img_fondo = svg_a_imagen_pil(esc.get("svg_fondo", ""), w=800, h=1422, transparente=False)
-            svg_pers = esc.get("svg_personajes")
-            img_pers = svg_a_imagen_pil(svg_pers, w=800, h=1422, transparente=True) if svg_pers else None
+            svg_pers_base = esc.get("svg_personajes")
             movimiento = esc.get("movimiento", "zoom_in")
+            accion = esc.get("accion", "gesticular")
 
             frames_dir = os.path.join(trabajo, f"frames_{idx}")
             os.makedirs(frames_dir, exist_ok=True)
+
+            # Renderizamos personajes articulados a 12 FPS efectivos (reutilizando cada 2 frames) para mantener alta velocidad en Render
+            img_pers_cache = None
 
             for f_i in range(total_frames):
                 t_anim = f_i / fps
                 progreso = min(1.0, f_i / max(1, int((dur - 0.20) * fps)))
 
-                # Cámara cinematográfica suave (zoom_in, zoom_out, pan_izq, pan_der)
+                if svg_pers_base and (f_i % 2 == 0 or img_pers_cache is None):
+                    svg_animado = animar_svg_personajes(svg_pers_base, t_anim, progreso, accion)
+                    img_pers_cache = svg_a_imagen_pil(svg_animado, w=800, h=1422, transparente=True)
+
                 if movimiento == "zoom_in":
                     escala_cam = 1.0 + progreso * 0.09
                     cx_off, cy_off = 0, 0
@@ -452,14 +526,10 @@ def construir_video(tema):
                     escala_cam = 1.06
                     cx_off = int((0.5 - progreso) * 44)
                     cy_off = 0
-                elif movimiento == "pan_der":
+                else:
                     escala_cam = 1.06
                     cx_off = int((progreso - 0.5) * 44)
                     cy_off = 0
-                else:
-                    escala_cam = 1.03
-                    cx_off = 0
-                    cy_off = int(math.sin(t_anim * 4.0) * 6)
 
                 nw, nh = int(w * escala_cam), int(h * escala_cam)
                 fondo_frame = img_fondo.resize((nw, nh), Image.Resampling.BILINEAR)
@@ -469,14 +539,14 @@ def construir_video(tema):
                 frame = Image.new("RGB", (w, h), (18, 22, 32))
                 frame.paste(fondo_frame, (fx, fy))
 
-                if img_pers is not None:
-                    pers_frame = img_pers.resize((nw, nh), Image.Resampling.BILINEAR)
-                    rebote_y = -int(abs(math.sin(t_anim * 7.5)) * (10 if movimiento == "rebote" else 4))
-                    frame.paste(pers_frame, (fx, fy + rebote_y), pers_frame)
+                if img_pers_cache is not None:
+                    pers_frame = img_pers_cache.resize((nw, nh), Image.Resampling.BILINEAR)
+                    # Pies fijos en el suelo (sin saltos verticales artificiales)
+                    frame.paste(pers_frame, (fx, fy), pers_frame)
 
                 draw = ImageDraw.Draw(frame)
                 dibujar_marca_agua(draw, w, t_anim)
-                dibujar_subtitulo_estilo_referencia(draw, w, h, esc["texto"], progreso)
+                dibujar_subtitulo_limpio(draw, w, h, esc["texto"], progreso)
                 frame.save(os.path.join(frames_dir, f"f_{f_i:05d}.jpg"), quality=88)
 
             clip_mp4 = os.path.join(trabajo, f"clip_{idx}.mp4")
@@ -595,7 +665,7 @@ def proceso_automatico_youtube(chat_id, tema):
 @app.route("/", methods=["GET"])
 def home():
     return (
-        f"Bot Animación 2D Cinematográfica activo (gemini_key={bool(GEMINI_API_KEY)}, cairosvg={TIENE_CAIROSVG}).",
+        f"Bot Animación 2D Articulada activo (gemini_key={bool(GEMINI_API_KEY)}, cairosvg={TIENE_CAIROSVG}).",
         200
     )
 
