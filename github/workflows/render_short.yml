@@ -1,0 +1,53 @@
+name: Renderizar Short 1080p
+
+on:
+  workflow_dispatch:
+    inputs:
+      chat_id:
+        description: 'ID de chat de Telegram'
+        required: true
+      tema:
+        description: 'Tema del Short'
+        required: false
+        default: ''
+      estilo:
+        description: 'Estilo visual (low_poly, clay, auto)'
+        required: false
+        default: 'auto'
+      subir_yt:
+        description: 'Subir a YouTube (true/false)'
+        required: false
+        default: 'false'
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Instalar Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Instalar FFmpeg y dependencias
+        run: |
+          sudo apt-get update && sudo apt-get install -y ffmpeg fonts-dejavu-core
+          pip install --upgrade pip
+          pip install requests edge-tts pillow google-api-python-client google-auth
+
+      - name: Generar y enviar Short Full HD
+        env:
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          WATERMARK_TEXT: ${{ secrets.WATERMARK_TEXT }}
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+          INPUT_CHAT_ID: ${{ github.event.inputs.chat_id }}
+          INPUT_TEMA: ${{ github.event.inputs.tema }}
+          INPUT_ESTILO: ${{ github.event.inputs.estilo }}
+          INPUT_SUBIR_YT: ${{ github.event.inputs.subir_yt }}
+        run: python generar_short.py
