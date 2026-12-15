@@ -15,7 +15,7 @@ from concurrent.futures import ThreadPoolExecutor
 import requests
 import edge_tts
 from flask import Flask, request, jsonify
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, ImageEnhance
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload
@@ -121,7 +121,7 @@ def llamar_gemini(prompt, json_mode=False, timeout=95):
         payload = {
             "contents": [{"parts": [{"text": prompt}]}],
             "generationConfig": {
-                "temperature": 0.78,
+                "temperature": 0.8,
                 "maxOutputTokens": 8192
             }
         }
@@ -203,24 +203,26 @@ def generar_guion_y_svgs_ia(tema):
         "armadura_guerrero", "tunica_antigua", "astronauta_traje"
     ]
     accesorios_validos = ["ninguno", "gafas", "corona", "barba", "casco", "sombrero", "pelo_largo"]
-    movimientos_validos = ["zoom_in", "zoom_out", "pan_izq", "pan_der", "fijo"]
+    movimientos_validos = ["zoom_punch", "zoom_in", "zoom_out", "pan_izq", "pan_der", "fijo"]
 
     prompt_guion = (
-        f"Eres director de animación y guionista de YouTube Shorts al estilo visual de 'unminutodeporques'.\n"
-        f"Crea una historia narrativa atrapante de ~56 segundos (entre 165 y 185 palabras en total) sobre: '{tema}'.\n"
+        f"Eres director de animación y guionista viral de YouTube Shorts al estilo exacto de 'unminutodeporques'.\n"
+        f"Crea una historia narrativa adictiva de ~56 segundos (entre 165 y 185 palabras en total) sobre: '{tema}'.\n"
         f"Divide la historia en exactamente 9 escenas secuenciales (18 a 21 palabras cada una) manteniendo CONSISTENCIA TOTAL.\n"
-        f"REGLAS ESTRICTAS:\n"
-        f"1. 'escenario_base': Lugar principal limpio donde ocurre esta historia (arquitectura, paisaje, colores).\n"
-        f"2. 'protagonista' y 'antagonista': Vestuario, colores hex, arquetipo ({arquetipos_validos}) y accesorio ({accesorios_validos}) 100% acordes al tema.\n"
-        f"3. En cada escena incluye:\n"
+        f"REGLAS DE RETENCIÓN VIRAL OBLIGATORIAS:\n"
+        f"1. GANCHO (Escena 1): Empieza en las primeras 8 palabras con una contradicción impactante, pregunta directa o dato imposible (PROHIBIDO empezar con 'Hoy te cuento' o 'Había una vez'). Usa movimiento 'zoom_punch'.\n"
+        f"2. BUCLE INFINITO (Escena 9): La última frase debe conectar gramaticalmente con el inicio de la Escena 1 para formar un loop perfecto.\n"
+        f"3. 'escenario_base': Lugar principal limpio donde ocurre esta historia (arquitectura, paisaje, colores).\n"
+        f"4. 'protagonista' y 'antagonista': Vestuario, colores hex, arquetipo ({arquetipos_validos}) y accesorio ({accesorios_validos}) 100% acordes al tema.\n"
+        f"5. En cada escena incluye:\n"
         f"   - 'texto': Frase narrada de 18 a 21 palabras exactas.\n"
         f"   - 'accion': Elige la acción exacta entre: {acciones_validas}.\n"
         f"   - 'objeto_mano': Objeto en mano entre: {objetos_mano_validos}.\n"
         f"   - 'efecto': Partículas ambientales en vivo entre: {efectos_validos}.\n"
-        f"   - 'movimiento': 'zoom_in' | 'zoom_out' | 'pan_izq' | 'pan_der' | 'fijo'.\n"
+        f"   - 'movimiento': 'zoom_punch' | 'zoom_in' | 'zoom_out' | 'pan_izq' | 'pan_der' | 'fijo'.\n"
         f"   - 'detalle_fondo': Qué se ve en el paisaje/pared de fondo en esta escena (sin flechas ni diagramas).\n"
         f"Devuelve SOLO JSON válido:\n"
-        f'{{"titulo": "Título max 60 chars", "descripcion": "Descripción corta", '
+        f'{{"titulo": "Título gancho max 58 chars", "descripcion": "Descripción corta", '
         f'"escenario_base": "...", '
         f'"protagonista": {{"ropa": "#2563EB", "detalle": "#FACC15", "pelo": "#5C3A21", "zapatos": "#1E293B", "arquetipo": "normal", "accesorio": "ninguno"}}, '
         f'"antagonista": {{"ropa": "#7F1D1D", "detalle": "#FACC15", "pelo": "#1E293B", "zapatos": "#1E293B", "arquetipo": "traje_elegante", "accesorio": "gafas"}}, '
@@ -240,7 +242,7 @@ def generar_guion_y_svgs_ia(tema):
         if p_obj.get("accesorio") not in accesorios_validos:
             p_obj["accesorio"] = "ninguno"
 
-    for esc in escenas:
+    for idx_e, esc in enumerate(escenas):
         if esc.get("accion") not in acciones_validas:
             esc["accion"] = "señalar_debatir"
         if esc.get("objeto_mano") not in objetos_mano_validos:
@@ -248,7 +250,9 @@ def generar_guion_y_svgs_ia(tema):
         if esc.get("efecto") not in efectos_validos:
             esc["efecto"] = "ninguno"
         if esc.get("movimiento") not in movimientos_validos:
-            esc["movimiento"] = "zoom_in"
+            esc["movimiento"] = "zoom_punch" if idx_e == 0 else "zoom_in"
+        if idx_e == 0:
+            esc["movimiento"] = "zoom_punch"
 
     escenario_base = data.get("escenario_base", tema)
 
@@ -759,7 +763,7 @@ def dibujar_personaje_suelo(draw, suelo_y, colores, t_anim, progreso, modo="flex
     dibujar_cabeza_25d(draw, hombro_x + 62, hombro_y - 14, 62, pelo, expresion="esfuerzo", t_anim=t_anim)
 
 
-def renderizar_escena_articulada(img_fondo, esc, guion, t_anim, progreso, w=720, h=1280):
+def renderizar_escena_articulada(img_fondo, esc, guion, t_anim, progreso, f_i=0, w=720, h=1280):
     accion = esc.get("accion", "señalar_debatir")
     objeto = esc.get("objeto_mano", "ninguno")
     efecto = esc.get("efecto", "ninguno")
@@ -786,26 +790,36 @@ def renderizar_escena_articulada(img_fondo, esc, guion, t_anim, progreso, w=720,
     colores_sec1 = {"ropa": (217, 119, 6), "detalle": (146, 64, 14), "pelo": (55, 40, 30), "zapatos": (30, 41, 59), "arquetipo": "normal", "accesorio": "ninguno"}
     colores_sec2 = {"ropa": (21, 128, 61), "detalle": (20, 83, 45), "pelo": (75, 45, 30), "zapatos": (30, 41, 59), "arquetipo": "normal", "accesorio": "ninguno"}
 
-    if movimiento == "zoom_in":
-        escala = 1.0 + progreso * 0.08
+    if movimiento == "zoom_punch":
+        golpe = min(1.0, progreso * 4.5)
+        escala = 1.0 + golpe * 0.14
         cx_off = 0
+        cy_off = int(golpe * 28)
+    elif movimiento == "zoom_in":
+        escala = 1.0 + progreso * 0.09
+        cx_off = 0
+        cy_off = 0
     elif movimiento == "zoom_out":
-        escala = 1.08 - progreso * 0.08
+        escala = 1.09 - progreso * 0.09
         cx_off = 0
+        cy_off = 0
     elif movimiento == "pan_izq":
-        escala = 1.05
-        cx_off = int((0.5 - progreso) * 34)
+        escala = 1.06
+        cx_off = int((0.5 - progreso) * 38)
+        cy_off = 0
     elif movimiento == "pan_der":
-        escala = 1.05
-        cx_off = int((progreso - 0.5) * 34)
+        escala = 1.06
+        cx_off = int((progreso - 0.5) * 38)
+        cy_off = 0
     else:
         escala = 1.0
         cx_off = 0
+        cy_off = 0
 
     lienzo = img_fondo.copy()
     draw = ImageDraw.Draw(lienzo, "RGBA")
     suelo_y = 930
-    entrada = int((1.0 - min(1.0, progreso * 2.5)) * 90)
+    entrada = int((1.0 - min(1.0, progreso * 2.8)) * 95)
 
     if accion == "caminar_grupo":
         dx_walk = int((progreso - 0.5) * 60)
@@ -863,27 +877,59 @@ def renderizar_escena_articulada(img_fondo, esc, guion, t_anim, progreso, w=720,
         dibujar_personaje_25d(draw, 545, suelo_y, colores_sec2, t_anim, progreso, modo="debatir", fase=1.2, mirar_izq=True)
         dibujar_personaje_25d(draw, 360, suelo_y, colores_prot, t_anim, progreso, modo="victoria", fase=0.0)
 
-    else:  # señalar_debatir / empujar_esfuerzo
+    else:
         dibujar_personaje_25d(draw, 225 - entrada, suelo_y, colores_prot, t_anim, progreso, modo="debatir", objeto=objeto, fase=0.0)
         dibujar_personaje_25d(draw, 505 + entrada, suelo_y, colores_ant, t_anim, progreso, modo="debatir", fase=1.0, mirar_izq=True)
 
     dibujar_efectos_ambientales(draw, w, h, efecto, t_anim)
 
-    if escala != 1.0 or cx_off != 0:
+    if escala != 1.0 or cx_off != 0 or cy_off != 0:
         nw, nh = int(w * escala), int(h * escala)
         escalado = lienzo.resize((nw, nh), Image.Resampling.BILINEAR)
         fx = -(nw - w) // 2 + cx_off
-        fy = -(nh - h) // 2
+        fy = -(nh - h) // 2 + cy_off
         frame = Image.new("RGB", (w, h), (18, 22, 32))
         frame.paste(escalado, (fx, fy))
-        return frame
+    else:
+        frame = lienzo
 
-    return lienzo
+    if f_i < 3:
+        brillo = 1.25 - (f_i * 0.08)
+        frame = ImageEnhance.Brightness(frame).enhance(brillo)
+
+    return frame
 
 
 async def sintetizar_tts(texto, salida_mp3):
-    communicate = edge_tts.Communicate(texto, "es-ES-AlvaroNeural", rate="+3%")
+    communicate = edge_tts.Communicate(texto, "es-ES-AlvaroNeural", rate="+4%")
     await communicate.save(salida_mp3)
+
+
+def generar_sfx_escena(ruta_wav, duracion_seg, tipo_sfx="whoosh"):
+    sample_rate = 22050
+    total_samples = int(sample_rate * duracion_seg)
+    rng = random.Random(42)
+    with wave.open(ruta_wav, "w") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sample_rate)
+        frames = bytearray()
+        for i in range(total_samples):
+            t = i / sample_rate
+            val = 0.0
+            if t < 0.28:
+                env = math.sin(math.pi * (t / 0.28))
+                ruido = rng.uniform(-1.0, 1.0)
+                val += ruido * env * 1350
+            if tipo_sfx == "impact" and t < 0.42:
+                env_imp = math.exp(-t * 9.5)
+                freq_imp = 95.0 * math.exp(-t * 4.0) + 36.0
+                val += math.sin(2 * math.pi * freq_imp * t) * env_imp * 3400
+            elif tipo_sfx == "sparkle" and t < 0.45:
+                env_sp = math.exp(-t * 7.0)
+                val += (math.sin(2 * math.pi * 880 * t) + 0.5 * math.sin(2 * math.pi * 1320 * t)) * env_sp * 1100
+            frames.extend(struct.pack("<h", max(-32767, min(32767, int(val)))))
+        wf.writeframes(frames)
 
 
 def generar_ambiente_wav(ruta_wav, duracion_seg):
@@ -896,9 +942,9 @@ def generar_ambiente_wav(ruta_wav, duracion_seg):
         frames = bytearray()
         for i in range(total_samples):
             t = i / sample_rate
-            pulso = 0.5 + 0.5 * math.sin(2 * math.pi * 1.1 * t)
+            pulso = 0.5 + 0.5 * math.sin(2 * math.pi * 1.15 * t)
             onda = math.sin(2 * math.pi * 65.4 * t) * 0.55 + math.sin(2 * math.pi * 98.0 * t) * 0.45
-            val = int(onda * pulso * 720)
+            val = int(onda * pulso * 680)
             frames.extend(struct.pack("<h", max(-32767, min(32767, val))))
         wf.writeframes(frames)
 
@@ -943,7 +989,7 @@ def dibujar_subtitulo_limpio(draw, w, h, texto_sub, progreso_tiempo):
     idx = min(len(palabras) - 1, int(progreso_tiempo * len(palabras)))
     palabra = palabras[idx]
 
-    font = cargar_fuente(60)
+    font = cargar_fuente(62)
     tw = draw.textlength(palabra, font=font)
     tx = (w - tw) / 2
     ty = 1015
@@ -981,6 +1027,17 @@ def construir_video(tema):
             dur = obtener_duracion(mp3_path) + 0.35
             total_frames = int(math.ceil(dur * fps))
 
+            accion_actual = esc.get("accion", "")
+            if idx == 0 or accion_actual in ("luchar_choque", "caer_rodillas", "abrir_brazos_poder"):
+                tipo_sfx = "impact"
+            elif accion_actual in ("celebrar_salto", "victoria_brazos", "alzar_objeto"):
+                tipo_sfx = "sparkle"
+            else:
+                tipo_sfx = "whoosh"
+
+            sfx_wav = os.path.join(trabajo, f"sfx_{idx}.wav")
+            generar_sfx_escena(sfx_wav, dur, tipo_sfx=tipo_sfx)
+
             img_fondo = svg_a_imagen_pil(esc.get("svg_fondo", ""), w=w, h=h)
 
             frames_dir = os.path.join(trabajo, f"frames_{idx}")
@@ -990,7 +1047,7 @@ def construir_video(tema):
                 t_anim = f_i / fps
                 progreso = min(1.0, f_i / max(1, int((dur - 0.25) * fps)))
 
-                frame = renderizar_escena_articulada(img_fondo, esc, guion, t_anim, progreso, w=w, h=h)
+                frame = renderizar_escena_articulada(img_fondo, esc, guion, t_anim, progreso, f_i=f_i, w=w, h=h)
                 draw = ImageDraw.Draw(frame)
                 dibujar_marca_agua(draw, w, t_anim)
                 dibujar_subtitulo_limpio(draw, w, h, esc["texto"], progreso)
@@ -1001,7 +1058,9 @@ def construir_video(tema):
                 "ffmpeg", "-y", "-framerate", str(fps),
                 "-i", os.path.join(frames_dir, "f_%05d.jpg"),
                 "-i", mp3_path,
-                "-af", "apad=pad_dur=0.35",
+                "-i", sfx_wav,
+                "-filter_complex", "[1:a]apad=pad_dur=0.35[v];[v][2:a]amix=inputs=2:duration=first:dropout_transition=1[aout]",
+                "-map", "0:v", "-map", "[aout]",
                 "-t", f"{dur:.3f}",
                 "-c:v", "libx264", "-preset", "ultrafast", "-crf", "24", "-pix_fmt", "yuv420p",
                 "-c:a", "aac", "-b:a", "128k", clip_mp4
@@ -1113,7 +1172,7 @@ def proceso_automatico_youtube(chat_id, tema):
 @app.route("/", methods=["GET"])
 def home():
     return (
-        f"Bot Animación 2.5D Limpia activo (gemini_key={bool(GEMINI_API_KEY)}, cairosvg={TIENE_CAIROSVG}).",
+        f"Bot Animación 2.5D Definitivo activo (gemini_key={bool(GEMINI_API_KEY)}, cairosvg={TIENE_CAIROSVG}).",
         200
     )
 
