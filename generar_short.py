@@ -34,6 +34,30 @@ CATEGORIAS_VIRALES = [
     "supervivencia extrema, hazañas humanas y momentos límite de la historia"
 ]
 
+ESQUEMA_GUION = {
+    "type": "OBJECT",
+    "properties": {
+        "titulo": {"type": "STRING"},
+        "descripcion": {"type": "STRING"},
+        "personaje_fijo": {"type": "STRING"},
+        "escenas": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "properties": {
+                    "texto": {"type": "STRING"},
+                    "prompt_imagen": {"type": "STRING"},
+                    "movimiento": {"type": "STRING"},
+                    "efecto": {"type": "STRING"},
+                    "sfx": {"type": "STRING"}
+                },
+                "required": ["texto", "prompt_imagen", "movimiento", "efecto", "sfx"]
+            }
+        }
+    },
+    "required": ["titulo", "descripcion", "personaje_fijo", "escenas"]
+}
+
 
 def enviar_mensaje(chat_id, texto):
     if not chat_id or not BOT_TOKEN:
@@ -61,34 +85,24 @@ def enviar_video(chat_id, ruta_video, caption=""):
         print("Error Telegram video:", e)
 
 
-def limpiar_json_ia(texto_crudo):
-    texto_crudo = texto_crudo.strip()
-    texto_crudo = re.sub(r"^```(?:json)?\s*", "", texto_crudo)
-    texto_crudo = re.sub(r"\s*```$", "", texto_crudo)
-    bloque = re.search(r"\{.*\}", texto_crudo, re.DOTALL)
-    candidato = bloque.group(0) if bloque else texto_crudo
-    try:
-        return json.loads(candidato)
-    except json.JSONDecodeError:
-        candidato_limpio = re.sub(r",\s*([\]}])", r"\1", candidato)
-        return json.loads(candidato_limpio)
-
-
-def llamar_gemini(prompt, json_mode=False, timeout=60):
+def llamar_gemini(prompt, schema=None, timeout=60):
     if not GEMINI_API_KEY:
         raise RuntimeError("GEMINI_API_KEY no configurada en GitHub Secrets.")
 
-    modelos = ["gemini-2.5-flash-lite", "gemini-3.5-flash-lite", "gemini-3.8-flash"]
+    modelos = ["gemini-3.5-flash-lite", "gemini-2.5-flash-lite", "gemini-3.8-flash"]
     ultimo_error = None
 
     for modelo in modelos:
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{modelo}:generateContent?key={GEMINI_API_KEY}"
+        gen_cfg = {"temperature": 0.85, "maxOutputTokens": 8192}
+        if schema:
+            gen_cfg["responseMimeType"] = "application/json"
+            gen_cfg["responseSchema"] = schema
+
         payload = {
             "contents": [{"parts": [{"text": prompt}]}],
-            "generationConfig": {"temperature": 0.8, "maxOutputTokens": 4096}
+            "generationConfig": gen_cfg
         }
-        if json_mode:
-            payload["generationConfig"]["responseMimeType"] = "application/json"
 
         try:
             r = requests.post(url, json=payload, timeout=timeout)
@@ -99,7 +113,7 @@ def llamar_gemini(prompt, json_mode=False, timeout=60):
                     texto = "".join(p.get("text", "") for p in partes).strip()
                     if texto:
                         return texto
-            ultimo_error = f"HTTP {r.status_code} ({modelo}): {r.text[:160]}"
+            ultimo_error = f"HTTP {r.status_code} ({modelo}): {r.text[:180]}"
         except Exception as e:
             ultimo_error = f"{modelo}: {e}"
 
@@ -109,17 +123,17 @@ def llamar_gemini(prompt, json_mode=False, timeout=60):
 def generar_tema_viral():
     cat = random.choice(CATEGORIAS_VIRALES)
     prompt = (
-        f"Inventa UN solo tema viral, visual e intrigante para un YouTube Short animado "
+        f"Inventa UN solo tema narrativo viral y visual para un YouTube Short animado "
         f"en español dentro de la categoría: '{cat}'. "
         f"Responde únicamente con la frase del tema (máximo 14 palabras), sin comillas."
     )
     try:
-        tema = llamar_gemini(prompt, json_mode=False, timeout=30).strip('"').strip("'")
+        tema = llamar_gemini(prompt, schema=None, timeout=30).strip('"').strip("'")
         if 8 <= len(tema) <= 130:
             return tema
     except Exception:
         pass
-    return f"El secreto oculto detrás de {cat} que nadie te contó"
+    return f"La historia oculta detrás de {cat} que nadie te contó"
 
 
 def generar_guion_y_prompts(tema, estilo="low_poly"):
@@ -128,42 +142,43 @@ def generar_guion_y_prompts(tema, estilo="low_poly"):
 
     es_clay = (estilo == "clay")
     guia_visual = (
-        "3D claymation stop-motion style, Play-Doh plasticine texture, studio lighting"
+        "3D claymation stop-motion style, handcrafted Play-Doh plasticine texture, warm studio lighting"
         if es_clay else
         "3D low-poly geometric art style, crisp polygons, dramatic lighting"
     )
 
     prompt = (
-        f"Eres guionista de YouTube Shorts virales.\n"
-        f"Crea una historia narrativa de ~50 segundos (entre 135 y 155 palabras en total) sobre: '{tema}'.\n"
+        f"Eres guionista de YouTube Shorts narrativos (storytelling cinematográfico).\n"
+        f"Escribe una historia atrapante con inicio, nudo, giro inesperado y desenlace en ~50 segundos "
+        f"(entre 135 y 155 palabras en total) sobre: '{tema}'.\n"
         f"Divide la historia en exactamente 9 escenas secuenciales (15 a 17 palabras cada una).\n"
-        f"REGLAS OBLIGATORIAS:\n"
-        f"1. GANCHO (Escena 1): Empieza con una pregunta o dato impactante. Movimiento: 'zoom_punch'.\n"
-        f"2. BUCLE (Escena 9): La última frase conecta con el inicio de la Escena 1.\n"
-        f"3. SUJETO EN INGLÉS: Define 'personaje_fijo' en máximo 10 palabras en inglés (ej: 'cute orange cat astronaut in white spacesuit'). Si hay un animal u objeto protagonista en el tema, ponlo explícito aquí.\n"
-        f"4. 'prompt_imagen': Descripción visual CORTA en inglés (máximo 14 palabras) de la acción y fondo de esa escena. Sin texto ni letras.\n"
-        f"5. No uses comillas dobles dentro de los textos.\n"
-        f"Devuelve SOLO JSON válido:\n"
-        f'{{"titulo": "Título gancho max 58 chars", "descripcion": "Descripción corta", '
-        f'"personaje_fijo": "cute orange cat astronaut in white spacesuit", '
-        f'"escenas": [{{"texto": "Frase narrada de 15 a 17 palabras...", "prompt_imagen": "standing on yellow Swiss cheese moon craters, starry space background", "movimiento": "zoom_punch", "efecto": "brillos_magia", "sfx": "impact"}}]}}'
+        f"REGLAS DE HISTORIA:\n"
+        f"- Escena 1: Gancho inmediato en medio de la acción o descubrimiento imposible. Movimiento: 'zoom_punch'.\n"
+        f"- Escenas 2 a 4: Exploración del mundo y aparición de un problema o peligro real.\n"
+        f"- Escenas 5 a 7: Tensión máxima y giro inesperado.\n"
+        f"- Escenas 8 y 9: Resolución y frase final que conecta en bucle con el inicio de la Escena 1.\n"
+        f"- personaje_fijo: Describe al protagonista en máximo 10 palabras en inglés (ej: 'cute orange cat astronaut in white spacesuit').\n"
+        f"- prompt_imagen: Describe en inglés (máximo 14 palabras) la acción y escenario de esa escena concreta, sin texto.\n"
+        f"- movimiento: Uno de {movimientos_validos}.\n"
+        f"- efecto: Uno de {efectos_validos}.\n"
+        f"- sfx: 'impact', 'sparkle' o 'whoosh'."
     )
 
     data = None
     ultimo_err = None
     for intento in range(3):
         try:
-            crudo = llamar_gemini(prompt, json_mode=True, timeout=60)
-            data = limpiar_json_ia(crudo)
+            crudo = llamar_gemini(prompt, schema=ESQUEMA_GUION, timeout=60)
+            data = json.loads(crudo)
             if len(data.get("escenas", [])) >= 5:
                 break
         except Exception as e:
             ultimo_err = e
-            print(f"Reintentando JSON de guion ({intento + 1}/3): {e}")
+            print(f"Reintentando guion ({intento + 1}/3): {e}")
             time.sleep(1)
 
     if not data or len(data.get("escenas", [])) < 5:
-        raise RuntimeError(f"No se pudo parsear el guion JSON tras 3 intentos: {ultimo_err}")
+        raise RuntimeError(f"No se pudo generar el guion tras 3 intentos: {ultimo_err}")
 
     escenas = data.get("escenas", [])[:9]
     personaje_fijo = data.get("personaje_fijo", "stylized character")
