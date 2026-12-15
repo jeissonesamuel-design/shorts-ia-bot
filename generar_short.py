@@ -49,22 +49,29 @@ def enviar_video(chat_id, ruta_video, caption=""):
         return
     try:
         with open(ruta_video, "rb") as f:
-            requests.post(
+            r = requests.post(
                 f"{TELEGRAM_API}/sendVideo",
                 data={"chat_id": chat_id, "caption": caption},
                 files={"video": f},
                 timeout=180
             )
+            if r.status_code != 200:
+                print("Respuesta error Telegram video:", r.text)
     except Exception as e:
         print("Error Telegram video:", e)
 
 
 def limpiar_json_ia(texto_crudo):
     texto_crudo = texto_crudo.strip()
+    texto_crudo = re.sub(r"^```(?:json)?\s*", "", texto_crudo)
+    texto_crudo = re.sub(r"\s*```$", "", texto_crudo)
     bloque = re.search(r"\{.*\}", texto_crudo, re.DOTALL)
-    if bloque:
-        return json.loads(bloque.group(0))
-    return json.loads(texto_crudo)
+    candidato = bloque.group(0) if bloque else texto_crudo
+    try:
+        return json.loads(candidato)
+    except json.JSONDecodeError:
+        candidato_limpio = re.sub(r",\s*([\]}])", r"\1", candidato)
+        return json.loads(candidato_limpio)
 
 
 def llamar_gemini(prompt, json_mode=False, timeout=90):
@@ -78,7 +85,7 @@ def llamar_gemini(prompt, json_mode=False, timeout=90):
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{modelo}:generateContent?key={GEMINI_API_KEY}"
         payload = {
             "contents": [{"parts": [{"text": prompt}]}],
-            "generationConfig": {"temperature": 0.85, "maxOutputTokens": 8192}
+            "generationConfig": {"temperature": 0.8, "maxOutputTokens": 8192}
         }
         if json_mode:
             payload["generationConfig"]["responseMimeType"] = "application/json"
@@ -136,7 +143,8 @@ def generar_guion_y_prompts(tema, estilo="low_poly"):
         f"1. GANCHO (Escena 1): Empieza en las primeras 8 palabras con una contradicción impactante, pregunta directa o dato imposible. Movimiento: 'zoom_punch'.\n"
         f"2. BUCLE INFINITO (Escena 9): La última frase debe conectar gramaticalmente con el inicio de la Escena 1.\n"
         f"3. CONSISTENCIA VISUAL ABSOLUTA: Define en 'personaje_fijo' la apariencia exacta del protagonista en inglés (edad, cabello, ropa, colores exactos) para repetirlo idéntico en cada escena.\n"
-        f"4. En cada escena incluye:\n"
+        f"4. No uses comillas dobles dentro de los valores de texto.\n"
+        f"5. En cada escena incluye:\n"
         f"   - 'texto': Frase narrada en español (18 a 21 palabras).\n"
         f"   - 'prompt_imagen': Descripción visual en INGLÉS de la escena específica (acción, expresión facial, entorno, iluminación, cámara) manteniendo el 'personaje_fijo'. SIN texto ni letras en la imagen.\n"
         f"   - 'movimiento': Uno de {movimientos_validos}.\n"
@@ -148,11 +156,23 @@ def generar_guion_y_prompts(tema, estilo="low_poly"):
         f'"escenas": [{{"texto": "...", "prompt_imagen": "...", "movimiento": "zoom_punch", "efecto": "brillos_magia", "sfx": "impact"}}]}}'
     )
 
-    data = limpiar_json_ia(llamar_gemini(prompt, json_mode=True, timeout=75))
-    escenas = data.get("escenas", [])[:9]
-    if len(escenas) < 5:
-        raise RuntimeError("Guion incompleto devuelto por Gemini.")
+    data = None
+    ultimo_err = None
+    for intento in range(3):
+        try:
+            crudo = llamar_gemini(prompt, json_mode=True, timeout=75)
+            data = limpiar_json_ia(crudo)
+            if len(data.get("escenas", [])) >= 5:
+                break
+        except Exception as e:
+            ultimo_err = e
+            print(f"Reintentando JSON de guion ({intento + 1}/3): {e}")
+            time.sleep(1)
 
+    if not data or len(data.get("escenas", [])) < 5:
+        raise RuntimeError(f"No se pudo parsear el guion JSON tras 3 intentos: {ultimo_err}")
+
+    escenas = data.get("escenas", [])[:9]
     personaje_fijo = data.get("personaje_fijo", "stylized character with expressive eyes")
     for idx, esc in enumerate(escenas):
         if esc.get("movimiento") not in movimientos_validos:
@@ -418,7 +438,7 @@ def renderizar_clip_escena(args):
         "-filter_complex", "[1:a]apad=pad_dur=0.35[v];[v][2:a]amix=inputs=2:duration=first:dropout_transition=1[aout]",
         "-map", "0:v", "-map", "[aout]",
         "-t", f"{dur:.3f}",
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
         "-c:a", "aac", "-b:a", "160k", clip_mp4
     ], check=True)
     shutil.rmtree(frames_dir, ignore_errors=True)
@@ -474,7 +494,7 @@ def construir_video_hd(tema, estilo="low_poly"):
                 "-filter_complex",
                 f"[0:v]setpts={v_pts:.4f}*PTS[vout];[0:a]atempo={factor:.4f}[va];[va][1:a]amix=inputs=2:duration=first:dropout_transition=2[aout]",
                 "-map", "[vout]", "-map", "[aout]",
-                "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p",
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
                 "-c:a", "aac", "-b:a", "160k", video_final
             ], check=True)
         else:
