@@ -74,18 +74,18 @@ def limpiar_json_ia(texto_crudo):
         return json.loads(candidato_limpio)
 
 
-def llamar_gemini(prompt, json_mode=False, timeout=90):
+def llamar_gemini(prompt, json_mode=False, timeout=60):
     if not GEMINI_API_KEY:
         raise RuntimeError("GEMINI_API_KEY no configurada en GitHub Secrets.")
 
-    modelos = ["gemini-3.5-flash-lite", "gemini-2.5-flash-lite", "gemini-3.8-flash"]
+    modelos = ["gemini-2.5-flash-lite", "gemini-3.5-flash-lite", "gemini-3.8-flash"]
     ultimo_error = None
 
     for modelo in modelos:
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{modelo}:generateContent?key={GEMINI_API_KEY}"
         payload = {
             "contents": [{"parts": [{"text": prompt}]}],
-            "generationConfig": {"temperature": 0.8, "maxOutputTokens": 8192}
+            "generationConfig": {"temperature": 0.8, "maxOutputTokens": 4096}
         }
         if json_mode:
             payload["generationConfig"]["responseMimeType"] = "application/json"
@@ -99,7 +99,7 @@ def llamar_gemini(prompt, json_mode=False, timeout=90):
                     texto = "".join(p.get("text", "") for p in partes).strip()
                     if texto:
                         return texto
-            ultimo_error = f"HTTP {r.status_code} ({modelo}): {r.text[:200]}"
+            ultimo_error = f"HTTP {r.status_code} ({modelo}): {r.text[:160]}"
         except Exception as e:
             ultimo_error = f"{modelo}: {e}"
 
@@ -128,39 +128,32 @@ def generar_guion_y_prompts(tema, estilo="low_poly"):
 
     es_clay = (estilo == "clay")
     guia_visual = (
-        "stop-motion claymation style, handcrafted Play-Doh plasticine characters and environments, "
-        "soft tactile clay textures, fingerprint details, warm studio lighting, depth of field, 3D miniature world"
+        "3D claymation stop-motion style, Play-Doh plasticine texture, studio lighting"
         if es_clay else
-        "3D low-poly faceted geometric art style, crisp triangular polygons, stylized indie game aesthetic like Monument Valley, "
-        "dramatic volumetric lighting, clean faceted characters and environments"
+        "3D low-poly geometric art style, crisp polygons, dramatic lighting"
     )
 
     prompt = (
-        f"Eres director creativo y guionista de YouTube Shorts virales.\n"
-        f"Crea una historia narrativa atrapante de ~56 segundos (entre 165 y 185 palabras en total) sobre: '{tema}'.\n"
-        f"Divide la historia en exactamente 9 escenas secuenciales (18 a 21 palabras cada una).\n"
-        f"REGLAS DE RETENCIÓN OBLIGATORIAS:\n"
-        f"1. GANCHO (Escena 1): Empieza en las primeras 8 palabras con una contradicción impactante, pregunta directa o dato imposible. Movimiento: 'zoom_punch'.\n"
-        f"2. BUCLE INFINITO (Escena 9): La última frase debe conectar gramaticalmente con el inicio de la Escena 1.\n"
-        f"3. CONSISTENCIA VISUAL ABSOLUTA: Define en 'personaje_fijo' la apariencia exacta del protagonista en inglés (edad, cabello, ropa, colores exactos) para repetirlo idéntico en cada escena.\n"
-        f"4. No uses comillas dobles dentro de los valores de texto.\n"
-        f"5. En cada escena incluye:\n"
-        f"   - 'texto': Frase narrada en español (18 a 21 palabras).\n"
-        f"   - 'prompt_imagen': Descripción visual en INGLÉS de la escena específica (acción, expresión facial, entorno, iluminación, cámara) manteniendo el 'personaje_fijo'. SIN texto ni letras en la imagen.\n"
-        f"   - 'movimiento': Uno de {movimientos_validos}.\n"
-        f"   - 'efecto': Partículas sutiles en vivo entre {efectos_validos}.\n"
-        f"   - 'sfx': 'impact' | 'sparkle' | 'whoosh'.\n"
+        f"Eres guionista de YouTube Shorts virales.\n"
+        f"Crea una historia narrativa de ~50 segundos (entre 135 y 155 palabras en total) sobre: '{tema}'.\n"
+        f"Divide la historia en exactamente 9 escenas secuenciales (15 a 17 palabras cada una).\n"
+        f"REGLAS OBLIGATORIAS:\n"
+        f"1. GANCHO (Escena 1): Empieza con una pregunta o dato impactante. Movimiento: 'zoom_punch'.\n"
+        f"2. BUCLE (Escena 9): La última frase conecta con el inicio de la Escena 1.\n"
+        f"3. SUJETO EN INGLÉS: Define 'personaje_fijo' en máximo 10 palabras en inglés (ej: 'cute orange cat astronaut in white spacesuit'). Si hay un animal u objeto protagonista en el tema, ponlo explícito aquí.\n"
+        f"4. 'prompt_imagen': Descripción visual CORTA en inglés (máximo 14 palabras) de la acción y fondo de esa escena. Sin texto ni letras.\n"
+        f"5. No uses comillas dobles dentro de los textos.\n"
         f"Devuelve SOLO JSON válido:\n"
         f'{{"titulo": "Título gancho max 58 chars", "descripcion": "Descripción corta", '
-        f'"personaje_fijo": "stylized young explorer with brown messy hair, blue tunic with yellow trim, brown boots", '
-        f'"escenas": [{{"texto": "...", "prompt_imagen": "...", "movimiento": "zoom_punch", "efecto": "brillos_magia", "sfx": "impact"}}]}}'
+        f'"personaje_fijo": "cute orange cat astronaut in white spacesuit", '
+        f'"escenas": [{{"texto": "Frase narrada de 15 a 17 palabras...", "prompt_imagen": "standing on yellow Swiss cheese moon craters, starry space background", "movimiento": "zoom_punch", "efecto": "brillos_magia", "sfx": "impact"}}]}}'
     )
 
     data = None
     ultimo_err = None
     for intento in range(3):
         try:
-            crudo = llamar_gemini(prompt, json_mode=True, timeout=75)
+            crudo = llamar_gemini(prompt, json_mode=True, timeout=60)
             data = limpiar_json_ia(crudo)
             if len(data.get("escenas", [])) >= 5:
                 break
@@ -173,7 +166,7 @@ def generar_guion_y_prompts(tema, estilo="low_poly"):
         raise RuntimeError(f"No se pudo parsear el guion JSON tras 3 intentos: {ultimo_err}")
 
     escenas = data.get("escenas", [])[:9]
-    personaje_fijo = data.get("personaje_fijo", "stylized character with expressive eyes")
+    personaje_fijo = data.get("personaje_fijo", "stylized character")
     for idx, esc in enumerate(escenas):
         if esc.get("movimiento") not in movimientos_validos:
             esc["movimiento"] = "zoom_punch" if idx == 0 else "zoom_in"
@@ -182,40 +175,41 @@ def generar_guion_y_prompts(tema, estilo="low_poly"):
         if esc.get("efecto") not in efectos_validos:
             esc["efecto"] = "ninguno"
         esc["prompt_final"] = (
-            f"{guia_visual}, {personaje_fijo}, {esc.get('prompt_imagen', '')}, "
-            f"vertical 9:16 composition, centered subject, masterpiece, no text, no watermark, no letters"
+            f"{personaje_fijo}, {esc.get('prompt_imagen', '')}, {guia_visual}, vertical 9:16, no text"
         )
 
     data["escenas"] = escenas
     return data
 
 
-def descargar_imagen_ia(args):
-    idx, prompt_final, ruta_salida, seed_base = args
+def descargar_imagen_ia(idx, prompt_final, ruta_salida, seed_base):
     prompt_cod = urllib.parse.quote(prompt_final)
-    seed = seed_base + idx
+    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
 
-    for intento in range(3):
+    for intento in range(4):
+        seed = seed_base + idx + (intento * 100)
         modelo = "flux" if intento < 2 else "turbo"
         url = (
             f"https://image.pollinations.ai/prompt/{prompt_cod}"
-            f"?width=1080&height=1920&seed={seed}&model={modelo}&nologo=true&enhance=true"
+            f"?width=768&height=1344&seed={seed}&model={modelo}&nologo=true"
         )
         try:
-            r = requests.get(url, timeout=90)
-            if r.status_code == 200 and len(r.content) > 15000:
+            print(f"Descargando imagen escena {idx + 1}/9 (intento {intento + 1}, modelo {modelo})...")
+            r = requests.get(url, headers=headers, timeout=45)
+            ctype = r.headers.get("Content-Type", "")
+            if r.status_code == 200 and "image" in ctype and len(r.content) > 15000:
                 img = Image.open(io.BytesIO(r.content)).convert("RGB")
-                if img.size != (1080, 1920):
-                    img = img.resize((1080, 1920), Image.Resampling.LANCZOS)
+                img = img.resize((1080, 1920), Image.Resampling.LANCZOS)
                 img.save(ruta_salida, quality=94)
-                return ruta_salida
+                print(f"Imagen escena {idx + 1} guardada OK ({len(r.content)} bytes).")
+                return True
+            else:
+                print(f"Respuesta no válida escena {idx + 1}: HTTP {r.status_code}, tipo={ctype}, bytes={len(r.content)}")
         except Exception as e:
-            print(f"Reintento imagen escena {idx + 1} ({intento + 1}/3): {e}")
-            time.sleep(2)
+            print(f"Error red imagen escena {idx + 1} ({intento + 1}/4): {e}")
+        time.sleep(2.5)
 
-    img = Image.new("RGB", (1080, 1920), (24, 30, 46))
-    img.save(ruta_salida, quality=90)
-    return ruta_salida
+    return False
 
 
 def dibujar_particulas_hd(draw, w, h, efecto, t_anim):
@@ -307,7 +301,7 @@ def dibujar_marca_agua_hd(draw, w, t_anim):
 
 
 async def sintetizar_tts(texto, salida_mp3):
-    communicate = edge_tts.Communicate(texto, "es-ES-AlvaroNeural", rate="+4%")
+    communicate = edge_tts.Communicate(texto, "es-ES-AlvaroNeural", rate="+6%")
     await communicate.save(salida_mp3)
 
 
@@ -367,7 +361,7 @@ def renderizar_clip_escena(args):
     idx, esc, img_path, trabajo, fps, w, h = args
     mp3_path = os.path.join(trabajo, f"voz_{idx}.mp3")
     asyncio.run(sintetizar_tts(esc["texto"], mp3_path))
-    dur = obtener_duracion(mp3_path) + 0.35
+    dur = obtener_duracion(mp3_path) + 0.30
     total_frames = int(math.ceil(dur * fps))
 
     sfx_wav = os.path.join(trabajo, f"sfx_{idx}.wav")
@@ -435,7 +429,7 @@ def renderizar_clip_escena(args):
         "-i", os.path.join(frames_dir, "f_%05d.jpg"),
         "-i", mp3_path,
         "-i", sfx_wav,
-        "-filter_complex", "[1:a]apad=pad_dur=0.35[v];[v][2:a]amix=inputs=2:duration=first:dropout_transition=1[aout]",
+        "-filter_complex", "[1:a]apad=pad_dur=0.30[v];[v][2:a]amix=inputs=2:duration=first:dropout_transition=1[aout]",
         "-map", "0:v", "-map", "[aout]",
         "-t", f"{dur:.3f}",
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
@@ -454,12 +448,22 @@ def construir_video_hd(tema, estilo="low_poly"):
         titulo_tema = guion.get("titulo", tema)
 
         seed_base = random.randint(1000, 99999)
-        tareas_img = [
-            (i, esc["prompt_final"], os.path.join(trabajo, f"escena_{i}.jpg"), seed_base)
-            for i, esc in enumerate(escenas)
-        ]
-        with ThreadPoolExecutor(max_workers=3) as pool:
-            rutas_img = list(pool.map(descargar_imagen_ia, tareas_img))
+        rutas_img = []
+        validas = []
+        for i, esc in enumerate(escenas):
+            ruta_i = os.path.join(trabajo, f"escena_{i}.jpg")
+            ok = descargar_imagen_ia(i, esc["prompt_final"], ruta_i, seed_base)
+            rutas_img.append(ruta_i if ok else None)
+            if ok:
+                validas.append(ruta_i)
+            time.sleep(1.2)
+
+        if len(validas) < 4:
+            raise RuntimeError(f"Pollinations.ai solo entregó {len(validas)}/9 imágenes; abortando para evitar pantallas vacías.")
+
+        for i in range(len(rutas_img)):
+            if rutas_img[i] is None:
+                rutas_img[i] = validas[i % len(validas)]
 
         fps = 30
         w, h = 1080, 1920
@@ -486,8 +490,8 @@ def construir_video_hd(tema, estilo="low_poly"):
         generar_ambiente_wav(amb_wav, max(dur_total, 60.0))
 
         video_final = f"/tmp/final_1080p_{int(time.time())}.mp4"
-        if dur_total > 58.5:
-            factor = min(1.22, dur_total / 56.5)
+        if dur_total > 57.5:
+            factor = min(1.25, dur_total / 55.5)
             v_pts = 1.0 / factor
             subprocess.run([
                 "ffmpeg", "-y", "-i", video_unido, "-i", amb_wav,
