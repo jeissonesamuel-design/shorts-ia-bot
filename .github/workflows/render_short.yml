@@ -1,28 +1,31 @@
-name: Renderizar Short 1080p
+name: Renderizar Short HD
 
 on:
   workflow_dispatch:
     inputs:
       chat_id:
-        description: 'ID de chat de Telegram'
+        description: 'Chat ID de Telegram'
         required: true
+        type: string
       tema:
-        description: 'Tema del Short'
+        description: 'Tema del video'
         required: false
         default: ''
+        type: string
       estilo:
         description: 'Estilo visual (low_poly, clay, auto)'
         required: false
         default: 'auto'
+        type: string
       subir_yt:
-        description: 'Subir a YouTube (true/false)'
+        description: 'Subir a YouTube Shorts'
         required: false
         default: 'false'
+        type: string
 
 jobs:
   render:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
     steps:
       - name: Descargar repositorio
         uses: actions/checkout@v4
@@ -34,9 +37,10 @@ jobs:
 
       - name: Instalar FFmpeg y dependencias
         run: |
-          sudo apt-get update && sudo apt-get install -y ffmpeg fonts-dejavu-core
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg libcairo2
           pip install --upgrade pip
-          pip install requests edge-tts pillow google-api-python-client google-auth
+          pip install -r requirements.txt
 
       - name: Generar y enviar Short Full HD
         env:
