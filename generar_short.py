@@ -15,7 +15,7 @@ import subprocess
 from concurrent.futures import ThreadPoolExecutor
 import requests
 import edge_tts
-from PIL import Image, ImageDraw, ImageFont, ImageEnhance, ImageFilter
+from PIL import Image, ImageDraw, ImageFont, ImageEnhance, ImageFilter, ImageOps
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload
@@ -199,20 +199,26 @@ def generar_guion_y_prompts(tema, estilo="low_poly"):
 
 def descargar_imagen_ia(idx, prompt_final, ruta_salida, seed_base):
     prompt_cod = urllib.parse.quote(prompt_final)
-    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
+    user_agents = [
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_7) AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15",
+        "Mozilla/5.0 (X11; Linux x86_64; rv:132.0) Gecko/20100101 Firefox/132.0"
+    ]
+    modelos_img = ["flux", "turbo", "flux-realism", "turbo"]
 
     for intento in range(4):
-        seed = seed_base + idx + (intento * 100)
-        modelo = "flux" if intento < 2 else "turbo"
+        seed = seed_base + idx + (intento * 137)
+        modelo = modelos_img[intento]
+        headers = {"User-Agent": user_agents[intento % len(user_agents)]}
         url = (
             f"https://image.pollinations.ai/prompt/{prompt_cod}"
-            f"?width=768&height=1344&seed={seed}&model={modelo}&nologo=true"
+            f"?width=576&height=1024&seed={seed}&model={modelo}&nologo=true"
         )
         try:
             print(f"Descargando imagen escena {idx + 1}/9 (intento {intento + 1}, modelo {modelo})...")
-            r = requests.get(url, headers=headers, timeout=45)
+            r = requests.get(url, headers=headers, timeout=55)
             ctype = r.headers.get("Content-Type", "")
-            if r.status_code == 200 and "image" in ctype and len(r.content) > 15000:
+            if r.status_code == 200 and "image" in ctype and len(r.content) > 12000:
                 img = Image.open(io.BytesIO(r.content)).convert("RGB")
                 img = img.resize((1080, 1920), Image.Resampling.LANCZOS)
                 img.save(ruta_salida, quality=94)
@@ -222,7 +228,7 @@ def descargar_imagen_ia(idx, prompt_final, ruta_salida, seed_base):
                 print(f"Respuesta no válida escena {idx + 1}: HTTP {r.status_code}, tipo={ctype}, bytes={len(r.content)}")
         except Exception as e:
             print(f"Error red imagen escena {idx + 1} ({intento + 1}/4): {e}")
-        time.sleep(2.5)
+        time.sleep(5.0 + intento * 2.0)
 
     return False
 
@@ -471,14 +477,21 @@ def construir_video_hd(tema, estilo="low_poly"):
             rutas_img.append(ruta_i if ok else None)
             if ok:
                 validas.append(ruta_i)
-            time.sleep(1.2)
+            time.sleep(5.0)
 
-        if len(validas) < 4:
-            raise RuntimeError(f"Pollinations.ai solo entregó {len(validas)}/9 imágenes; abortando para evitar pantallas vacías.")
+        if len(validas) < 2:
+            raise RuntimeError(f"Pollinations.ai solo entregó {len(validas)}/9 imágenes; intenta de nuevo en 1 minuto.")
 
         for i in range(len(rutas_img)):
             if rutas_img[i] is None:
-                rutas_img[i] = validas[i % len(validas)]
+                base_src = validas[i % len(validas)]
+                ruta_var = os.path.join(trabajo, f"escena_var_{i}.jpg")
+                img_v = Image.open(base_src).convert("RGB")
+                if i % 2 == 1:
+                    img_v = ImageOps.mirror(img_v)
+                img_v = ImageEnhance.Color(img_v).enhance(1.12 if i % 3 == 0 else 0.92)
+                img_v.save(ruta_var, quality=94)
+                rutas_img[i] = ruta_var
 
         fps = 30
         w, h = 1080, 1920
