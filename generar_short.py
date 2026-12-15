@@ -193,7 +193,6 @@ def descargar_imagen_ia(args):
             print(f"Reintento imagen escena {idx + 1} ({intento + 1}/3): {e}")
             time.sleep(2)
 
-    # Respaldo degradado elegante si la API externa falla tras 3 intentos
     img = Image.new("RGB", (1080, 1920), (24, 30, 46))
     img.save(ruta_salida, quality=90)
     return ruta_salida
@@ -265,7 +264,6 @@ def dibujar_subtitulo_hd(draw, w, h, texto_sub, progreso_tiempo):
     tx = (w - tw) / 2
     ty = 1520
 
-    # Contorno negro grueso de alta legibilidad
     for dx in range(-7, 8):
         for dy in range(-7, 8):
             if dx * dx + dy * dy <= 52:
@@ -356,7 +354,6 @@ def renderizar_clip_escena(args):
     generar_sfx_escena(sfx_wav, dur, tipo_sfx=esc.get("sfx", "whoosh"))
 
     img_base = Image.open(img_path).convert("RGB")
-    # Pre-escalado a 1.16x para movimientos de cámara ultra suaves sin pixelación
     max_w, max_h = int(w * 1.16), int(h * 1.16)
     img_grande = img_base.resize((max_w, max_h), Image.Resampling.LANCZOS)
 
@@ -387,7 +384,7 @@ def renderizar_clip_escena(args):
             escala = 1.10
             cx_off = int((0.5 - progreso) * 75)
             cy_off = 0
-        else:  # pan_der
+        else:
             escala = 1.10
             cx_off = int((progreso - 0.5) * 75)
             cy_off = 0
@@ -398,7 +395,6 @@ def renderizar_clip_escena(args):
         y0 = max(0, min(nh - h, (nh - h) // 2 - cy_off))
         frame = recorte_base.crop((x0, y0, x0 + w, y0 + h))
 
-        # Desenfoque de movimiento sutil en los primeros 3 frames del impacto
         if f_i < 3 and movimiento == "zoom_punch":
             frame = frame.filter(ImageFilter.GaussianBlur(radius=(3 - f_i) * 1.4))
             frame = ImageEnhance.Brightness(frame).enhance(1.18 - f_i * 0.05)
@@ -523,6 +519,7 @@ def subir_a_youtube(ruta_video, titulo, descripcion):
 
 
 if __name__ == "__main__":
+    print("Iniciando motor generar_short.py...")
     chat_id = os.environ.get("INPUT_CHAT_ID", "").strip()
     tema_in = os.environ.get("INPUT_TEMA", "").strip()
     estilo_in = os.environ.get("INPUT_ESTILO", "auto").strip().lower()
@@ -536,13 +533,16 @@ if __name__ == "__main__":
 
     video_path = None
     try:
+        print(f"Enviando aviso a Telegram (chat_id={chat_id})...")
         enviar_mensaje(chat_id, f"⚙️ Renderizando en 1080p / 30 FPS [{etiqueta_estilo}]:\n«{tema_final}»...")
         video_path, titulo, desc = construir_video_hd(tema_final, estilo=estilo_in)
         if subir_yt:
             link_yt = subir_a_youtube(video_path, titulo, desc)
             enviar_mensaje(chat_id, f"✅ Publicado en YouTube Shorts:\n{link_yt}")
         enviar_video(chat_id, video_path, caption=f"🎬 [{etiqueta_estilo}] {titulo}")
+        print("Proceso completado con éxito.")
     except Exception as e:
+        print(f"ERROR CRÍTICO: {e}")
         enviar_mensaje(chat_id, f"❌ Error en GitHub Actions: {e}")
         sys.exit(1)
     finally:
