@@ -15,7 +15,7 @@ from concurrent.futures import ThreadPoolExecutor
 import requests
 import edge_tts
 from flask import Flask, request, jsonify
-from PIL import Image, ImageDraw, ImageFont, ImageEnhance
+from PIL import Image, ImageDraw, ImageFont, ImageEnhance, ImageFilter
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload
@@ -182,7 +182,7 @@ def generar_tema_nuevo_ia():
     return respaldo
 
 
-def generar_guion_y_svgs_ia(tema):
+def generar_guion_y_svgs_ia(tema, estilo="low_poly"):
     acciones_validas = [
         "caminar_grupo", "alzar_objeto", "abrir_brazos_poder", "señalar_debatir",
         "correr_huir", "caer_rodillas", "escribir_pergamino", "luchar_choque",
@@ -205,16 +205,26 @@ def generar_guion_y_svgs_ia(tema):
     accesorios_validos = ["ninguno", "gafas", "corona", "barba", "casco", "sombrero", "pelo_largo"]
     movimientos_validos = ["zoom_punch", "zoom_in", "zoom_out", "pan_izq", "pan_der", "fijo"]
 
+    es_clay = (estilo == "clay")
+    estilo_prompt = (
+        "ESTILO VISUAL: Plastilina / Play-Doh Stop-Motion artesanal. Todo debe parecer hecho a mano "
+        "con masa, plastilina modelada, texturas de dedos, formas redondeadas y suaves, colores de arcilla."
+        if es_clay else
+        "ESTILO VISUAL: Low-Poly Geométrico 3D / Facetado Origami. Todo debe estar compuesto de polígonos, "
+        "triángulos facetados, planos angulares y aristas geométricas nítidas."
+    )
+
     prompt_guion = (
-        f"Eres director de animación y guionista viral de YouTube Shorts al estilo exacto de 'unminutodeporques'.\n"
-        f"Crea una historia narrativa adictiva de ~56 segundos (entre 165 y 185 palabras en total) sobre: '{tema}'.\n"
+        f"Eres director de animación y guionista de YouTube Shorts al estilo visual de 'unminutodeporques'.\n"
+        f"Crea una historia narrativa atrapante de ~56 segundos (entre 165 y 185 palabras en total) sobre: '{tema}'.\n"
         f"Divide la historia en exactamente 9 escenas secuenciales (18 a 21 palabras cada una) manteniendo CONSISTENCIA TOTAL.\n"
         f"REGLAS DE RETENCIÓN VIRAL OBLIGATORIAS:\n"
-        f"1. GANCHO (Escena 1): Empieza en las primeras 8 palabras con una contradicción impactante, pregunta directa o dato imposible (PROHIBIDO empezar con 'Hoy te cuento' o 'Había una vez'). Usa movimiento 'zoom_punch'.\n"
+        f"1. GANCHO (Escena 1): Empieza en las primeras 8 palabras con una contradicción impactante, pregunta directa o dato imposible. Usa movimiento 'zoom_punch'.\n"
         f"2. BUCLE INFINITO (Escena 9): La última frase debe conectar gramaticalmente con el inicio de la Escena 1 para formar un loop perfecto.\n"
         f"3. 'escenario_base': Lugar principal limpio donde ocurre esta historia (arquitectura, paisaje, colores).\n"
         f"4. 'protagonista' y 'antagonista': Vestuario, colores hex, arquetipo ({arquetipos_validos}) y accesorio ({accesorios_validos}) 100% acordes al tema.\n"
-        f"5. En cada escena incluye:\n"
+        f"5. {estilo_prompt}\n"
+        f"En cada escena incluye:\n"
         f"   - 'texto': Frase narrada de 18 a 21 palabras exactas.\n"
         f"   - 'accion': Elige la acción exacta entre: {acciones_validas}.\n"
         f"   - 'objeto_mano': Objeto en mano entre: {objetos_mano_validos}.\n"
@@ -259,7 +269,7 @@ def generar_guion_y_svgs_ia(tema):
     def preparar_recursos_escena(esc_item):
         det = esc_item.get("detalle_fondo", "")
         accion = esc_item.get("accion", "")
-        esc_item["svg_fondo"] = pedir_svg_fondo_ia(tema, escenario_base, det, accion)
+        esc_item["svg_fondo"] = pedir_svg_fondo_ia(tema, escenario_base, det, accion, estilo=estilo)
 
     with ThreadPoolExecutor(max_workers=4) as pool:
         list(pool.map(preparar_recursos_escena, escenas))
@@ -280,21 +290,33 @@ def generar_svg_fondo_respaldo():
     )
 
 
-def pedir_svg_fondo_ia(tema, escenario_base, detalle_fondo, accion):
+def pedir_svg_fondo_ia(tema, escenario_base, detalle_fondo, accion, estilo="low_poly"):
     es_closeup = accion in ("escribir_pergamino", "abrir_brazos_poder", "investigar_observar", "pensar_duda")
     encuadre = (
-        "PRIMER PLANO DRAMÁTICO: fondo atmosférico enfocado en el entorno de la escena."
+        "PRIMER PLANO DRAMÁTICO: fondo enfocado en el entorno de la escena."
         if es_closeup else
-        "PLANO GENERAL LIMPIO: cielo/pared superior (y=0..930) con degradado suave (<linearGradient>), "
-        "y suelo/terreno abajo (y=930..1280) con horizonte exacto en y=930."
+        "PLANO GENERAL LIMPIO: cielo/pared superior (y=0..930) y suelo/terreno abajo (y=930..1280) con horizonte exacto en y=930."
     )
+    
+    if estilo == "clay":
+        estilo_directiva = (
+            "ESTILO PLASTILINA PLAY-DOH: Dibuja formas suaves, modeladas, con textura de masa o arcilla, "
+            "capas curvas, nubes de plastilina redondeadas, montañas suaves y colinas modeladas a mano."
+        )
+    else:
+        estilo_directiva = (
+            "ESTILO LOW-POLY GEOMÉTRICO 3D: Dibuja formas compuestas por facetas triangulares, "
+            "polígonos angulares, montañas con planos triangulares geométricos y aristas rectas estilo origami 3D."
+        )
+
     prompt = (
-        f"Dibuja el ESCENARIO DE FONDO en SVG 2D vectorial limpio (720x1280) estilo 'unminutodeporques' "
-        f"para '{tema}'. Lugar: {escenario_base}. Escena: {detalle_fondo}.\n"
+        f"Dibuja el ESCENARIO DE FONDO en SVG 2D vectorial limpio (720x1280) para '{tema}'.\n"
+        f"Lugar: {escenario_base}. Escena: {detalle_fondo}.\n"
         f"{encuadre}\n"
+        f"{estilo_directiva}\n"
         f"REGLAS ESTRICTAS:\n"
         f"1. Responde SOLO con XML válido <svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 720 1280' width='720' height='1280'>...</svg>.\n"
-        f"2. Usa formas sólidas rellenas con degradados (<linearGradient>), colores hexadecimales (#RRGGBB) y contornos limpios (#181A20, stroke-width='3').\n"
+        f"2. Usa formas sólidas rellenas con degradados (<linearGradient>), colores hexadecimales (#RRGGBB) y contornos sutiles.\n"
         f"3. PROHIBIDO dibujar flechas, líneas de viento, diagramas, gráficos, pies/huellas flotantes, personas o texto."
     )
     for intento in range(2):
@@ -354,35 +376,48 @@ def oscurecer_rgb(rgb, factor=0.72):
 
 
 # ==============================================================================
-# MOTOR DE PERSONAJES 2.5D + PARTÍCULAS AMBIENTALES LIMPIAS POR HISTORIA
+# MOTOR DUAL: LOW-POLY 3D VS PLASTILINA PLAY-DOH
 # ==============================================================================
 
-def dibujar_efectos_ambientales(draw, w, h, efecto, t_anim):
+def dibujar_efectos_ambientales(draw, w, h, efecto, t_anim, estilo="low_poly"):
     if not efecto or efecto == "ninguno":
         return
     negro = (20, 22, 28)
+    es_clay = (estilo == "clay")
 
     if efecto == "dinero_volando":
         for i in range(10):
             bx = int((i * 79 + math.sin(t_anim * 2.5 + i) * 45) % (w - 40)) + 20
             by = int((t_anim * 160 + i * 135) % (h - 280)) + 60
-            draw.rectangle([bx - 18, by - 10, bx + 18, by + 10], fill=(34, 197, 94), outline=negro, width=2)
-            draw.ellipse([bx - 5, by - 5, bx + 5, by + 5], fill=(187, 247, 208))
+            if es_clay:
+                draw.rounded_rectangle([bx - 16, by - 12, bx + 16, by + 12], radius=6, fill=(34, 197, 94), outline=negro, width=3)
+                draw.ellipse([bx - 6, by - 6, bx + 6, by + 6], fill=(187, 247, 208))
+            else:
+                pts = [(bx, by - 14), (bx + 18, by), (bx, by + 14), (bx - 18, by)]
+                draw.polygon(pts, fill=(34, 197, 94), outline=negro)
 
     elif efecto == "chispas_fuego":
         for i in range(16):
             cx = int((i * 53 + math.sin(t_anim * 4.0 + i) * 30) % (w - 20)) + 10
             cy = h - 320 - int((t_anim * 240 + i * 65) % 780)
-            r = 4 + (i % 4)
+            r = 5 + (i % 4)
             col = (250, 204, 21) if i % 2 == 0 else (249, 115, 22)
-            draw.ellipse([cx - r, cy - r, cx + r, cy + r], fill=col)
+            if es_clay:
+                draw.ellipse([cx - r, cy - r, cx + r, cy + r], fill=col, outline=negro, width=2)
+            else:
+                pts = [(cx, cy - r - 4), (cx + r, cy), (cx, cy + r + 4), (cx - r, cy)]
+                draw.polygon(pts, fill=col)
 
     elif efecto == "nieve_ceniza":
         for i in range(18):
             nx = int((i * 47 + math.sin(t_anim * 1.8 + i) * 28) % (w - 20)) + 10
             ny = int((t_anim * 110 + i * 75) % (h - 320)) + 50
             r = 4 + (i % 3)
-            draw.ellipse([nx - r, ny - r, nx + r, ny + r], fill=(241, 245, 249))
+            if es_clay:
+                draw.ellipse([nx - r, ny - r, nx + r, ny + r], fill=(241, 245, 249), outline=negro, width=2)
+            else:
+                pts = [(nx, ny - r), (nx + r, ny), (nx, ny + r), (nx - r, ny)]
+                draw.polygon(pts, fill=(241, 245, 249))
 
     elif efecto == "burbujas_energia":
         for i in range(12):
@@ -404,28 +439,39 @@ def dibujar_efectos_ambientales(draw, w, h, efecto, t_anim):
             sy = int((i * 97 + 120) % 760) + 80
             tam = int(6 + 6 * math.sin(t_anim * 7.0 + i))
             if tam > 2:
-                draw.line([(sx - tam, sy), (sx + tam, sy)], fill=(255, 250, 205), width=3)
-                draw.line([(sx, sy - tam), (sx, sy + tam)], fill=(255, 250, 205), width=3)
+                if es_clay:
+                    draw.ellipse([sx - tam, sy - tam, sx + tam, sy + tam], fill=(255, 250, 205), outline=negro, width=2)
+                else:
+                    pts = [(sx, sy - tam), (sx + tam, sy), (sx, sy + tam), (sx - tam, sy)]
+                    draw.polygon(pts, fill=(255, 250, 205))
 
     elif efecto == "humo_vapor":
         for i in range(8):
             hx = 220 + i * 40 + int(math.sin(t_anim * 2.0 + i) * 18)
             hy = 780 - int((t_anim * 90 + i * 50) % 340)
             r = 16 + (i % 3) * 6
-            draw.ellipse([hx - r, hy - r, hx + r, hy + r], fill=(226, 232, 240, 95))
+            if es_clay:
+                draw.ellipse([hx - r, hy - r, hx + r, hy + r], fill=(226, 232, 240, 160), outline=negro, width=2)
+            else:
+                pts = [(hx, hy - r), (hx + r, hy - r//2), (hx + r, hy + r//2), (hx, hy + r), (hx - r, hy + r//2), (hx - r, hy - r//2)]
+                draw.polygon(pts, fill=(226, 232, 240, 120))
 
 
-def dibujar_utileria(draw, hx, hy, objeto, t_anim):
+def dibujar_utileria(draw, hx, hy, objeto, t_anim, estilo="low_poly"):
     negro = (20, 22, 28)
+    es_clay = (estilo == "clay")
+
     if objeto == "baston":
-        draw.line([(hx - 12, hy + 115), (hx + 14, hy - 125)], fill=(120, 72, 32), width=9)
+        draw.line([(hx - 12, hy + 115), (hx + 14, hy - 125)], fill=(120, 72, 32), width=10)
         draw.ellipse([hx + 4, hy - 138, hx + 24, hy - 118], fill=(250, 204, 21), outline=negro, width=3)
     elif objeto == "espada":
-        draw.line([(hx, hy + 18), (hx, hy - 18)], fill=(120, 53, 15), width=8)
-        draw.line([(hx - 18, hy - 18), (hx + 18, hy - 18)], fill=(250, 204, 21), width=7)
-        hoja = [(hx - 8, hy - 20), (hx + 8, hy - 20), (hx + 5, hy - 125), (hx, hy - 142), (hx - 5, hy - 125)]
-        draw.polygon(hoja, fill=(226, 232, 240), outline=negro)
-        draw.line(hoja + [hoja[0]], fill=negro, width=3)
+        if es_clay:
+            draw.line([(hx, hy + 18), (hx, hy - 18)], fill=(120, 53, 15), width=10)
+            draw.rounded_rectangle([hx - 18, hy - 20, hx + 18, hy - 14], radius=4, fill=(250, 204, 21), outline=negro, width=3)
+            draw.rounded_rectangle([hx - 7, hy - 125, hx + 7, hy - 20], radius=5, fill=(226, 232, 240), outline=negro, width=4)
+        else:
+            pts_hoja = [(hx - 7, hy - 20), (hx + 7, hy - 20), (hx + 4, hy - 120), (hx, hy - 140), (hx - 4, hy - 120)]
+            draw.polygon(pts_hoja, fill=(226, 232, 240), outline=negro)
     elif objeto == "antorcha":
         draw.line([(hx, hy + 25), (hx, hy - 55)], fill=(120, 72, 32), width=9)
         flama = int(math.sin(t_anim * 14.0) * 6)
@@ -435,12 +481,6 @@ def dibujar_utileria(draw, hx, hy, objeto, t_anim):
         draw.rectangle([hx - 36, hy - 28, hx + 36, hy + 28], fill=(254, 243, 199), outline=negro, width=4)
         draw.rounded_rectangle([hx - 42, hy - 34, hx + 42, hy - 22], radius=5, fill=(217, 119, 6), outline=negro, width=3)
         draw.rounded_rectangle([hx - 42, hy + 22, hx + 42, hy + 34], radius=5, fill=(217, 119, 6), outline=negro, width=3)
-        draw.line([(hx - 24, hy - 8), (hx + 24, hy - 8)], fill=(120, 72, 32), width=3)
-        draw.line([(hx - 24, hy + 6), (hx + 18, hy + 6)], fill=(120, 72, 32), width=3)
-    elif objeto == "pesas":
-        draw.line([(hx - 26, hy), (hx + 26, hy)], fill=(75, 85, 99), width=7)
-        draw.rectangle([hx - 32, hy - 16, hx - 20, hy + 16], fill=(220, 38, 38), outline=negro, width=3)
-        draw.rectangle([hx + 20, hy - 16, hx + 32, hy + 16], fill=(220, 38, 38), outline=negro, width=3)
     elif objeto == "celular":
         draw.rounded_rectangle([hx - 16, hy - 30, hx + 16, hy + 22], radius=6, fill=(30, 41, 59), outline=negro, width=3)
         draw.rectangle([hx - 12, hy - 24, hx + 12, hy + 14], fill=(56, 189, 248))
@@ -448,46 +488,22 @@ def dibujar_utileria(draw, hx, hy, objeto, t_anim):
         draw.rounded_rectangle([hx - 34, hy - 8, hx + 34, hy + 38], radius=6, fill=(120, 53, 15), outline=negro, width=4)
         draw.arc([hx - 14, hy - 20, hx + 14, hy - 2], start=180, end=360, fill=negro, width=4)
         draw.rectangle([hx - 8, hy + 10, hx + 8, hy + 22], fill=(250, 204, 21), outline=negro, width=2)
-    elif objeto == "pocion_frasco":
-        draw.ellipse([hx - 20, hy - 12, hx + 20, hy + 28], fill=(16, 185, 129), outline=negro, width=4)
-        draw.rectangle([hx - 7, hy - 26, hx + 7, hy - 10], fill=(226, 232, 240), outline=negro, width=3)
-        burb = int(math.sin(t_anim * 8.0) * 5)
-        draw.ellipse([hx - 5, hy - 42 + burb, hx + 5, hy - 32 + burb], fill=(110, 231, 183))
-    elif objeto == "corona":
-        pts = [(hx - 24, hy + 10), (hx - 28, hy - 18), (hx - 12, hy - 2), (hx, hy - 24), (hx + 12, hy - 2), (hx + 28, hy - 18), (hx + 24, hy + 10)]
-        draw.polygon(pts, fill=(250, 204, 21), outline=negro)
-        draw.line(pts + [pts[0]], fill=negro, width=3)
     elif objeto == "libro":
         draw.rectangle([hx - 26, hy - 22, hx + 26, hy + 24], fill=(185, 28, 28), outline=negro, width=4)
-        draw.line([(hx - 18, hy - 20), (hx - 18, hy + 22)], fill=(250, 204, 21), width=4)
     elif objeto == "lupa":
         draw.line([(hx, hy + 10), (hx + 22, hy - 14)], fill=(120, 53, 15), width=7)
         draw.ellipse([hx + 12, hy - 46, hx + 48, hy - 10], fill=(186, 230, 253), outline=negro, width=4)
-    elif objeto == "microfono":
-        draw.line([(hx, hy + 18), (hx, hy - 18)], fill=(51, 65, 85), width=7)
-        draw.ellipse([hx - 12, hy - 38, hx + 12, hy - 14], fill=(148, 163, 184), outline=negro, width=3)
-    elif objeto == "llave_dorada":
-        draw.ellipse([hx - 14, hy - 34, hx + 14, hy - 6], outline=(250, 204, 21), width=6)
-        draw.line([(hx, hy - 6), (hx, hy + 30)], fill=(250, 204, 21), width=6)
-        draw.line([(hx, hy + 18), (hx + 14, hy + 18)], fill=(250, 204, 21), width=5)
-        draw.line([(hx, hy + 28), (hx + 14, hy + 28)], fill=(250, 204, 21), width=5)
     elif objeto == "escudo":
         pts = [(hx - 32, hy - 34), (hx + 32, hy - 34), (hx + 28, hy + 14), (hx, hy + 42), (hx - 28, hy + 14)]
         draw.polygon(pts, fill=(37, 99, 235), outline=negro)
-        draw.line(pts + [pts[0]], fill=(250, 204, 21), width=5)
-    elif objeto == "mapa":
-        draw.rectangle([hx - 34, hy - 24, hx + 34, hy + 24], fill=(253, 230, 138), outline=negro, width=3)
-        draw.line([(hx - 20, hy - 10), (hx, hy + 8), (hx + 18, hy - 8)], fill=(220, 38, 38), width=3)
     elif objeto == "trofeo":
         draw.polygon([(hx - 22, hy - 32), (hx + 22, hy - 32), (hx + 12, hy + 4), (hx - 12, hy + 4)], fill=(250, 204, 21), outline=negro)
         draw.rectangle([hx - 16, hy + 14, hx + 16, hy + 24], fill=(120, 53, 15), outline=negro, width=3)
-    elif objeto == "reloj_arena":
-        draw.polygon([(hx - 18, hy - 28), (hx + 18, hy - 28), (hx, hy)], fill=(186, 230, 253), outline=negro)
-        draw.polygon([(hx, hy), (hx + 18, hy + 28), (hx - 18, hy + 28)], fill=(250, 204, 21), outline=negro)
 
 
-def dibujar_cabeza_25d(draw, cx, cy, radio, color_pelo, expresion="confiado", t_anim=0.0, accesorio="ninguno", arquetipo="normal"):
+def dibujar_cabeza_25d(draw, cx, cy, radio, color_pelo, expresion="confiado", t_anim=0.0, accesorio="ninguno", arquetipo="normal", estilo="low_poly"):
     negro = (20, 22, 28)
+    es_clay = (estilo == "clay")
 
     if arquetipo == "encapuchado_misterio":
         draw.ellipse([cx - radio - 4, cy - radio - 4, cx + radio + 4, cy + radio + 4], fill=(45, 20, 44), outline=negro, width=5)
@@ -499,18 +515,34 @@ def dibujar_cabeza_25d(draw, cx, cy, radio, color_pelo, expresion="confiado", t_
     piel = (255, 226, 206) if expresion in ("esfuerzo", "poder", "lucha") else (252, 252, 255)
     sombra_piel = oscurecer_rgb(piel, 0.88)
 
-    draw.ellipse([cx - radio - 10, cy - 10, cx - radio + 8, cy + 14], fill=piel, outline=negro, width=4)
-    draw.ellipse([cx + radio - 8, cy - 10, cx + radio + 10, cy + 14], fill=sombra_piel, outline=negro, width=4)
-
-    if accesorio == "pelo_largo" and color_pelo:
-        draw.rounded_rectangle([cx - radio - 6, cy - 10, cx + radio + 6, cy + radio + 36], radius=24, fill=color_pelo, outline=negro, width=4)
-
-    draw.ellipse([cx - radio, cy - radio, cx + radio, cy + radio], fill=piel)
-    draw.pieslice([cx - radio + 4, cy - radio + 2, cx + radio, cy + radio], start=-65, end=75, fill=sombra_piel)
-    draw.ellipse([cx - radio, cy - radio, cx + radio, cy + radio], outline=negro, width=5)
-
-    if color_pelo and accesorio != "casco":
-        draw.pieslice([cx - radio, cy - radio - 2, cx + radio, cy + 10], start=185, end=355, fill=color_pelo, outline=negro, width=4)
+    if es_clay:
+        # Estilo Clay: Formas suaves, redondeadas, bordes gomosos
+        draw.ellipse([cx - radio - 8, cy - 8, cx - radio + 10, cy + 14], fill=piel, outline=negro, width=4)
+        draw.ellipse([cx + radio - 10, cy - 8, cx + radio + 8, cy + 14], fill=sombra_piel, outline=negro, width=4)
+        draw.ellipse([cx - radio, cy - radio, cx + radio, cy + radio], fill=piel, outline=negro, width=5)
+        if color_pelo:
+            draw.pieslice([cx - radio - 2, cy - radio - 4, cx + radio + 2, cy + 12], start=180, end=360, fill=color_pelo, outline=negro, width=4)
+            # Mechones redondeados de plastilina
+            for i in range(4):
+                mx = cx - 35 + i * 24
+                draw.ellipse([mx - 10, cy - radio - 8, mx + 10, cy - radio + 12], fill=color_pelo, outline=negro, width=3)
+    else:
+        # Estilo Low-Poly: Facetado angular geométrico
+        # Cabeza poligonal facetada (octágono o plano facetado)
+        pts_cabeza = [
+            (cx - radio, cy - radio + 20), (cx - radio + 20, cy - radio),
+            (cx + radio - 20, cy - radio), (cx + radio, cy - radio + 20),
+            (cx + radio, cy + radio - 20), (cx + radio - 20, cy + radio),
+            (cx - radio + 20, cy + radio), (cx - radio, cy + radio - 20)
+        ]
+        draw.polygon(pts_cabeza, fill=piel, outline=negro)
+        # Sombreado de facetas (triángulos de sombreado)
+        draw.polygon([(cx, cy - radio), (cx + radio - 20, cy - radio), (cx + radio, cy - radio + 20), (cx, cy)], fill=sombra_piel)
+        draw.polygon([(cx + radio, cy - radio + 20), (cx + radio, cy + radio - 20), (cx, cy)], fill=oscurecer_rgb(piel, 0.82))
+        draw.polygon(pts_cabeza, outline=negro, width=4)
+        if color_pelo:
+            pts_pelo = [(cx - radio - 3, cy - radio + 12), (cx - radio + 18, cy - radio - 4), (cx, cy - radio - 10), (cx + radio - 18, cy - radio - 4), (cx + radio + 3, cy - radio + 12), (cx + radio - 10, cy - 4), (cx - radio + 10, cy - 4)]
+            draw.polygon(pts_pelo, fill=color_pelo, outline=negro, width=4)
 
     if accesorio == "corona":
         pts = [(cx - 34, cy - radio + 4), (cx - 38, cy - radio - 30), (cx - 16, cy - radio - 10),
@@ -519,13 +551,9 @@ def dibujar_cabeza_25d(draw, cx, cy, radio, color_pelo, expresion="confiado", t_
         draw.line(pts + [pts[0]], fill=negro, width=4)
     elif accesorio == "casco":
         draw.pieslice([cx - radio - 3, cy - radio - 6, cx + radio + 3, cy + 14], start=180, end=360, fill=(148, 163, 184), outline=negro, width=5)
-        draw.rectangle([cx - 6, cy - radio - 18, cx + 6, cy - radio + 2], fill=(220, 38, 38), outline=negro, width=2)
     elif accesorio == "sombrero":
         draw.ellipse([cx - radio - 22, cy - radio + 2, cx + radio + 22, cy - radio + 20], fill=(75, 50, 30), outline=negro, width=4)
         draw.rounded_rectangle([cx - radio + 8, cy - radio - 28, cx + radio - 8, cy - radio + 10], radius=10, fill=(92, 62, 38), outline=negro, width=4)
-
-    if arquetipo == "astronauta_traje":
-        draw.rounded_rectangle([cx - radio + 10, cy - radio + 14, cx + radio - 10, cy + radio - 14], radius=24, fill=(56, 189, 248, 130), outline=negro, width=4)
 
     oj_y = cy - 4
     if expresion in ("poder", "esfuerzo"):
@@ -533,7 +561,6 @@ def dibujar_cabeza_25d(draw, cx, cy, radio, color_pelo, expresion="confiado", t_
         for ox in (cx - 25, cx + 25):
             draw.ellipse([ox - 18, oj_y - 18, ox + 18, oj_y + 18], fill=(255, 230, 125))
             draw.ellipse([ox - 12, oj_y - 12, ox + 12, oj_y + 12], fill=dorado, outline=negro, width=3)
-            draw.ellipse([ox - 4, oj_y - 4, ox + 4, oj_y + 4], fill=(255, 255, 240))
     elif expresion == "colapsado":
         for ox, sgn in ((cx - 25, 1), (cx + 25, -1)):
             draw.line([(ox - 10 * sgn, oj_y - 9), (ox + 8 * sgn, oj_y), (ox - 10 * sgn, oj_y + 9)], fill=negro, width=4)
@@ -545,7 +572,6 @@ def dibujar_cabeza_25d(draw, cx, cy, radio, color_pelo, expresion="confiado", t_
         for ox in (cx - 25, cx + 25):
             draw.ellipse([ox - 13, oj_y - 13, ox + 13, oj_y + 13], fill=(255, 255, 255), outline=negro, width=3)
             draw.ellipse([ox - 5, oj_y - 5, ox + 5, oj_y + 5], fill=negro)
-            draw.ellipse([ox - 8, oj_y - 8, ox - 4, oj_y - 4], fill=(255, 255, 255))
 
     if accesorio == "gafas":
         draw.rectangle([cx - 43, oj_y - 17, cx - 7, oj_y + 15], outline=negro, width=4)
@@ -555,9 +581,6 @@ def dibujar_cabeza_25d(draw, cx, cy, radio, color_pelo, expresion="confiado", t_
     if expresion in ("esfuerzo", "poder", "lucha", "victoria"):
         draw.line([(cx - 40, oj_y - 22), (cx - 12, oj_y - 13)], fill=negro, width=5)
         draw.line([(cx + 40, oj_y - 22), (cx + 12, oj_y - 13)], fill=negro, width=5)
-    elif expresion == "sorpresa":
-        draw.arc([cx - 40, oj_y - 28, cx - 12, oj_y - 12], start=190, end=350, fill=negro, width=4)
-        draw.arc([cx + 12, oj_y - 28, cx + 40, oj_y - 12], start=190, end=350, fill=negro, width=4)
     else:
         draw.line([(cx - 38, oj_y - 18), (cx - 12, oj_y - 18)], fill=negro, width=4)
         draw.line([(cx + 12, oj_y - 18), (cx + 38, oj_y - 18)], fill=negro, width=4)
@@ -569,9 +592,6 @@ def dibujar_cabeza_25d(draw, cx, cy, radio, color_pelo, expresion="confiado", t_
     habla = abs(math.sin(t_anim * 11.5)) > 0.45
     if expresion in ("esfuerzo", "lucha"):
         draw.rounded_rectangle([cx - 20, by - 10, cx + 20, by + 10], radius=6, fill=(255, 255, 255), outline=negro, width=4)
-        draw.line([(cx - 18, by), (cx + 18, by)], fill=negro, width=3)
-        draw.line([(cx - 7, by - 9), (cx - 7, by + 9)], fill=negro, width=3)
-        draw.line([(cx + 7, by - 9), (cx + 7, by + 9)], fill=negro, width=3)
     elif expresion in ("confiado", "victoria", "poder"):
         if habla:
             draw.chord([cx - 20, by - 11, cx + 20, by + 13], start=0, end=180, fill=(185, 38, 52), outline=negro, width=4)
@@ -583,8 +603,9 @@ def dibujar_cabeza_25d(draw, cx, cy, radio, color_pelo, expresion="confiado", t_
         draw.arc([cx - 16, by - 3, cx + 16, by + 13], start=195, end=345, fill=negro, width=4)
 
 
-def dibujar_personaje_25d(draw, foot_x, foot_y, colores, t_anim, progreso=0.5, modo="debatir", objeto="ninguno", fase=0.0, mirar_izq=False):
+def dibujar_personaje_25d(draw, foot_x, foot_y, colores, t_anim, progreso=0.5, modo="debatir", objeto="ninguno", fase=0.0, mirar_izq=False, estilo="low_poly"):
     negro = (20, 22, 28)
+    es_clay = (estilo == "clay")
     arquetipo = colores.get("arquetipo", "normal")
     accesorio = colores.get("accesorio", "ninguno")
     ropa = (248, 250, 252) if arquetipo in ("bata_cientifico", "astronauta_traje") else colores["ropa"]
@@ -615,25 +636,21 @@ def dibujar_personaje_25d(draw, foot_x, foot_y, colores, t_anim, progreso=0.5, m
         draw.rounded_rectangle([foot_px - 14, foot_py - 12, foot_px + 18, foot_py + 4], radius=7, fill=zapatos, outline=negro, width=3)
 
     torso_top = hip_y - 118
-    draw.rounded_rectangle([foot_x - 46, torso_top, foot_x + 46, hip_y + 8], radius=36, fill=ropa)
-    draw.rounded_rectangle([foot_x + 12, torso_top + 4, foot_x + 46, hip_y + 4], radius=24, fill=sombra_ropa)
-    draw.rounded_rectangle([foot_x - 46, torso_top, foot_x + 46, hip_y + 8], radius=36, outline=negro, width=5)
+
+    if es_clay:
+        # Torso gomoso de Play-Doh
+        draw.rounded_rectangle([foot_x - 46, torso_top, foot_x + 46, hip_y + 8], radius=42, fill=ropa, outline=negro, width=5)
+        draw.rounded_rectangle([foot_x + 10, torso_top + 4, foot_x + 44, hip_y + 4], radius=32, fill=sombra_ropa)
+    else:
+        # Torso poligonal Low-Poly
+        pts_torso = [(foot_x - 46, torso_top + 20), (foot_x, torso_top), (foot_x + 46, torso_top + 20), (foot_x + 36, hip_y + 8), (foot_x - 36, hip_y + 8)]
+        draw.polygon(pts_torso, fill=ropa, outline=negro, width=5)
+        draw.polygon([(foot_x, torso_top), (foot_x + 46, torso_top + 20), (foot_x + 36, hip_y + 8), (foot_x, hip_y)], fill=sombra_ropa)
 
     if arquetipo == "traje_elegante":
         draw.polygon([(foot_x - 14, torso_top + 4), (foot_x + 14, torso_top + 4), (foot_x, torso_top + 26)], fill=(255, 255, 255), outline=negro)
-        draw.polygon([(foot_x - 6, torso_top + 16), (foot_x + 6, torso_top + 16), (foot_x + 8, hip_y - 26), (foot_x, hip_y - 16), (foot_x - 8, hip_y - 26)], fill=detalle, outline=negro)
     elif arquetipo == "bata_cientifico":
         draw.line([(foot_x, torso_top + 8), (foot_x, hip_y + 6)], fill=(148, 163, 184), width=4)
-        draw.rectangle([foot_x - 32, torso_top + 38, foot_x - 10, torso_top + 60], fill=(226, 232, 240), outline=negro, width=2)
-    elif arquetipo == "armadura_guerrero":
-        draw.ellipse([foot_x - 52, torso_top + 4, foot_x - 24, torso_top + 34], fill=(148, 163, 184), outline=negro, width=3)
-        draw.ellipse([foot_x + 24, torso_top + 4, foot_x + 52, torso_top + 34], fill=(148, 163, 184), outline=negro, width=3)
-        draw.line([(foot_x - 38, torso_top + 14), (foot_x + 38, hip_y - 24)], fill=detalle, width=6)
-    elif arquetipo == "tunica_antigua":
-        draw.line([(foot_x - 36, torso_top + 12), (foot_x + 36, hip_y - 18)], fill=detalle, width=9)
-    else:
-        draw.line([(foot_x - 16, torso_top + 6), (foot_x - 16, hip_y + 4)], fill=detalle, width=5)
-        draw.line([(foot_x + 16, torso_top + 6), (foot_x + 16, hip_y + 4)], fill=detalle, width=5)
 
     draw.rectangle([foot_x - 45, hip_y - 26, foot_x + 45, hip_y - 12], fill=negro)
     draw.rectangle([foot_x - 10, hip_y - 28, foot_x + 10, hip_y - 10], fill=detalle, outline=negro, width=2)
@@ -646,7 +663,7 @@ def dibujar_personaje_25d(draw, foot_x, foot_y, colores, t_anim, progreso=0.5, m
         hand_rx, hand_ry = sh_r + 22, sh_y - 54 + alz
         draw.line([(sh_r, sh_y), (sh_r + 26, sh_y - 18), (hand_rx, hand_ry)], fill=negro, width=8)
         if objeto != "ninguno":
-            dibujar_utileria(draw, hand_rx, hand_ry, objeto, t_anim)
+            dibujar_utileria(draw, hand_rx, hand_ry, objeto, t_anim, estilo=estilo)
         draw.ellipse([hand_rx - 8, hand_ry - 8, hand_rx + 8, hand_ry + 8], fill=(252, 252, 255), outline=negro, width=3)
 
         sh_l = foot_x - 44
@@ -667,7 +684,7 @@ def dibujar_personaje_25d(draw, foot_x, foot_y, colores, t_anim, progreso=0.5, m
             r_onda = 18 + int((t_anim * 35) % 24)
             draw.arc([hand_x - r_onda, hand_y - r_onda, hand_x + r_onda, hand_y + r_onda], start=0, end=360, fill=(250, 204, 21), width=3)
         if objeto != "ninguno":
-            dibujar_utileria(draw, foot_x + 115, sh_y - 36 + onda, objeto, t_anim)
+            dibujar_utileria(draw, foot_x + 115, sh_y - 36 + onda, objeto, t_anim, estilo=estilo)
 
     elif modo == "pensar_duda":
         sh_r = foot_x + 44
@@ -703,7 +720,7 @@ def dibujar_personaje_25d(draw, foot_x, foot_y, colores, t_anim, progreso=0.5, m
             hand_y = sh_y + (8 if sgn == dir_x else 42) + int(ang * sgn)
             draw.line([(sh_x, sh_y), (hand_x, hand_y)], fill=negro, width=8)
             if sgn == 1 and objeto != "ninguno":
-                dibujar_utileria(draw, hand_x, hand_y, objeto, t_anim)
+                dibujar_utileria(draw, hand_x, hand_y, objeto, t_anim, estilo=estilo)
             draw.ellipse([hand_x - 8, hand_y - 8, hand_x + 8, hand_y + 8], fill=(252, 252, 255), outline=negro, width=3)
 
     head_y = torso_top - 60 + int(math.sin(t_anim * 4.5 + fase) * 3)
@@ -718,11 +735,11 @@ def dibujar_personaje_25d(draw, foot_x, foot_y, colores, t_anim, progreso=0.5, m
     dibujar_cabeza_25d(
         draw, foot_x, head_y, 66, pelo,
         expresion=exp_map.get(modo, "confiado"),
-        t_anim=t_anim, accesorio=accesorio, arquetipo=arquetipo
+        t_anim=t_anim, accesorio=accesorio, arquetipo=arquetipo, estilo=estilo
     )
 
 
-def dibujar_personaje_suelo(draw, suelo_y, colores, t_anim, progreso, modo="flexiones"):
+def dibujar_personaje_suelo(draw, suelo_y, colores, t_anim, progreso, modo="flexiones", estilo="low_poly"):
     negro = (20, 22, 28)
     ropa = colores["ropa"]
     detalle = colores["detalle"]
@@ -760,10 +777,10 @@ def dibujar_personaje_suelo(draw, suelo_y, colores, t_anim, progreso, modo="flex
     draw.line([(hombro_x - 8, hombro_y + 10), (codo_x, codo_y), (mano_x, mano_y)], fill=negro, width=8)
     draw.ellipse([mano_x - 8, mano_y - 7, mano_x + 8, mano_y + 7], fill=(252, 252, 255), outline=negro, width=3)
 
-    dibujar_cabeza_25d(draw, hombro_x + 62, hombro_y - 14, 62, pelo, expresion="esfuerzo", t_anim=t_anim)
+    dibujar_cabeza_25d(draw, hombro_x + 62, hombro_y - 14, 62, pelo, expresion="esfuerzo", t_anim=t_anim, estilo=estilo)
 
 
-def renderizar_escena_articulada(img_fondo, esc, guion, t_anim, progreso, f_i=0, w=720, h=1280):
+def renderizar_escena_articulada(img_fondo, esc, guion, t_anim, progreso, f_i=0, w=720, h=1280, estilo="low_poly"):
     accion = esc.get("accion", "señalar_debatir")
     objeto = esc.get("objeto_mano", "ninguno")
     efecto = esc.get("efecto", "ninguno")
@@ -823,65 +840,65 @@ def renderizar_escena_articulada(img_fondo, esc, guion, t_anim, progreso, f_i=0,
 
     if accion == "caminar_grupo":
         dx_walk = int((progreso - 0.5) * 60)
-        dibujar_personaje_25d(draw, 175 + dx_walk, suelo_y, colores_sec1, t_anim, progreso, modo="caminar", fase=0.6)
-        dibujar_personaje_25d(draw, 545 + dx_walk, suelo_y, colores_sec2, t_anim, progreso, modo="caminar", fase=1.4)
-        dibujar_personaje_25d(draw, 360 + dx_walk, suelo_y, colores_prot, t_anim, progreso, modo="caminar", objeto=objeto, fase=0.0)
+        dibujar_personaje_25d(draw, 175 + dx_walk, suelo_y, colores_sec1, t_anim, progreso, modo="caminar", fase=0.6, estilo=estilo)
+        dibujar_personaje_25d(draw, 545 + dx_walk, suelo_y, colores_sec2, t_anim, progreso, modo="caminar", fase=1.4, estilo=estilo)
+        dibujar_personaje_25d(draw, 360 + dx_walk, suelo_y, colores_prot, t_anim, progreso, modo="caminar", objeto=objeto, fase=0.0, estilo=estilo)
 
     elif accion in ("alzar_objeto", "senalar_cielo"):
-        dibujar_personaje_25d(draw, 185 - entrada, suelo_y, colores_sec1, t_anim, progreso, modo="sorpresa", fase=0.4)
-        dibujar_personaje_25d(draw, 545 + entrada, suelo_y, colores_ant, t_anim, progreso, modo="debatir", fase=1.1, mirar_izq=True)
-        dibujar_personaje_25d(draw, 360, suelo_y, colores_prot, t_anim, progreso, modo="alzar_objeto", objeto=objeto, fase=0.0)
+        dibujar_personaje_25d(draw, 185 - entrada, suelo_y, colores_sec1, t_anim, progreso, modo="sorpresa", fase=0.4, estilo=estilo)
+        dibujar_personaje_25d(draw, 545 + entrada, suelo_y, colores_ant, t_anim, progreso, modo="debatir", fase=1.1, mirar_izq=True, estilo=estilo)
+        dibujar_personaje_25d(draw, 360, suelo_y, colores_prot, t_anim, progreso, modo="alzar_objeto", objeto=objeto, fase=0.0, estilo=estilo)
 
     elif accion == "abrir_brazos_poder":
-        dibujar_personaje_25d(draw, 360, suelo_y, colores_prot, t_anim, progreso, modo="abrir_brazos_poder", objeto=objeto, fase=0.0)
+        dibujar_personaje_25d(draw, 360, suelo_y, colores_prot, t_anim, progreso, modo="abrir_brazos_poder", objeto=objeto, fase=0.0, estilo=estilo)
 
     elif accion == "correr_huir":
         dx_run = int(progreso * 110)
-        dibujar_personaje_25d(draw, 220 + dx_run, suelo_y, colores_sec1, t_anim, progreso, modo="correr", fase=0.2)
-        dibujar_personaje_25d(draw, 430 + dx_run, suelo_y, colores_prot, t_anim, progreso, modo="correr", objeto=objeto, fase=0.9)
+        dibujar_personaje_25d(draw, 220 + dx_run, suelo_y, colores_sec1, t_anim, progreso, modo="correr", fase=0.2, estilo=estilo)
+        dibujar_personaje_25d(draw, 430 + dx_run, suelo_y, colores_prot, t_anim, progreso, modo="correr", objeto=objeto, fase=0.9, estilo=estilo)
 
     elif accion == "caer_rodillas":
-        dibujar_personaje_25d(draw, 190, suelo_y, colores_ant, t_anim, progreso, modo="alzar_objeto", objeto="espada", fase=0.3)
-        dibujar_personaje_suelo(draw, suelo_y, colores_prot, t_anim, progreso, modo="caer")
+        dibujar_personaje_25d(draw, 190, suelo_y, colores_ant, t_anim, progreso, modo="alzar_objeto", objeto="espada", fase=0.3, estilo=estilo)
+        dibujar_personaje_suelo(draw, suelo_y, colores_prot, t_anim, progreso, modo="caer", estilo=estilo)
 
     elif accion == "ejercicio_flexiones":
-        dibujar_personaje_suelo(draw, suelo_y, colores_prot, t_anim, progreso, modo="flexiones")
-        dibujar_personaje_25d(draw, 580, suelo_y, colores_ant, t_anim, progreso, modo="debatir", fase=0.7, mirar_izq=True)
+        dibujar_personaje_suelo(draw, suelo_y, colores_prot, t_anim, progreso, modo="flexiones", estilo=estilo)
+        dibujar_personaje_25d(draw, 580, suelo_y, colores_ant, t_anim, progreso, modo="debatir", fase=0.7, mirar_izq=True, estilo=estilo)
 
     elif accion == "escribir_pergamino":
-        dibujar_personaje_25d(draw, 360, suelo_y + 15, colores_prot, t_anim, progreso, modo="debatir", objeto="pergamino", fase=0.0)
+        dibujar_personaje_25d(draw, 360, suelo_y + 15, colores_prot, t_anim, progreso, modo="debatir", objeto="pergamino", fase=0.0, estilo=estilo)
 
     elif accion == "pensar_duda":
-        dibujar_personaje_25d(draw, 360, suelo_y, colores_prot, t_anim, progreso, modo="pensar_duda", fase=0.0)
+        dibujar_personaje_25d(draw, 360, suelo_y, colores_prot, t_anim, progreso, modo="pensar_duda", fase=0.0, estilo=estilo)
 
     elif accion == "investigar_observar":
-        dibujar_personaje_25d(draw, 250, suelo_y, colores_prot, t_anim, progreso, modo="debatir", objeto=objeto if objeto != "ninguno" else "lupa", fase=0.0)
-        dibujar_personaje_25d(draw, 490, suelo_y, colores_sec1, t_anim, progreso, modo="sorpresa", fase=0.8, mirar_izq=True)
+        dibujar_personaje_25d(draw, 250, suelo_y, colores_prot, t_anim, progreso, modo="debatir", objeto=objeto if objeto != "ninguno" else "lupa", fase=0.0, estilo=estilo)
+        dibujar_personaje_25d(draw, 490, suelo_y, colores_sec1, t_anim, progreso, modo="sorpresa", fase=0.8, mirar_izq=True, estilo=estilo)
 
     elif accion == "entregar_objeto":
-        dibujar_personaje_25d(draw, 240, suelo_y, colores_prot, t_anim, progreso, modo="debatir", objeto=objeto if objeto != "ninguno" else "maletin_dinero", fase=0.0)
-        dibujar_personaje_25d(draw, 480, suelo_y, colores_ant, t_anim, progreso, modo="sorpresa", fase=0.9, mirar_izq=True)
+        dibujar_personaje_25d(draw, 240, suelo_y, colores_prot, t_anim, progreso, modo="debatir", objeto=objeto if objeto != "ninguno" else "maletin_dinero", fase=0.0, estilo=estilo)
+        dibujar_personaje_25d(draw, 480, suelo_y, colores_ant, t_anim, progreso, modo="sorpresa", fase=0.9, mirar_izq=True, estilo=estilo)
 
     elif accion == "luchar_choque":
         choque = int(math.sin(t_anim * 7.0) * 18)
-        dibujar_personaje_25d(draw, 255 + choque, suelo_y, colores_prot, t_anim, progreso, modo="alzar_objeto", objeto=objeto if objeto != "ninguno" else "espada", fase=0.0)
-        dibujar_personaje_25d(draw, 465 - choque, suelo_y, colores_ant, t_anim, progreso, modo="alzar_objeto", objeto="espada", fase=1.2, mirar_izq=True)
+        dibujar_personaje_25d(draw, 255 + choque, suelo_y, colores_prot, t_anim, progreso, modo="alzar_objeto", objeto=objeto if objeto != "ninguno" else "espada", fase=0.0, estilo=estilo)
+        dibujar_personaje_25d(draw, 465 - choque, suelo_y, colores_ant, t_anim, progreso, modo="alzar_objeto", objeto="espada", fase=1.2, mirar_izq=True, estilo=estilo)
 
     elif accion == "celebrar_salto":
-        dibujar_personaje_25d(draw, 185, suelo_y, colores_sec1, t_anim, progreso, modo="saltar", fase=0.3)
-        dibujar_personaje_25d(draw, 545, suelo_y, colores_sec2, t_anim, progreso, modo="saltar", fase=1.1, mirar_izq=True)
-        dibujar_personaje_25d(draw, 360, suelo_y, colores_prot, t_anim, progreso, modo="saltar", objeto=objeto, fase=0.0)
+        dibujar_personaje_25d(draw, 185, suelo_y, colores_sec1, t_anim, progreso, modo="saltar", fase=0.3, estilo=estilo)
+        dibujar_personaje_25d(draw, 545, suelo_y, colores_sec2, t_anim, progreso, modo="saltar", fase=1.1, mirar_izq=True, estilo=estilo)
+        dibujar_personaje_25d(draw, 360, suelo_y, colores_prot, t_anim, progreso, modo="saltar", objeto=objeto, fase=0.0, estilo=estilo)
 
     elif accion == "victoria_brazos":
-        dibujar_personaje_25d(draw, 185, suelo_y, colores_sec1, t_anim, progreso, modo="debatir", fase=0.5)
-        dibujar_personaje_25d(draw, 545, suelo_y, colores_sec2, t_anim, progreso, modo="debatir", fase=1.2, mirar_izq=True)
-        dibujar_personaje_25d(draw, 360, suelo_y, colores_prot, t_anim, progreso, modo="victoria", fase=0.0)
+        dibujar_personaje_25d(draw, 185, suelo_y, colores_sec1, t_anim, progreso, modo="debatir", fase=0.5, estilo=estilo)
+        dibujar_personaje_25d(draw, 545, suelo_y, colores_sec2, t_anim, progreso, modo="debatir", fase=1.2, mirar_izq=True, estilo=estilo)
+        dibujar_personaje_25d(draw, 360, suelo_y, colores_prot, t_anim, progreso, modo="victoria", fase=0.0, estilo=estilo)
 
     else:
-        dibujar_personaje_25d(draw, 225 - entrada, suelo_y, colores_prot, t_anim, progreso, modo="debatir", objeto=objeto, fase=0.0)
-        dibujar_personaje_25d(draw, 505 + entrada, suelo_y, colores_ant, t_anim, progreso, modo="debatir", fase=1.0, mirar_izq=True)
+        dibujar_personaje_25d(draw, 225 - entrada, suelo_y, colores_prot, t_anim, progreso, modo="debatir", objeto=objeto, fase=0.0, estilo=estilo)
+        dibujar_personaje_25d(draw, 505 + entrada, suelo_y, colores_ant, t_anim, progreso, modo="debatir", fase=1.0, mirar_izq=True, estilo=estilo)
 
-    dibujar_efectos_ambientales(draw, w, h, efecto, t_anim)
+    dibujar_efectos_ambientales(draw, w, h, efecto, t_anim, estilo=estilo)
 
     if escala != 1.0 or cx_off != 0 or cy_off != 0:
         nw, nh = int(w * escala), int(h * escala)
@@ -892,6 +909,10 @@ def renderizar_escena_articulada(img_fondo, esc, guion, t_anim, progreso, f_i=0,
         frame.paste(escalado, (fx, fy))
     else:
         frame = lienzo
+
+    if estilo == "clay":
+        # Aplica una sutil textura granulada y suavizado tipo stop-motion
+        frame = frame.filter(ImageFilter.SMOOTH_MORE)
 
     if f_i < 3:
         brillo = 1.25 - (f_i * 0.08)
@@ -1005,7 +1026,7 @@ def dibujar_subtitulo_limpio(draw, w, h, texto_sub, progreso_tiempo):
     draw.text((tx, ty), palabra, font=font, fill=color_txt)
 
 
-def construir_video(tema):
+def construir_video(tema, estilo="low_poly"):
     evento_fin = threading.Event()
     hilo_ping = threading.Thread(target=mantener_render_despierto, args=(evento_fin,), daemon=True)
     hilo_ping.start()
@@ -1013,7 +1034,7 @@ def construir_video(tema):
     trabajo = f"/tmp/short_{int(time.time())}_{random.randint(100,999)}"
     os.makedirs(trabajo, exist_ok=True)
     try:
-        guion = generar_guion_y_svgs_ia(tema)
+        guion = generar_guion_y_svgs_ia(tema, estilo=estilo)
         escenas = guion["escenas"][:9]
         titulo_tema = guion.get("titulo", tema)
 
@@ -1047,7 +1068,7 @@ def construir_video(tema):
                 t_anim = f_i / fps
                 progreso = min(1.0, f_i / max(1, int((dur - 0.25) * fps)))
 
-                frame = renderizar_escena_articulada(img_fondo, esc, guion, t_anim, progreso, f_i=f_i, w=w, h=h)
+                frame = renderizar_escena_articulada(img_fondo, esc, guion, t_anim, progreso, f_i=f_i, w=w, h=h, estilo=estilo)
                 draw = ImageDraw.Draw(frame)
                 dibujar_marca_agua(draw, w, t_anim)
                 dibujar_subtitulo_limpio(draw, w, h, esc["texto"], progreso)
@@ -1137,13 +1158,14 @@ def subir_a_youtube(ruta_video, titulo, descripcion):
     return f"https://youtube.com/shorts/{resp['id']}"
 
 
-def proceso_manual_telegram(chat_id, tema):
+def proceso_manual_telegram(chat_id, tema, estilo="low_poly"):
     video_path = None
     try:
         motor = "Gemini API" if GEMINI_API_KEY else "respaldo IA"
-        enviar_mensaje(chat_id, f"Generando Short (~56s) con {motor} sobre: {tema}...")
-        video_path, titulo, _ = construir_video(tema)
-        enviar_video(chat_id, video_path, caption=titulo)
+        nombre_estilo = "Plastilina Play-Doh" if estilo == "clay" else "Low-Poly 3D"
+        enviar_mensaje(chat_id, f"Generando Short (~56s) con {motor} [Estilo: {nombre_estilo}] sobre: {tema}...")
+        video_path, titulo, _ = construir_video(tema, estilo=estilo)
+        enviar_video(chat_id, video_path, caption=f"[{nombre_estilo}] {titulo}")
     except Exception as e:
         enviar_mensaje(chat_id, f"Error generando video: {e}")
     finally:
@@ -1151,12 +1173,12 @@ def proceso_manual_telegram(chat_id, tema):
             os.remove(video_path)
 
 
-def proceso_automatico_youtube(chat_id, tema):
+def proceso_automatico_youtube(chat_id, tema, estilo="low_poly"):
     video_path = None
     try:
         if chat_id:
-            enviar_mensaje(chat_id, f"Auto-Short iniciado: {tema}")
-        video_path, titulo, desc = construir_video(tema)
+            enviar_mensaje(chat_id, f"Auto-Short iniciado ({estilo}): {tema}")
+        video_path, titulo, desc = construir_video(tema, estilo=estilo)
         link_yt = subir_a_youtube(video_path, titulo, desc)
         if chat_id:
             enviar_mensaje(chat_id, f"Short publicado en YouTube:\n{link_yt}")
@@ -1172,7 +1194,7 @@ def proceso_automatico_youtube(chat_id, tema):
 @app.route("/", methods=["GET"])
 def home():
     return (
-        f"Bot Animación 2.5D Definitivo activo (gemini_key={bool(GEMINI_API_KEY)}, cairosvg={TIENE_CAIROSVG}).",
+        f"Bot Animación Multi-Estilo Activo (gemini_key={bool(GEMINI_API_KEY)}, cairosvg={TIENE_CAIROSVG}).",
         200
     )
 
@@ -1180,8 +1202,9 @@ def home():
 @app.route("/auto-short", methods=["GET", "POST"])
 def auto_short():
     tema = generar_tema_nuevo_ia()
-    threading.Thread(target=proceso_automatico_youtube, args=(DEFAULT_CHAT_ID, tema)).start()
-    return jsonify({"ok": True, "tema": tema}), 200
+    estilo = random.choice(["low_poly", "clay"])
+    threading.Thread(target=proceso_automatico_youtube, args=(DEFAULT_CHAT_ID, tema, estilo)).start()
+    return jsonify({"ok": True, "tema": tema, "estilo": estilo}), 200
 
 
 @app.route(f"/{BOT_TOKEN}", methods=["POST"])
@@ -1198,13 +1221,23 @@ def webhook():
         argumento = partes[1].strip() if len(partes) > 1 else ""
 
         if comando == "/start":
-            enviar_mensaje(chat_id, f"Bot listo. Tu Chat ID es: {chat_id}\nUsa /short [prompt] o /subir [prompt].")
+            enviar_mensaje(chat_id, (
+                "¡Bot Multi-Estilo Listo!\n\n"
+                "Usa:\n"
+                "• `/short [tema]` → Estilo Low-Poly 3D (Opción A)\n"
+                "• `/clay [tema]` → Estilo Plastilina Play-Doh (Opción B)\n"
+                "• `/subir [tema]` → Publicar directamente a YouTube"
+            ))
         elif comando == "/short":
             tema = argumento or generar_tema_nuevo_ia()
-            threading.Thread(target=proceso_manual_telegram, args=(chat_id, tema)).start()
+            threading.Thread(target=proceso_manual_telegram, args=(chat_id, tema, "low_poly")).start()
+        elif comando == "/clay":
+            tema = argumento or generar_tema_nuevo_ia()
+            threading.Thread(target=proceso_manual_telegram, args=(chat_id, tema, "clay")).start()
         elif comando == "/subir":
             tema = argumento or generar_tema_nuevo_ia()
-            threading.Thread(target=proceso_automatico_youtube, args=(chat_id, tema)).start()
+            estilo = random.choice(["low_poly", "clay"])
+            threading.Thread(target=proceso_automatico_youtube, args=(chat_id, tema, estilo)).start()
 
     return jsonify({"ok": True}), 200
 
