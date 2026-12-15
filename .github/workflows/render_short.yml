@@ -50,4 +50,4 @@ jobs:
           INPUT_TEMA: ${{ github.event.inputs.tema }}
           INPUT_ESTILO: ${{ github.event.inputs.estilo }}
           INPUT_SUBIR_YT: ${{ github.event.inputs.subir_yt }}
-        run: python generar_short.py
+        run: python -u generar_short.py
