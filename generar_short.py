@@ -1,5 +1,6 @@
 import os
 import re
+import io
 import sys
 import json
 import time
@@ -13,6 +14,7 @@ import subprocess
 from concurrent.futures import ThreadPoolExecutor
 import requests
 import edge_tts
+import cairosvg
 from PIL import Image, ImageDraw, ImageFont, ImageEnhance, ImageFilter
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
@@ -32,27 +34,33 @@ CATEGORIAS_VIRALES = [
     "supervivencia extrema, hazañas humanas y momentos límite de la historia"
 ]
 
-ESQUEMA_HISTORIA_ANIMADA = {
+ESQUEMA_PELICULA_2D = {
     "type": "OBJECT",
     "properties": {
         "titulo": {"type": "STRING"},
         "descripcion": {"type": "STRING"},
-        "protagonista": {
-            "type": "OBJECT",
-            "properties": {
-                "tipo": {"type": "STRING"},
-                "color_piel": {"type": "STRING"},
-                "color_ropa_superior": {"type": "STRING"},
-                "color_ropa_inferior": {"type": "STRING"},
-                "color_detalle": {"type": "STRING"},
-                "accesorio_cabeza": {"type": "STRING"},
-                "tiene_orejas_animal": {"type": "BOOLEAN"},
-                "tiene_cola": {"type": "BOOLEAN"}
-            },
-            "required": [
-                "tipo", "color_piel", "color_ropa_superior", "color_ropa_inferior",
-                "color_detalle", "accesorio_cabeza", "tiene_orejas_animal", "tiene_cola"
-            ]
+        "reparto": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "properties": {
+                    "id": {"type": "STRING"},
+                    "nombre_rol": {"type": "STRING"},
+                    "color_piel": {"type": "STRING"},
+                    "color_cabello": {"type": "STRING"},
+                    "estilo_cabello": {"type": "STRING"},
+                    "tipo_vestimenta": {"type": "STRING"},
+                    "color_ropa_principal": {"type": "STRING"},
+                    "color_ropa_secundaria": {"type": "STRING"},
+                    "color_calzado": {"type": "STRING"},
+                    "accesorio_cabeza": {"type": "STRING"}
+                },
+                "required": [
+                    "id", "nombre_rol", "color_piel", "color_cabello", "estilo_cabello",
+                    "tipo_vestimenta", "color_ropa_principal", "color_ropa_secundaria",
+                    "color_calzado", "accesorio_cabeza"
+                ]
+            }
         },
         "escenas": {
             "type": "ARRAY",
@@ -60,43 +68,36 @@ ESQUEMA_HISTORIA_ANIMADA = {
                 "type": "OBJECT",
                 "properties": {
                     "texto": {"type": "STRING"},
-                    "accion_personaje": {"type": "STRING"},
-                    "expresion": {"type": "STRING"},
-                    "posicion_x": {"type": "NUMBER"},
-                    "escala_personaje": {"type": "NUMBER"},
-                    "color_cielo_arriba": {"type": "STRING"},
-                    "color_cielo_abajo": {"type": "STRING"},
-                    "color_suelo": {"type": "STRING"},
-                    "elementos_escenario": {
+                    "svg_fondo": {"type": "STRING"},
+                    "actores": {
                         "type": "ARRAY",
                         "items": {
                             "type": "OBJECT",
                             "properties": {
-                                "forma": {"type": "STRING"},
+                                "id_personaje": {"type": "STRING"},
                                 "x": {"type": "NUMBER"},
-                                "y": {"type": "NUMBER"},
-                                "ancho": {"type": "NUMBER"},
-                                "alto": {"type": "NUMBER"},
-                                "color": {"type": "STRING"},
-                                "borde": {"type": "STRING"},
-                                "animacion": {"type": "STRING"}
+                                "y_suelo": {"type": "NUMBER"},
+                                "escala": {"type": "NUMBER"},
+                                "mirando": {"type": "STRING"},
+                                "accion": {"type": "STRING"},
+                                "expresion": {"type": "STRING"},
+                                "objeto_mano": {"type": "STRING"},
+                                "hablando": {"type": "BOOLEAN"}
                             },
-                            "required": ["forma", "x", "y", "ancho", "alto", "color", "borde", "animacion"]
+                            "required": [
+                                "id_personaje", "x", "y_suelo", "escala",
+                                "mirando", "accion", "expresion", "objeto_mano", "hablando"
+                            ]
                         }
                     },
                     "movimiento_camara": {"type": "STRING"},
-                    "efecto_particulas": {"type": "STRING"},
                     "sfx": {"type": "STRING"}
                 },
-                "required": [
-                    "texto", "accion_personaje", "expresion", "posicion_x", "escala_personaje",
-                    "color_cielo_arriba", "color_cielo_abajo", "color_suelo",
-                    "elementos_escenario", "movimiento_camara", "efecto_particulas", "sfx"
-                ]
+                "required": ["texto", "svg_fondo", "actores", "movimiento_camara", "sfx"]
             }
         }
     },
-    "required": ["titulo", "descripcion", "protagonista", "escenas"]
+    "required": ["titulo", "descripcion", "reparto", "escenas"]
 }
 
 
@@ -126,7 +127,7 @@ def enviar_video(chat_id, ruta_video, caption=""):
         print("Error Telegram video:", e)
 
 
-def llamar_gemini(prompt, schema=None, timeout=65):
+def llamar_gemini(prompt, schema=None, timeout=75):
     if not GEMINI_API_KEY:
         raise RuntimeError("GEMINI_API_KEY no configurada en GitHub Secrets.")
 
@@ -135,7 +136,7 @@ def llamar_gemini(prompt, schema=None, timeout=65):
 
     for modelo in modelos:
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{modelo}:generateContent?key={GEMINI_API_KEY}"
-        gen_cfg = {"temperature": 0.85, "maxOutputTokens": 8192}
+        gen_cfg = {"temperature": 0.85, "maxOutputTokens": 12288}
         if schema:
             gen_cfg["responseMimeType"] = "application/json"
             gen_cfg["responseSchema"] = schema
@@ -189,442 +190,385 @@ def parsear_hex(color_str, fallback=(70, 90, 130)):
     return fallback
 
 
-def generar_guion_animado(tema, estilo="low_poly"):
+def generar_guion_pelicula(tema, estilo="low_poly"):
     acciones_validas = [
-        "hablar_gesticulando", "caminar_adelante", "correr_rapido",
-        "saltar_emocionado", "senalar_arriba", "senalar_lado",
-        "asustado_temblando", "pensando_mano_menton", "celebrar_brazos_arriba"
+        "hablar_explicando", "caminar", "correr", "saltar",
+        "senalar_adelante", "senalar_arriba", "sostener_objeto",
+        "asustado", "pensando", "celebrar"
     ]
     expresiones_validas = ["neutral", "feliz", "sorprendido", "asustado", "enojado", "decidido"]
-    formas_validas = ["rectangulo", "circulo", "triangulo", "estrella", "poligono_irregular", "arco"]
-    anim_elem_validas = ["ninguna", "flotar", "pulsar", "deslizar_izq", "deslizar_der", "girar"]
+    estilos_cabello = ["corto", "largo", "despeinado", "barba_y_pelo", "calvo"]
+    vestimentas = ["tunica_larga", "traje_formal", "chaqueta_aventurero", "armadura", "camisa_y_pantalon"]
+    accesorios_cab = ["ninguno", "casco_espacial", "sombrero", "corona", "capucha", "gafas"]
+    objetos_mano = ["ninguno", "linterna", "baston", "espada", "maletin", "pergamino", "antorcha", "lupa"]
     movimientos_cam = ["zoom_punch", "zoom_in", "zoom_out", "pan_izq", "pan_der"]
-    efectos_part = ["ninguno", "chispas_fuego", "nieve_ceniza", "burbujas_energia", "brillos_magia", "dinero_volando"]
+
+    estetica_svg = (
+        "Estilo ilustración vectorial limpia con bordes suaves, sombras redondeadas y profundidad cálida"
+        if estilo == "clay" else
+        "Estilo ilustración vectorial low-poly con facetas geométricas marcadas, degradados dramáticos y luces cinematográficas"
+    )
 
     prompt = (
-        f"Eres director de animación 2D y guionista de YouTube Shorts narrativos (estilo stickman articulado evolucionado con vestimenta y escenarios vectoriales).\n"
-        f"Escribe una historia cinematográfica atrapante con inicio, conflicto, giro inesperado y desenlace en ~50 segundos "
-        f"(135 a 155 palabras en total) sobre el tema: '{tema}'.\n"
-        f"Divide la historia en exactamente 9 escenas secuenciales (15 a 17 palabras cada una).\n"
-        f"DISEÑO DEL PROTAGONISTA:\n"
-        f"- Define 'protagonista' adaptado 100% al tema (colores en formato HEX '#RRGGBB').\n"
-        f"- 'accesorio_cabeza': uno de ['ninguno', 'casco_espacial', 'sombrero', 'corona', 'cabello_puntas', 'capucha', 'gafas'].\n"
-        f"- 'tiene_orejas_animal' y 'tiene_cola': true solo si el protagonista es un animal.\n"
-        f"DIRECCIÓN DE CADA ESCENA (9 escenas):\n"
-        f"- Escena 1: Gancho inmediato. 'movimiento_camara': 'zoom_punch'.\n"
-        f"- Escena 9: Frase final que conecta en bucle perfecto con la Escena 1.\n"
-        f"- 'accion_personaje': elige de {acciones_validas} según lo que hace en esa escena.\n"
-        f"- 'expresion': elige de {expresiones_validas}.\n"
-        f"- 'posicion_x': número entre 0.25 y 0.75 (0.5 es el centro de pantalla).\n"
-        f"- 'escala_personaje': número entre 0.85 y 1.25.\n"
-        f"- 'color_cielo_arriba', 'color_cielo_abajo', 'color_suelo': colores HEX '#RRGGBB' acordes al ambiente de la escena.\n"
-        f"- 'elementos_escenario': lista de 4 a 7 piezas geométricas en coordenadas normalizadas (x entre 0.0 y 1.0, y entre 0.10 y 0.85, ancho y alto entre 0.04 y 0.55) que construyan los objetos, edificios, montañas, astros o utilería propios del tema de esa escena.\n"
-        f"  * 'forma': uno de {formas_validas}\n"
-        f"  * 'color' y 'borde': HEX '#RRGGBB'\n"
-        f"  * 'animacion': uno de {anim_elem_validas}\n"
-        f"- 'movimiento_camara': uno de {movimientos_cam}\n"
-        f"- 'efecto_particulas': uno de {efectos_part}\n"
-        f"- 'sfx': 'impact', 'sparkle' o 'whoosh'."
+        f"Eres director de animación 2D y guionista de cortos narrativos estilo stickman evolucionado / caricatura vectorial.\n"
+        f"Crea una historia cinematográfica con principio, desarrollo, clímax y cierre en bucle (~50 segundos, 135 a 155 palabras en total) sobre: '{tema}'.\n"
+        f"Divide la historia en exactamente 9 escenas secuenciales (15 a 17 palabras por escena).\n\n"
+        f"REGLAS OBLIGATORIAS DE REPARTO Y VESTIMENTA:\n"
+        f"- Crea entre 2 y 3 personajes en 'reparto' (ej: 'protagonista', 'companero', 'antagonista' o 'multitud') con colores HEX realistas.\n"
+        f"- 'estilo_cabello': uno de {estilos_cabello}.\n"
+        f"- 'tipo_vestimenta': uno de {vestimentas}.\n"
+        f"- 'accesorio_cabeza': uno de {accesorios_cab}.\n\n"
+        f"REGLAS DE ESCENARIOS SVG ('svg_fondo'):\n"
+        f"- Para CADA escena genera en 'svg_fondo' el contenido interno (sin etiqueta <svg>) de un dibujo vectorial detallado con viewBox='0 0 1080 1920' ({estetica_svg}).\n"
+        f"- Dibuja escenarios REALES y reconocibles del tema: cielo degradado (<defs><linearGradient>...), horizonte, suelo (y=1380 a 1920), arquitectura (mansiones, columnas, muros de piedra, pasillos), naturaleza (árboles, montañas, mar abierto en dos muros de agua, nubes, luna/sol) y detalles ambientales con sombras. NO uses etiquetas <image> ni texto.\n\n"
+        f"REGLAS DE ACTORES EN CADA ESCENA ('actores'):\n"
+        f"- Pon entre 1 y 3 actores en cada escena según la narrativa.\n"
+        f"- 'x': posición horizontal entre 0.18 y 0.82. 'y_suelo': entre 0.74 y 0.80. 'escala': entre 0.85 y 1.20.\n"
+        f"- 'mirando': 'derecha' o 'izquierda'.\n"
+        f"- 'accion': uno de {acciones_validas}.\n"
+        f"- 'expresion': uno de {expresiones_validas}.\n"
+        f"- 'objeto_mano': uno de {objetos_mano} (ej: 'linterna' si explora a oscuras, 'baston' si es un profeta/viajero, 'espada', 'maletin', 'antorcha', etc.).\n"
+        f"- Escena 1: 'movimiento_camara' = 'zoom_punch'. Escena 9: frase final en bucle con Escena 1."
     )
 
     data = None
     ultimo_err = None
     for intento in range(3):
         try:
-            crudo = llamar_gemini(prompt, schema=ESQUEMA_HISTORIA_ANIMADA, timeout=65)
+            crudo = llamar_gemini(prompt, schema=ESQUEMA_PELICULA_2D, timeout=75)
             data = json.loads(crudo)
-            if len(data.get("escenas", [])) >= 5:
+            if len(data.get("escenas", [])) >= 5 and len(data.get("reparto", [])) >= 1:
                 break
         except Exception as e:
             ultimo_err = e
-            print(f"Reintentando guion animado ({intento + 1}/3): {e}")
-            time.sleep(1)
+            print(f"Reintentando guion SVG ({intento + 1}/3): {e}")
+            time.sleep(1.5)
 
     if not data or len(data.get("escenas", [])) < 5:
         raise RuntimeError(f"No se pudo generar el guion animado tras 3 intentos: {ultimo_err}")
 
+    reparto_map = {}
+    for idx_p, p in enumerate(data.get("reparto", [])):
+        pid = p.get("id") or f"p{idx_p}"
+        p["id"] = pid
+        reparto_map[pid] = p
+
     escenas = data.get("escenas", [])[:9]
     for idx, esc in enumerate(escenas):
-        if esc.get("accion_personaje") not in acciones_validas:
-            esc["accion_personaje"] = "hablar_gesticulando"
-        if esc.get("expresion") not in expresiones_validas:
-            esc["expresion"] = "neutral"
         if esc.get("movimiento_camara") not in movimientos_cam:
             esc["movimiento_camara"] = "zoom_punch" if idx == 0 else "zoom_in"
         if idx == 0:
             esc["movimiento_camara"] = "zoom_punch"
-        if esc.get("efecto_particulas") not in efectos_part:
-            esc["efecto_particulas"] = "ninguno"
-        esc["posicion_x"] = max(0.22, min(0.78, float(esc.get("posicion_x", 0.5))))
-        esc["escala_personaje"] = max(0.80, min(1.30, float(esc.get("escala_personaje", 1.0))))
+        if not esc.get("actores"):
+            primer_id = next(iter(reparto_map.keys()))
+            esc["actores"] = [{
+                "id_personaje": primer_id, "x": 0.5, "y_suelo": 0.76, "escala": 1.0,
+                "mirando": "derecha", "accion": "hablar_explicando", "expresion": "decidido",
+                "objeto_mano": "ninguno", "hablando": True
+            }]
 
     data["escenas"] = escenas
+    data["reparto_map"] = reparto_map
     return data
 
 
-def dibujar_fondo_degradado(w, h, col_top, col_bot, col_suelo, estilo="low_poly"):
-    img = Image.new("RGB", (w, h), col_top)
-    draw = ImageDraw.Draw(img)
-    horizonte = int(h * 0.72)
-
-    for y in range(0, horizonte, 4):
-        f = y / max(1, horizonte)
-        r = int(col_top[0] * (1 - f) + col_bot[0] * f)
-        g = int(col_top[1] * (1 - f) + col_bot[1] * f)
-        b = int(col_top[2] * (1 - f) + col_bot[2] * f)
-        draw.rectangle([0, y, w, y + 4], fill=(r, g, b))
-
-    # Franja de suelo con profundidad
-    sombra_suelo = (max(0, col_suelo[0] - 28), max(0, col_suelo[1] - 28), max(0, col_suelo[2] - 28))
-    luz_suelo = (min(255, col_suelo[0] + 22), min(255, col_suelo[1] + 22), min(255, col_suelo[2] + 22))
-    draw.rectangle([0, horizonte, w, h], fill=col_suelo)
-    draw.rectangle([0, horizonte, w, horizonte + 18], fill=luz_suelo)
-    draw.rectangle([0, int(h * 0.85), w, h], fill=sombra_suelo)
-
-    if estilo == "low_poly":
-        # Facetas poligonales sutiles en el cielo y suelo
-        paso = 180
-        for gx in range(0, w + paso, paso):
-            for gy in range(0, horizonte, paso):
-                tinte = (
-                    min(255, max(0, int((col_top[0] + col_bot[0]) / 2 + ((gx + gy) % 3 - 1) * 14))),
-                    min(255, max(0, int((col_top[1] + col_bot[1]) / 2 + ((gx * 2 + gy) % 3 - 1) * 14))),
-                    min(255, max(0, int((col_top[2] + col_bot[2]) / 2 + ((gx + gy * 2) % 3 - 1) * 14))),
-                )
-                draw.polygon([(gx, gy), (gx + paso, gy), (gx + paso // 2, gy + paso)], outline=tinte)
-    return img
+def renderizar_svg_fondo(svg_interno, w, h):
+    svg_limpio = re.sub(r"<image[^>]*>", "", svg_interno or "", flags=re.IGNORECASE)
+    svg_limpio = re.sub(r"<script[^>]*>.*?</script>", "", svg_limpio, flags=re.IGNORECASE | re.DOTALL)
+    documento_svg = (
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1920" width="{w}" height="{h}">'
+        f'<rect width="1080" height="1920" fill="#182234"/>'
+        f'{svg_limpio}'
+        f'</svg>'
+    )
+    try:
+        png_bytes = cairosvg.svg2png(bytestring=documento_svg.encode("utf-8"), output_width=w, output_height=h)
+        return Image.open(io.BytesIO(png_bytes)).convert("RGB")
+    except Exception as e:
+        print("Aviso fallback fondo SVG:", e)
+        img = Image.new("RGB", (w, h), (26, 36, 56))
+        draw = ImageDraw.Draw(img)
+        draw.rectangle([0, int(h * 0.72), w, h], fill=(42, 50, 62))
+        return img
 
 
-def dibujar_elementos_escenario(draw, w, h, elementos, t_anim, estilo="low_poly"):
-    grosor_borde = 6 if estilo == "clay" else 4
-    for idx, el in enumerate(elementos[:8]):
-        forma = el.get("forma", "rectangulo")
-        cx = float(el.get("x", 0.5)) * w
-        cy = float(el.get("y", 0.5)) * h
-        ew = max(24.0, float(el.get("ancho", 0.15)) * w)
-        eh = max(24.0, float(el.get("alto", 0.15)) * h)
-        anim = el.get("animacion", "ninguna")
-
-        if anim == "flotar":
-            cy += math.sin(t_anim * 3.0 + idx) * 18
-        elif anim == "pulsar":
-            factor = 1.0 + 0.08 * math.sin(t_anim * 4.5 + idx)
-            ew *= factor
-            eh *= factor
-        elif anim == "deslizar_izq":
-            cx = (cx - t_anim * 75) % (w + 120) - 60
-        elif anim == "deslizar_der":
-            cx = (cx + t_anim * 75) % (w + 120) - 60
-
-        col = parsear_hex(el.get("color"), (180, 180, 200))
-        borde = parsear_hex(el.get("borde"), (25, 28, 35))
-        sombra = (max(0, col[0] - 40), max(0, col[1] - 40), max(0, col[2] - 40))
-
-        x0, y0 = cx - ew / 2, cy - eh / 2
-        x1, y1 = cx + ew / 2, cy + eh / 2
-
-        if forma == "circulo":
-            draw.ellipse([x0 + 8, y0 + 10, x1 + 8, y1 + 10], fill=sombra)
-            draw.ellipse([x0, y0, x1, y1], fill=col, outline=borde, width=grosor_borde)
-            # Brillo especular
-            draw.ellipse([x0 + ew * 0.18, y0 + eh * 0.16, x0 + ew * 0.36, y0 + eh * 0.32], fill=(255, 255, 255))
-        elif forma == "triangulo":
-            pts = [(cx, y0), (x0, y1), (x1, y1)]
-            pts_s = [(cx + 8, y0 + 10), (x0 + 8, y1 + 10), (x1 + 8, y1 + 10)]
-            draw.polygon(pts_s, fill=sombra)
-            draw.polygon(pts, fill=col, outline=borde)
-        elif forma == "estrella":
-            pts = []
-            r_ext = min(ew, eh) / 2
-            r_int = r_ext * 0.45
-            rot = t_anim * 1.5 if anim == "girar" else 0.0
-            for k in range(10):
-                ang = rot + k * math.pi / 5 - math.pi / 2
-                rad = r_ext if k % 2 == 0 else r_int
-                pts.append((cx + math.cos(ang) * rad, cy + math.sin(ang) * rad))
-            draw.polygon(pts, fill=col, outline=borde)
-        elif forma == "poligono_irregular":
-            pts = [
-                (x0 + ew * 0.2, y0),
-                (x1 - ew * 0.15, y0 + eh * 0.12),
-                (x1, y1 - eh * 0.2),
-                (cx, y1),
-                (x0, y1 - eh * 0.15)
-            ]
-            draw.polygon(pts, fill=col, outline=borde)
-        elif forma == "arco":
-            draw.pieslice([x0, y0, x1, y1], start=180, end=360, fill=col, outline=borde, width=grosor_borde)
-        else:
-            radio = 24 if estilo == "clay" else 8
-            draw.rounded_rectangle([x0 + 8, y0 + 10, x1 + 8, y1 + 10], radius=radio, fill=sombra)
-            draw.rounded_rectangle([x0, y0, x1, y1], radius=radio, fill=col, outline=borde, width=grosor_borde)
-
-
-def dibujar_personaje_articulado(draw, w, h, prot, esc, t_anim, hablando=True, estilo="low_poly"):
-    accion = esc.get("accion_personaje", "hablar_gesticulando")
-    expresion = esc.get("expresion", "neutral")
-    pos_x = float(esc.get("posicion_x", 0.5))
-    escala = float(esc.get("escala_personaje", 1.0))
-
-    col_piel = parsear_hex(prot.get("color_piel"), (245, 205, 175))
-    col_top = parsear_hex(prot.get("color_ropa_superior"), (45, 115, 220))
-    col_bot = parsear_hex(prot.get("color_ropa_inferior"), (35, 45, 65))
-    col_det = parsear_hex(prot.get("color_detalle"), (255, 200, 45))
-    accesorio = prot.get("accesorio_cabeza", "ninguno")
-    orejas = bool(prot.get("tiene_orejas_animal", False))
-    cola = bool(prot.get("tiene_cola", False))
-
+def dibujar_objeto_en_mano(draw, mano_x, mano_y, dir_sign, objeto, escala, t_anim):
+    if not objeto or objeto == "ninguno":
+        return
     contorno = (18, 20, 26)
-    grosor_linea = 10 if estilo == "clay" else 8
+    if objeto == "linterna":
+        lx0 = mano_x
+        lx1 = mano_x + dir_sign * 46 * escala
+        draw.line([(lx0, mano_y), (lx1, mano_y - 6 * escala)], fill=(55, 65, 80), width=int(18 * escala))
+        # Haz de luz translúcido
+        haz = [
+            (lx1, mano_y - 14 * escala),
+            (lx1 + dir_sign * 340 * escala, mano_y - 140 * escala),
+            (lx1 + dir_sign * 340 * escala, mano_y + 110 * escala),
+            (lx1, mano_y + 2 * escala)
+        ]
+        draw.polygon(haz, fill=(255, 245, 170))
+    elif objeto == "baston":
+        top_x = mano_x + dir_sign * 14 * escala
+        top_y = mano_y - 135 * escala
+        bot_x = mano_x + dir_sign * 24 * escala
+        bot_y = mano_y + 155 * escala
+        draw.line([(top_x, top_y), (bot_x, bot_y)], fill=(110, 72, 38), width=int(14 * escala))
+        draw.arc([top_x - 22 * escala, top_y - 24 * escala, top_x + 22 * escala, top_y + 20 * escala], 180, 360, fill=(110, 72, 38), width=int(12 * escala))
+    elif objeto == "espada":
+        emp_x = mano_x + dir_sign * 18 * escala
+        emp_y = mano_y - 18 * escala
+        punta_x = mano_x + dir_sign * 135 * escala
+        punta_y = mano_y - 135 * escala
+        draw.line([(mano_x, mano_y), (punta_x, punta_y)], fill=(215, 225, 238), width=int(14 * escala))
+        draw.line([(emp_x - dir_sign * 18 * escala, emp_y - 18 * escala), (emp_x + dir_sign * 18 * escala, emp_y + 18 * escala)], fill=(215, 175, 55), width=int(12 * escala))
+    elif objeto == "antorcha":
+        top_x = mano_x + dir_sign * 16 * escala
+        top_y = mano_y - 75 * escala
+        draw.line([(mano_x, mano_y + 25 * escala), (top_x, top_y)], fill=(105, 68, 34), width=int(14 * escala))
+        llama_r = (22 + math.sin(t_anim * 18.0) * 5) * escala
+        draw.ellipse([top_x - llama_r, top_y - llama_r * 1.4, top_x + llama_r, top_y + llama_r * 0.4], fill=(255, 130, 25))
+        draw.ellipse([top_x - llama_r * 0.55, top_y - llama_r * 0.9, top_x + llama_r * 0.55, top_y + llama_r * 0.2], fill=(255, 225, 75))
+    elif objeto == "maletin":
+        mx0 = mano_x - 36 * escala
+        my0 = mano_y + 10 * escala
+        draw.rounded_rectangle([mx0, my0, mx0 + 72 * escala, my0 + 52 * escala], radius=8, fill=(88, 56, 36), outline=contorno, width=4)
+        draw.line([(mx0 + 22 * escala, my0), (mx0 + 50 * escala, my0)], fill=contorno, width=5)
+    elif objeto == "pergamino":
+        draw.rounded_rectangle([mano_x - 14 * escala, mano_y - 42 * escala, mano_x + 22 * escala, mano_y + 42 * escala], radius=8, fill=(242, 226, 188), outline=contorno, width=3)
+    elif objeto == "lupa":
+        lx = mano_x + dir_sign * 42 * escala
+        ly = mano_y - 36 * escala
+        draw.line([(mano_x, mano_y), (lx, ly)], fill=(70, 50, 35), width=int(10 * escala))
+        draw.ellipse([lx - 24 * escala, ly - 24 * escala, lx + 24 * escala, ly + 24 * escala], fill=(205, 238, 255), outline=(45, 52, 65), width=6)
 
-    # Movimiento base según acción
+
+def dibujar_actor_2d(draw, w, h, info_p, actor, t_anim, voz_activa=True, estilo="low_poly"):
+    pos_x = max(0.14, min(0.86, float(actor.get("x", 0.5))))
+    suelo_y = max(0.70, min(0.84, float(actor.get("y_suelo", 0.76)))) * h
+    escala = max(0.75, min(1.25, float(actor.get("escala", 1.0))))
+    mirando = actor.get("mirando", "derecha")
+    dir_sign = 1 if mirando == "derecha" else -1
+    accion = actor.get("accion", "hablar_explicando")
+    expresion = actor.get("expresion", "neutral")
+    objeto_mano = actor.get("objeto_mano", "ninguno")
+    hablando = bool(actor.get("hablando", True)) and voz_activa
+
+    col_piel = parsear_hex(info_p.get("color_piel"), (240, 198, 168))
+    col_pelo = parsear_hex(info_p.get("color_cabello"), (45, 34, 28))
+    estilo_pelo = info_p.get("estilo_cabello", "corto")
+    vestimenta = info_p.get("tipo_vestimenta", "chaqueta_aventurero")
+    col_ropa1 = parsear_hex(info_p.get("color_ropa_principal"), (52, 92, 155))
+    col_ropa2 = parsear_hex(info_p.get("color_ropa_secundaria"), (36, 44, 58))
+    col_zapato = parsear_hex(info_p.get("color_calzado"), (42, 34, 30))
+    accesorio = info_p.get("accesorio_cabeza", "ninguno")
+
+    contorno = (20, 22, 28)
+    grosor = 8 if estilo == "clay" else 6
+
     desplaz_x = 0.0
     rebote_y = 0.0
-    inclinacion = 0.0
+    inclinacion = dir_sign * 4.0
 
-    if accion == "caminar_adelante":
-        desplaz_x = math.sin(t_anim * 2.2) * 55
-        rebote_y = -abs(math.sin(t_anim * 7.0)) * 18
-        inclinacion = 6
-    elif accion == "correr_rapido":
-        desplaz_x = math.sin(t_anim * 3.5) * 95
-        rebote_y = -abs(math.sin(t_anim * 13.0)) * 34
-        inclinacion = 18
-    elif accion == "saltar_emocionado":
-        rebote_y = -abs(math.sin(t_anim * 5.2)) * 85
-    elif accion == "asustado_temblando":
-        desplaz_x = math.sin(t_anim * 38.0) * 9
-        rebote_y = abs(math.cos(t_anim * 24.0)) * 6
+    if accion == "caminar":
+        desplaz_x = dir_sign * math.sin(t_anim * 2.0) * 65
+        rebote_y = -abs(math.sin(t_anim * 6.5)) * 14
+        inclinacion = dir_sign * 10.0
+    elif accion == "correr":
+        desplaz_x = dir_sign * math.sin(t_anim * 3.2) * 110
+        rebote_y = -abs(math.sin(t_anim * 12.0)) * 28
+        inclinacion = dir_sign * 22.0
+    elif accion == "saltar":
+        rebote_y = -abs(math.sin(t_anim * 5.0)) * 75
+    elif accion == "asustado":
+        desplaz_x = math.sin(t_anim * 34.0) * 7
     else:
-        rebote_y = math.sin(t_anim * 4.0) * 7
+        rebote_y = math.sin(t_anim * 3.6) * 5
 
     cx = w * pos_x + desplaz_x
-    suelo_y = h * 0.75
     cy_cadera = suelo_y - 165 * escala + rebote_y
 
-    # Sombra en el suelo
-    sombra_w = max(55, (115 + rebote_y * 0.45) * escala)
-    draw.ellipse(
-        [cx - sombra_w, suelo_y - 16, cx + sombra_w, suelo_y + 20],
-        fill=(15, 18, 24, 150)
-    )
+    # Sombra realista en el piso
+    sombra_rx = max(55, (105 + rebote_y * 0.4) * escala)
+    draw.ellipse([cx - sombra_rx, suelo_y - 14, cx + sombra_rx, suelo_y + 18], fill=(16, 18, 24))
 
-    # Cola si es animal
-    if cola:
-        punta_cola_x = cx - 95 * escala + math.sin(t_anim * 6.0) * 22
-        punta_cola_y = cy_cadera - 45 * escala + math.cos(t_anim * 5.0) * 18
-        draw.line([(cx - 18 * escala, cy_cadera), (punta_cola_x, punta_cola_y)], fill=col_piel, width=int(18 * escala))
+    # Piernas con paso natural (sin cruzarse en X)
+    ciclo = 0.0
+    if accion == "caminar":
+        ciclo = math.sin(t_anim * 6.5) * 0.48
+    elif accion == "correr":
+        ciclo = math.sin(t_anim * 12.0) * 0.82
 
-    # Piernas articuladas (muslo + pantorrilla + zapato)
-    fase_pierna = 0.0
-    if accion == "caminar_adelante":
-        fase_pierna = math.sin(t_anim * 7.0) * 0.55
-    elif accion == "correr_rapido":
-        fase_pierna = math.sin(t_anim * 13.0) * 0.95
-    elif accion == "saltar_emocionado":
-        fase_pierna = 0.42
+    for idx_p, mult in enumerate((-1, 1)):
+        ang = ciclo * mult
+        cad_x = cx + mult * 18 * escala
+        rod_x = cad_x + math.sin(ang) * 74 * escala
+        rod_y = cy_cadera + math.cos(ang) * 74 * escala
+        pie_x = rod_x + (math.sin(ang) - dir_sign * 0.12) * 72 * escala
+        pie_y = min(suelo_y, rod_y + math.cos(ang) * 74 * escala)
 
-    for lado, mult in (("izq", -1), ("der", 1)):
-        ang = fase_pierna * mult
-        cad_x = cx + mult * 22 * escala
-        rod_x = cad_x + math.sin(ang) * 75 * escala
-        rod_y = cy_cadera + math.cos(ang) * 75 * escala
-        pie_x = rod_x + math.sin(ang * 0.7) * 75 * escala
-        pie_y = min(suelo_y, rod_y + math.cos(ang * 0.7) * 75 * escala)
+        if vestimenta != "tunica_larga":
+            draw.line([(cad_x, cy_cadera), (rod_x, rod_y)], fill=contorno, width=int(28 * escala))
+            draw.line([(cad_x, cy_cadera), (rod_x, rod_y)], fill=col_ropa2, width=int(20 * escala))
+            draw.line([(rod_x, rod_y), (pie_x, pie_y)], fill=contorno, width=int(25 * escala))
+            draw.line([(rod_x, rod_y), (pie_x, pie_y)], fill=col_ropa2, width=int(17 * escala))
 
-        draw.line([(cad_x, cy_cadera), (rod_x, rod_y)], fill=contorno, width=int(26 * escala))
-        draw.line([(cad_x, cy_cadera), (rod_x, rod_y)], fill=col_bot, width=int(18 * escala))
-        draw.line([(rod_x, rod_y), (pie_x, pie_y)], fill=contorno, width=int(24 * escala))
-        draw.line([(rod_x, rod_y), (pie_x, pie_y)], fill=col_bot, width=int(16 * escala))
-        # Calzado
-        draw.rounded_rectangle(
-            [pie_x - 16 * escala, pie_y - 12 * escala, pie_x + 34 * escala, pie_y + 12 * escala],
-            radius=10, fill=col_det, outline=contorno, width=4
-        )
+        # Zapato orientado hacia donde mira el personaje
+        z_x0 = pie_x - (14 if dir_sign == 1 else 36) * escala
+        z_x1 = pie_x + (36 if dir_sign == 1 else 14) * escala
+        draw.rounded_rectangle([z_x0, pie_y - 12 * escala, z_x1, pie_y + 12 * escala], radius=10, fill=col_zapato, outline=contorno, width=4)
 
-    # Torso con vestimenta
+    # Torso y vestimenta detallada
     hombro_x = cx + inclinacion * escala
-    hombro_y = cy_cadera - 145 * escala
-    torso_pts = [
-        (hombro_x - 46 * escala, hombro_y),
-        (hombro_x + 46 * escala, hombro_y),
-        (cx + 36 * escala, cy_cadera + 10 * escala),
-        (cx - 36 * escala, cy_cadera + 10 * escala),
-    ]
-    draw.polygon(torso_pts, fill=col_top, outline=contorno)
-    # Detalle central de ropa (corbata / cremallera / emblema)
-    draw.line([(hombro_x, hombro_y + 12 * escala), (cx, cy_cadera)], fill=col_det, width=int(8 * escala))
+    hombro_y = cy_cadera - 148 * escala
 
-    # Brazos articulados según acción
-    for lado, mult in (("izq", -1), ("der", 1)):
-        hom_x = hombro_x + mult * 44 * escala
-        hom_y = hombro_y + 14 * escala
-
-        if accion == "celebrar_brazos_arriba":
-            codo_x = hom_x + mult * 45 * escala
-            codo_y = hom_y - 55 * escala + math.sin(t_anim * 9.0 + mult) * 12
-            mano_x = codo_x + mult * 20 * escala
-            mano_y = codo_y - 65 * escala
-        elif accion == "senalar_arriba" and mult == 1:
-            codo_x = hom_x + 55 * escala
-            codo_y = hom_y - 45 * escala
-            mano_x = codo_x + 45 * escala
-            mano_y = codo_y - 60 * escala + math.sin(t_anim * 8.0) * 8
-        elif accion == "senalar_lado" and mult == 1:
-            codo_x = hom_x + 65 * escala
-            codo_y = hom_y - 5 * escala
-            mano_x = codo_x + 65 * escala + math.sin(t_anim * 8.0) * 10
-            mano_y = codo_y - 10 * escala
-        elif accion == "pensando_mano_menton" and mult == 1:
-            codo_x = hom_x + 45 * escala
-            codo_y = hom_y + 20 * escala
-            mano_x = hombro_x + 15 * escala
-            mano_y = hombro_y - 32 * escala
-        elif accion == "asustado_temblando":
-            codo_x = hom_x + mult * 32 * escala
-            codo_y = hom_y - 25 * escala
-            mano_x = hombro_x + mult * 28 * escala
-            mano_y = hombro_y - 55 * escala
-        elif accion in ("caminar_adelante", "correr_rapido"):
-            swing = math.sin(t_anim * (13.0 if accion == "correr_rapido" else 7.0)) * (-mult) * 55 * escala
-            codo_x = hom_x + swing * 0.6
-            codo_y = hom_y + 52 * escala
-            mano_x = codo_x + swing * 0.6
-            mano_y = codo_y + 45 * escala
-        else:
-            # Gesticulando al narrar
-            gesto = math.sin(t_anim * 6.5 + mult * 1.4) * 26 * escala
-            codo_x = hom_x + mult * 36 * escala
-            codo_y = hom_y + 38 * escala - abs(gesto) * 0.4
-            mano_x = codo_x + mult * 28 * escala
-            mano_y = codo_y - 18 * escala + gesto
-
-        draw.line([(hom_x, hom_y), (codo_x, codo_y)], fill=contorno, width=int(22 * escala))
-        draw.line([(hom_x, hom_y), (codo_x, codo_y)], fill=col_top, width=int(15 * escala))
-        draw.line([(codo_x, codo_y), (mano_x, mano_y)], fill=contorno, width=int(20 * escala))
-        draw.line([(codo_x, codo_y), (mano_x, mano_y)], fill=col_piel, width=int(13 * escala))
-        draw.ellipse(
-            [mano_x - 14 * escala, mano_y - 14 * escala, mano_x + 14 * escala, mano_y + 14 * escala],
-            fill=col_piel, outline=contorno, width=4
-        )
-
-    # Cabeza expresiva
-    cab_r = 68 * escala
-    cab_x = hombro_x + 4 * escala
-    cab_y = hombro_y - cab_r - 12 * escala
-
-    if orejas:
-        draw.polygon([
-            (cab_x - 52 * escala, cab_y - 25 * escala),
-            (cab_x - 36 * escala, cab_y - 95 * escala),
-            (cab_x - 10 * escala, cab_y - 48 * escala)
-        ], fill=col_piel, outline=contorno)
-        draw.polygon([
-            (cab_x + 52 * escala, cab_y - 25 * escala),
-            (cab_x + 36 * escala, cab_y - 95 * escala),
-            (cab_x + 10 * escala, cab_y - 48 * escala)
-        ], fill=col_piel, outline=contorno)
-
-    draw.ellipse(
-        [cab_x - cab_r, cab_y - cab_r, cab_x + cab_r, cab_y + cab_r],
-        fill=col_piel, outline=contorno, width=grosor_linea
-    )
-
-    # Ojos y cejas expresivas
-    ojo_y = cab_y - 10 * escala
-    for mult in (-1, 1):
-        ox = cab_x + mult * 24 * escala
-        radio_ojo = 13 * escala if expresion in ("sorprendido", "asustado") else 10 * escala
-        draw.ellipse([ox - radio_ojo, ojo_y - radio_ojo, ox + radio_ojo, ojo_y + radio_ojo], fill=(255, 255, 255), outline=contorno, width=3)
-        draw.ellipse([ox - 5 * escala, ojo_y - 5 * escala, ox + 7 * escala, ojo_y + 5 * escala], fill=contorno)
-
-        # Cejas
-        if expresion == "enojado":
-            draw.line([(ox - 14 * escala, ojo_y - 18 * escala + mult * 6), (ox + 14 * escala, ojo_y - 18 * escala - mult * 6)], fill=contorno, width=5)
-        elif expresion in ("sorprendido", "asustado"):
-            draw.arc([ox - 14 * escala, ojo_y - 28 * escala, ox + 14 * escala, ojo_y - 12 * escala], 180, 360, fill=contorno, width=4)
-        else:
-            draw.line([(ox - 12 * escala, ojo_y - 18 * escala), (ox + 12 * escala, ojo_y - 18 * escala)], fill=contorno, width=4)
-
-    # Boca animada (lip-sync al hablar)
-    boca_y = cab_y + 26 * escala
-    apertura = abs(math.sin(t_anim * 16.0)) * 16 * escala if hablando else 4 * escala
-    if expresion in ("sorprendido", "asustado"):
-        draw.ellipse([cab_x - 15 * escala, boca_y - 14 * escala, cab_x + 15 * escala, boca_y + 16 * escala], fill=(150, 35, 45), outline=contorno, width=4)
-    elif apertura > 5 * escala:
-        draw.ellipse([cab_x - 20 * escala, boca_y - apertura * 0.5, cab_x + 20 * escala, boca_y + apertura], fill=(175, 40, 50), outline=contorno, width=4)
+    if vestimenta == "tunica_larga":
+        tunica_pts = [
+            (hombro_x - 44 * escala, hombro_y),
+            (hombro_x + 44 * escala, hombro_y),
+            (cx + 68 * escala, suelo_y - 16 * escala),
+            (cx - 68 * escala, suelo_y - 16 * escala),
+        ]
+        draw.polygon(tunica_pts, fill=col_ropa1, outline=contorno)
+        # Fajín / cinturón
+        draw.rectangle([cx - 46 * escala, cy_cadera - 12 * escala, cx + 46 * escala, cy_cadera + 12 * escala], fill=col_ropa2, outline=contorno, width=3)
     else:
-        draw.arc([cab_x - 22 * escala, boca_y - 10 * escala, cab_x + 22 * escala, boca_y + 12 * escala], 10, 170, fill=contorno, width=5)
+        torso_pts = [
+            (hombro_x - 48 * escala, hombro_y),
+            (hombro_x + 48 * escala, hombro_y),
+            (cx + 38 * escala, cy_cadera + 12 * escala),
+            (cx - 38 * escala, cy_cadera + 12 * escala),
+        ]
+        draw.polygon(torso_pts, fill=col_ropa1, outline=contorno)
+        # Cuello de camisa / solapas / cinturón
+        draw.polygon([
+            (hombro_x - 16 * escala, hombro_y),
+            (hombro_x + 16 * escala, hombro_y),
+            (hombro_x, hombro_y + 34 * escala)
+        ], fill=(242, 245, 250), outline=contorno)
+        draw.rectangle([cx - 38 * escala, cy_cadera - 6 * escala, cx + 38 * escala, cy_cadera + 12 * escala], fill=(32, 28, 26), outline=contorno, width=3)
 
-    # Accesorio de cabeza contextual
+    # Brazos articulados (trasero y delantero con objeto en mano)
+    for mult in (-1, 1):
+        es_brazo_principal = (mult == dir_sign)
+        hom_x = hombro_x + mult * 42 * escala
+        hom_y = hombro_y + 16 * escala
+
+        if es_brazo_principal and objeto_mano != "ninguno":
+            codo_x = hom_x + dir_sign * 42 * escala
+            codo_y = hom_y + 28 * escala
+            mano_x = codo_x + dir_sign * 44 * escala
+            mano_y = codo_y - 14 * escala + math.sin(t_anim * 5.0) * 6
+        elif accion == "celebrar":
+            codo_x = hom_x + mult * 42 * escala
+            codo_y = hom_y - 52 * escala + math.sin(t_anim * 8.0) * 10
+            mano_x = codo_x + mult * 18 * escala
+            mano_y = codo_y - 62 * escala
+        elif accion == "senalar_adelante" and es_brazo_principal:
+            codo_x = hom_x + dir_sign * 62 * escala
+            codo_y = hom_y - 4 * escala
+            mano_x = codo_x + dir_sign * 64 * escala
+            mano_y = codo_y - 8 * escala
+        elif accion == "senalar_arriba" and es_brazo_principal:
+            codo_x = hom_x + dir_sign * 52 * escala
+            codo_y = hom_y - 44 * escala
+            mano_x = codo_x + dir_sign * 42 * escala
+            mano_y = codo_y - 58 * escala
+        elif accion == "pensando" and es_brazo_principal:
+            codo_x = hom_x + dir_sign * 42 * escala
+            codo_y = hom_y + 18 * escala
+            mano_x = hombro_x + dir_sign * 14 * escala
+            mano_y = hombro_y - 26 * escala
+        elif accion == "asustado":
+            codo_x = hom_x + mult * 30 * escala
+            codo_y = hom_y - 24 * escala
+            mano_x = hombro_x + mult * 28 * escala
+            mano_y = hombro_y - 52 * escala
+        elif accion in ("caminar", "correr"):
+            osc = math.sin(t_anim * (12.0 if accion == "correr" else 6.5)) * (-mult) * 48 * escala
+            codo_x = hom_x + osc * 0.55
+            codo_y = hom_y + 50 * escala
+            mano_x = codo_x + osc * 0.55
+            mano_y = codo_y + 44 * escala
+        else:
+            gesto = math.sin(t_anim * 6.0 + mult * 1.5) * 22 * escala
+            codo_x = hom_x + mult * 34 * escala
+            codo_y = hom_y + 36 * escala
+            mano_x = codo_x + mult * 28 * escala
+            mano_y = codo_y - 16 * escala + gesto
+
+        draw.line([(hom_x, hom_y), (codo_x, codo_y)], fill=contorno, width=int(24 * escala))
+        draw.line([(hom_x, hom_y), (codo_x, codo_y)], fill=col_ropa1, width=int(17 * escala))
+        draw.line([(codo_x, codo_y), (mano_x, mano_y)], fill=contorno, width=int(20 * escala))
+        draw.line([(codo_x, codo_y), (mano_x, mano_y)], fill=col_piel, width=int(14 * escala))
+        draw.ellipse([mano_x - 13 * escala, mano_y - 13 * escala, mano_x + 13 * escala, mano_y + 13 * escala], fill=col_piel, outline=contorno, width=4)
+
+        if es_brazo_principal and objeto_mano != "ninguno":
+            dibujar_objeto_en_mano(draw, mano_x, mano_y, dir_sign, objeto_mano, escala, t_anim)
+
+    # Cuello y cabeza expresiva
+    cab_r = 64 * escala
+    cab_x = hombro_x + dir_sign * 4 * escala
+    cab_y = hombro_y - cab_r - 14 * escala
+    draw.rectangle([hombro_x - 14 * escala, hombro_y - 22 * escala, hombro_x + 14 * escala, hombro_y + 6 * escala], fill=col_piel, outline=contorno, width=3)
+
+    # Cabello trasero si es largo
+    if estilo_pelo == "largo":
+        draw.rounded_rectangle([cab_x - cab_r * 1.12, cab_y - cab_r * 0.4, cab_x + cab_r * 1.12, cab_y + cab_r * 1.25], radius=28, fill=col_pelo, outline=contorno, width=4)
+
+    draw.ellipse([cab_x - cab_r, cab_y - cab_r, cab_x + cab_r, cab_y + cab_r], fill=col_piel, outline=contorno, width=grosor)
+
+    # Cabello frontal / barba
+    if estilo_pelo in ("corto", "largo", "despeinado", "barba_y_pelo"):
+        draw.pieslice([cab_x - cab_r * 1.03, cab_y - cab_r * 1.08, cab_x + cab_r * 1.03, cab_y + cab_r * 0.25], start=185, end=355, fill=col_pelo, outline=contorno, width=4)
+    if estilo_pelo == "barba_y_pelo":
+        draw.pieslice([cab_x - cab_r * 0.92, cab_y + cab_r * 0.05, cab_x + cab_r * 0.92, cab_y + cab_r * 1.08], start=10, end=170, fill=col_pelo, outline=contorno, width=4)
+
+    # Ojos orientados hacia donde mira
+    desp_mirada = dir_sign * 8 * escala
+    ojo_y = cab_y - 8 * escala
+    for mult in (-1, 1):
+        ox = cab_x + mult * 22 * escala + desp_mirada
+        r_ojo = 12 * escala if expresion in ("sorprendido", "asustado") else 9 * escala
+        draw.ellipse([ox - r_ojo, ojo_y - r_ojo, ox + r_ojo, ojo_y + r_ojo], fill=(255, 255, 255), outline=contorno, width=3)
+        draw.ellipse([ox + dir_sign * 2 * escala - 4 * escala, ojo_y - 4 * escala, ox + dir_sign * 2 * escala + 5 * escala, ojo_y + 4 * escala], fill=contorno)
+
+        if expresion == "enojado":
+            draw.line([(ox - 13 * escala, ojo_y - 17 * escala + mult * 5), (ox + 13 * escala, ojo_y - 17 * escala - mult * 5)], fill=contorno, width=5)
+        else:
+            draw.line([(ox - 11 * escala, ojo_y - 16 * escala), (ox + 11 * escala, ojo_y - 16 * escala)], fill=contorno, width=4)
+
+    # Boca con lip-sync
+    boca_x = cab_x + desp_mirada
+    boca_y = cab_y + 26 * escala
+    apertura = abs(math.sin(t_anim * 16.0)) * 14 * escala if hablando else 3 * escala
+    if expresion in ("sorprendido", "asustado"):
+        draw.ellipse([boca_x - 13 * escala, boca_y - 12 * escala, boca_x + 13 * escala, boca_y + 14 * escala], fill=(155, 38, 48), outline=contorno, width=4)
+    elif apertura > 4 * escala:
+        draw.ellipse([boca_x - 18 * escala, boca_y - apertura * 0.5, boca_x + 18 * escala, boca_y + apertura], fill=(175, 42, 52), outline=contorno, width=4)
+    else:
+        draw.arc([boca_x - 20 * escala, boca_y - 8 * escala, boca_x + 20 * escala, boca_y + 10 * escala], 10, 170, fill=contorno, width=5)
+
+    # Accesorio de cabeza
     if accesorio == "casco_espacial":
-        draw.ellipse(
-            [cab_x - cab_r * 1.24, cab_y - cab_r * 1.24, cab_x + cab_r * 1.24, cab_y + cab_r * 1.24],
-            outline=(210, 240, 255), width=8
-        )
-        draw.arc(
-            [cab_x - cab_r * 1.05, cab_y - cab_r * 1.05, cab_x + cab_r * 0.4, cab_y + cab_r * 0.4],
-            195, 265, fill=(255, 255, 255), width=6
-        )
+        draw.ellipse([cab_x - cab_r * 1.25, cab_y - cab_r * 1.25, cab_x + cab_r * 1.25, cab_y + cab_r * 1.25], outline=(210, 240, 255), width=7)
     elif accesorio == "corona":
         pts_c = [
-            (cab_x - 42 * escala, cab_y - cab_r + 6),
-            (cab_x - 46 * escala, cab_y - cab_r - 36 * escala),
-            (cab_x - 18 * escala, cab_y - cab_r - 14 * escala),
-            (cab_x, cab_y - cab_r - 44 * escala),
-            (cab_x + 18 * escala, cab_y - cab_r - 14 * escala),
-            (cab_x + 46 * escala, cab_y - cab_r - 36 * escala),
-            (cab_x + 42 * escala, cab_y - cab_r + 6),
+            (cab_x - 40 * escala, cab_y - cab_r + 6),
+            (cab_x - 44 * escala, cab_y - cab_r - 34 * escala),
+            (cab_x - 16 * escala, cab_y - cab_r - 12 * escala),
+            (cab_x, cab_y - cab_r - 42 * escala),
+            (cab_x + 16 * escala, cab_y - cab_r - 12 * escala),
+            (cab_x + 44 * escala, cab_y - cab_r - 34 * escala),
+            (cab_x + 40 * escala, cab_y - cab_r + 6),
         ]
         draw.polygon(pts_c, fill=(255, 210, 40), outline=contorno)
     elif accesorio == "sombrero":
-        draw.ellipse([cab_x - 85 * escala, cab_y - cab_r - 8 * escala, cab_x + 85 * escala, cab_y - cab_r + 14 * escala], fill=col_det, outline=contorno, width=4)
-        draw.rounded_rectangle([cab_x - 48 * escala, cab_y - cab_r - 52 * escala, cab_x + 48 * escala, cab_y - cab_r + 4 * escala], radius=12, fill=col_det, outline=contorno, width=4)
+        draw.ellipse([cab_x - 82 * escala, cab_y - cab_r - 6 * escala, cab_x + 82 * escala, cab_y - cab_r + 14 * escala], fill=(72, 52, 36), outline=contorno, width=4)
+        draw.rounded_rectangle([cab_x - 46 * escala, cab_y - cab_r - 48 * escala, cab_x + 46 * escala, cab_y - cab_r + 4 * escala], radius=12, fill=(72, 52, 36), outline=contorno, width=4)
     elif accesorio == "gafas":
-        draw.rectangle([cab_x - 44 * escala, ojo_y - 14 * escala, cab_x - 6 * escala, ojo_y + 14 * escala], fill=(20, 25, 35), outline=col_det, width=4)
-        draw.rectangle([cab_x + 6 * escala, ojo_y - 14 * escala, cab_x + 44 * escala, ojo_y + 14 * escala], fill=(20, 25, 35), outline=col_det, width=4)
-        draw.line([(cab_x - 6 * escala, ojo_y), (cab_x + 6 * escala, ojo_y)], fill=col_det, width=4)
-
-
-def dibujar_particulas_hd(draw, w, h, efecto, t_anim):
-    if not efecto or efecto == "ninguno":
-        return
-
-    if efecto == "chispas_fuego":
-        for i in range(28):
-            cx = int((i * 43 + math.sin(t_anim * 3.5 + i) * 45) % (w - 30)) + 15
-            cy = h - 380 - int((t_anim * 310 + i * 72) % 1350)
-            r = 5 + (i % 5)
-            col = (255, 210, 60, 210) if i % 2 == 0 else (255, 110, 30, 200)
-            draw.ellipse([cx - r, cy - r, cx + r, cy + r], fill=col)
-
-    elif efecto == "nieve_ceniza":
-        for i in range(34):
-            nx = int((i * 37 + math.sin(t_anim * 1.8 + i) * 40) % (w - 30)) + 15
-            ny = int((t_anim * 150 + i * 68) % (h - 360)) + 60
-            r = 4 + (i % 4)
-            draw.ellipse([nx - r, ny - r, nx + r, ny + r], fill=(245, 248, 255, 190))
-
-    elif efecto == "burbujas_energia":
-        for i in range(20):
-            bx = int((i * 59 + math.cos(t_anim * 2.2 + i) * 50) % (w - 40)) + 20
-            by = h - 380 - int((t_anim * 190 + i * 95) % 1300)
-            r = 10 + (i % 8)
-            draw.ellipse([bx - r, by - r, bx + r, by + r], outline=(80, 200, 255, 190), width=3)
-
-    elif efecto == "brillos_magia":
-        for i in range(24):
-            sx = int((i * 51 + 45) % (w - 50)) + 25
-            sy = int((i * 89 + 140) % 1350) + 100
-            tam = int(7 + 7 * math.sin(t_anim * 6.5 + i))
-            if tam > 2:
-                draw.ellipse([sx - tam, sy - tam, sx + tam, sy + tam], fill=(255, 250, 210, 215))
-
-    elif efecto == "dinero_volando":
-        for i in range(16):
-            bx = int((i * 71 + math.sin(t_anim * 2.6 + i) * 60) % (w - 60)) + 30
-            by = int((t_anim * 220 + i * 125) % (h - 360)) + 80
-            draw.rounded_rectangle([bx - 22, by - 14, bx + 22, by + 14], radius=6, fill=(40, 200, 100, 210), outline=(15, 30, 20), width=3)
+        draw.rectangle([boca_x - 42 * escala, ojo_y - 13 * escala, boca_x - 6 * escala, ojo_y + 13 * escala], fill=(20, 25, 35), outline=(215, 185, 65), width=4)
+        draw.rectangle([boca_x + 6 * escala, ojo_y - 13 * escala, boca_x + 42 * escala, ojo_y + 13 * escala], fill=(20, 25, 35), outline=(215, 185, 65), width=4)
 
 
 def cargar_fuente(tam):
@@ -650,7 +594,7 @@ def dibujar_subtitulo_hd(draw, w, h, texto_sub, progreso_tiempo):
     font = cargar_fuente(88)
     tw = draw.textlength(palabra, font=font)
     tx = (w - tw) / 2
-    ty = 1545
+    ty = 1555
 
     for dx in range(-7, 8):
         for dy in range(-7, 8):
@@ -732,7 +676,7 @@ def obtener_duracion(ruta_audio):
 
 
 def renderizar_clip_escena(args):
-    idx, esc, prot, estilo, trabajo, fps, w, h = args
+    idx, esc, reparto_map, estilo, trabajo, fps, w, h = args
     mp3_path = os.path.join(trabajo, f"voz_{idx}.mp3")
     asyncio.run(sintetizar_tts(esc["texto"], mp3_path))
     dur_voz = obtener_duracion(mp3_path)
@@ -742,16 +686,12 @@ def renderizar_clip_escena(args):
     sfx_wav = os.path.join(trabajo, f"sfx_{idx}.wav")
     generar_sfx_escena(sfx_wav, dur, tipo_sfx=esc.get("sfx", "whoosh"))
 
-    col_top = parsear_hex(esc.get("color_cielo_arriba"), (22, 34, 62))
-    col_bot = parsear_hex(esc.get("color_cielo_abajo"), (58, 92, 145))
-    col_suelo = parsear_hex(esc.get("color_suelo"), (42, 52, 68))
-
     lienzo_w, lienzo_h = int(w * 1.16), int(h * 1.16)
-    fondo_base = dibujar_fondo_degradado(lienzo_w, lienzo_h, col_top, col_bot, col_suelo, estilo=estilo)
+    fondo_base = renderizar_svg_fondo(esc.get("svg_fondo", ""), lienzo_w, lienzo_h)
 
     movimiento = esc.get("movimiento_camara", "zoom_in")
-    efecto = esc.get("efecto_particulas", "ninguno")
-    elementos = esc.get("elementos_escenario", [])
+    actores = esc.get("actores", [])
+    primer_personaje = next(iter(reparto_map.values()), {})
 
     frames_dir = os.path.join(trabajo, f"frames_{idx}")
     os.makedirs(frames_dir, exist_ok=True)
@@ -759,12 +699,14 @@ def renderizar_clip_escena(args):
     for f_i in range(total_frames):
         t_anim = f_i / fps
         progreso = min(1.0, f_i / max(1, int(dur_voz * fps)))
-        hablando = (t_anim <= dur_voz)
+        voz_activa = (t_anim <= dur_voz)
 
         escena_img = fondo_base.copy()
         draw_esc = ImageDraw.Draw(escena_img)
-        dibujar_elementos_escenario(draw_esc, lienzo_w, lienzo_h, elementos, t_anim, estilo=estilo)
-        dibujar_personaje_articulado(draw_esc, lienzo_w, lienzo_h, prot, esc, t_anim, hablando=hablando, estilo=estilo)
+        for actor in actores[:3]:
+            pid = actor.get("id_personaje", "")
+            info_p = reparto_map.get(pid, primer_personaje)
+            dibujar_actor_2d(draw_esc, lienzo_w, lienzo_h, info_p, actor, t_anim, voz_activa=voz_activa, estilo=estilo)
 
         if movimiento == "zoom_punch":
             golpe = 1.0 - math.pow(1.0 - min(1.0, progreso * 3.8), 3)
@@ -798,11 +740,6 @@ def renderizar_clip_escena(args):
             frame = frame.filter(ImageFilter.GaussianBlur(radius=(3 - f_i) * 1.4))
             frame = ImageEnhance.Brightness(frame).enhance(1.18 - f_i * 0.05)
 
-        capa_fx = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-        draw_fx = ImageDraw.Draw(capa_fx)
-        dibujar_particulas_hd(draw_fx, w, h, efecto, t_anim)
-        frame = Image.alpha_composite(frame.convert("RGBA"), capa_fx).convert("RGB")
-
         draw = ImageDraw.Draw(frame)
         dibujar_marca_agua_hd(draw, w, t_anim)
         dibujar_subtitulo_hd(draw, w, h, esc["texto"], progreso)
@@ -828,15 +765,15 @@ def construir_video_hd(tema, estilo="low_poly"):
     trabajo = f"/tmp/short_hd_{int(time.time())}"
     os.makedirs(trabajo, exist_ok=True)
     try:
-        guion = generar_guion_animado(tema, estilo=estilo)
+        guion = generar_guion_pelicula(tema, estilo=estilo)
         escenas = guion["escenas"][:9]
-        prot = guion.get("protagonista", {})
+        reparto_map = guion.get("reparto_map", {})
         titulo_tema = guion.get("titulo", tema)
 
         fps = 30
         w, h = 1080, 1920
         tareas_render = [
-            (i, escenas[i], prot, estilo, trabajo, fps, w, h)
+            (i, escenas[i], reparto_map, estilo, trabajo, fps, w, h)
             for i in range(len(escenas))
         ]
         with ThreadPoolExecutor(max_workers=2) as pool:
