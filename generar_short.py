@@ -89,7 +89,7 @@ def llamar_gemini(prompt, schema=None, timeout=75):
     if not GEMINI_API_KEY:
         raise RuntimeError("GEMINI_API_KEY no configurada en GitHub Secrets.")
 
-    modelos = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"]
+    modelos = ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-2.5-flash-lite"]
     ultimo_error = None
 
     for modelo in modelos:
