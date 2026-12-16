@@ -35,17 +35,18 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Instalar Blender, Xvfb, FFmpeg y dependencias
+      - name: Instalar FFmpeg y dependencias
         run: |
           sudo apt-get update
-          sudo apt-get install -y ffmpeg blender xvfb libegl1 libgl1
+          sudo apt-get install -y ffmpeg
           pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Generar y enviar Short Full HD 3D
+      - name: Generar y enviar Short Full HD
         env:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
           WATERMARK_TEXT: ${{ secrets.WATERMARK_TEXT }}
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
@@ -53,4 +54,4 @@ jobs:
           INPUT_CHAT_ID: ${{ github.event.inputs.chat_id }}
           INPUT_TEMA: ${{ github.event.inputs.tema }}
           INPUT_SUBIR_YT: ${{ github.event.inputs.subir_yt }}
-        run: xvfb-run -a python -u generar_short.py
+        run: python -u generar_short.py
