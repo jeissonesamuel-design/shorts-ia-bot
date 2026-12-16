@@ -178,7 +178,7 @@ def generar_tema_viral():
 
 def parsear_hex(color_str, fallback=(70, 90, 130)):
     if not isinstance(color_str, str):
-        return fallback
+        return (*fallback, 255)
     s = color_str.strip().lstrip("#")
     if len(s) == 6:
         try:
@@ -329,7 +329,6 @@ def dibujar_objeto_en_mano(draw, mano_x, mano_y, dir_sign, objeto, t_anim):
 
 
 def renderizar_card_personaje_rgba(info_p, actor, t_anim, voz_activa=True):
-    # Lienzo RGBA limpio para montar sobre tarjeta 3D en Blender
     cw, ch = 900, 1100
     img = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
@@ -378,7 +377,6 @@ def renderizar_card_personaje_rgba(info_p, actor, t_anim, voz_activa=True):
     cx = cw * 0.5 + desplaz_x
     cy_cadera = suelo_y - 245 + rebote_y
 
-    # Piernas
     ciclo = 0.0
     if accion == "caminar":
         ciclo = math.sin(t_anim * 6.5) * 0.45
@@ -403,7 +401,6 @@ def renderizar_card_personaje_rgba(info_p, actor, t_anim, voz_activa=True):
         z_x1 = pie_x + (54 if dir_sign == 1 else 20)
         draw.rounded_rectangle([z_x0, pie_y - 18, z_x1, pie_y + 18], radius=14, fill=col_zapato, outline=contorno, width=6)
 
-    # Torso y vestimenta
     hombro_x = cx + inclinacion
     hombro_y = cy_cadera - 220
 
@@ -431,7 +428,6 @@ def renderizar_card_personaje_rgba(info_p, actor, t_anim, voz_activa=True):
         ], fill=(242, 245, 250, 255), outline=contorno)
         draw.rectangle([cx - 54, cy_cadera - 10, cx + 54, cy_cadera + 18], fill=(32, 28, 26, 255), outline=contorno, width=5)
 
-    # Brazos articulados
     for mult in (-1, 1):
         es_brazo_principal = (mult == dir_sign)
         hom_x = hombro_x + mult * 60
@@ -494,7 +490,6 @@ def renderizar_card_personaje_rgba(info_p, actor, t_anim, voz_activa=True):
         if es_brazo_principal and objeto_mano != "ninguno":
             dibujar_objeto_en_mano(draw, mano_x, mano_y, dir_sign, objeto_mano, t_anim)
 
-    # Cuello y cabeza
     cab_r = 92
     cab_x = hombro_x + dir_sign * 8
     cab_y = hombro_y - cab_r - 18 + inclinacion_cabeza_y
@@ -510,7 +505,6 @@ def renderizar_card_personaje_rgba(info_p, actor, t_anim, voz_activa=True):
     if estilo_pelo == "barba_y_pelo":
         draw.pieslice([cab_x - cab_r * 0.92, cab_y + cab_r * 0.05, cab_x + cab_r * 0.92, cab_y + cab_r * 1.08], start=10, end=170, fill=col_pelo, outline=contorno, width=6)
 
-    # Ojos y expresión
     desp_mirada = dir_sign * 15
     ojo_y = cab_y - 10 + (10 if accion == "mirar_celular" else 0)
     for mult in (-1, 1):
@@ -526,7 +520,6 @@ def renderizar_card_personaje_rgba(info_p, actor, t_anim, voz_activa=True):
         else:
             draw.line([(ox - 16, ojo_y - 22), (ox + 16, ojo_y - 22)], fill=contorno, width=6)
 
-    # Boca
     boca_x = cab_x + desp_mirada
     boca_y = cab_y + 38
     apertura = abs(math.sin(t_anim * 16.0)) * 18 if hablando else 4
@@ -541,7 +534,6 @@ def renderizar_card_personaje_rgba(info_p, actor, t_anim, voz_activa=True):
     else:
         draw.line([(boca_x - 22, boca_y + 4), (boca_x + 22, boca_y + 4)], fill=contorno, width=7)
 
-    # Accesorio cabeza
     if accesorio == "casco_espacial":
         draw.ellipse([cab_x - cab_r * 1.25, cab_y - cab_r * 1.25, cab_x + cab_r * 1.25, cab_y + cab_r * 1.25], outline=(210, 240, 255, 255), width=10)
     elif accesorio == "corona":
@@ -686,7 +678,6 @@ def renderizar_clip_escena_25d(idx, esc, reparto_map, trabajo, fps, w, h):
     primer_personaje = next(iter(reparto_map.values()), {})
     actores_cards = []
 
-    # 1. Generamos secuencias PNG transparentes de cada personaje 2D
     for a_idx, actor in enumerate(actores):
         actor_dir = os.path.join(escena_dir, f"actor_{a_idx}")
         os.makedirs(actor_dir, exist_ok=True)
@@ -706,7 +697,6 @@ def renderizar_clip_escena_25d(idx, esc, reparto_map, trabajo, fps, w, h):
             "escala": float(actor.get("escala", 1.0))
         })
 
-    # 2. Ejecutamos Blender headless para renderizar el entorno 3D + tarjetas 2D con sombras y cámara 3D
     blender_out_dir = os.path.join(escena_dir, "render_3d")
     os.makedirs(blender_out_dir, exist_ok=True)
     cfg_path = os.path.join(escena_dir, "blender_cfg.json")
@@ -728,15 +718,14 @@ def renderizar_clip_escena_25d(idx, esc, reparto_map, trabajo, fps, w, h):
         "blender", "--background", "--python", script_blender, "--", cfg_path
     ], check=True)
 
-    # 3. Estampamos subtítulos dinámicos y marca de agua sobre los frames 3D renderizados por Blender
     frames_finales_dir = os.path.join(escena_dir, "final_frames")
     os.makedirs(frames_finales_dir, exist_ok=True)
 
     for f_i in range(total_frames):
         t_anim = f_i / fps
         progreso = min(1.0, f_i / max(1, int(dur_voz * fps)))
-        b_png = os.path.join(blender_out_dir, f"b_{f_i + 1:04d}.png")
-        frame = Image.open(b_png).convert("RGB")
+        b_jpg = os.path.join(blender_out_dir, f"b_{f_i + 1:04d}.jpg")
+        frame = Image.open(b_jpg).convert("RGB").resize((w, h), Image.Resampling.BILINEAR)
         draw = ImageDraw.Draw(frame)
         dibujar_marca_agua_hd(draw, w, t_anim)
         dibujar_subtitulo_hd(draw, w, h, esc["texto"], progreso)
@@ -767,7 +756,7 @@ def construir_video_hd(tema):
         reparto_map = guion.get("reparto_map", {})
         titulo_tema = guion.get("titulo", tema)
 
-        fps = 30
+        fps = 24
         w, h = 1080, 1920
         clips_escena = []
         for i in range(len(escenas)):
