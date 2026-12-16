@@ -14,7 +14,7 @@ import urllib.parse
 import subprocess
 import requests
 import edge_tts
-from PIL import Image, ImageDraw, ImageFont, ImageFilter, ImageEnhance
+from PIL import Image, ImageDraw, ImageFont, ImageEnhance
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload
@@ -39,23 +39,46 @@ ESQUEMA_HISTORIA_VISUAL = {
     "properties": {
         "titulo": {"type": "STRING"},
         "descripcion": {"type": "STRING"},
-        "biblia_visual_personajes": {"type": "STRING"},
-        "estilo_artistico_global": {"type": "STRING"},
+        "reparto": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "properties": {
+                    "id": {"type": "STRING"},
+                    "nombre_rol": {"type": "STRING"},
+                    "apariencia_en": {"type": "STRING"},
+                    "vestimenta_en": {"type": "STRING"}
+                },
+                "required": ["id", "nombre_rol", "apariencia_en", "vestimenta_en"]
+            }
+        },
         "escenas": {
             "type": "ARRAY",
             "items": {
                 "type": "OBJECT",
                 "properties": {
+                    "etiqueta_tiempo": {"type": "STRING"},
                     "texto": {"type": "STRING"},
-                    "prompt_imagen_en": {"type": "STRING"},
+                    "escenario_en": {"type": "STRING"},
+                    "actores_en_escena": {
+                        "type": "ARRAY",
+                        "items": {
+                            "type": "OBJECT",
+                            "properties": {
+                                "id_personaje": {"type": "STRING"},
+                                "accion_y_expresion_en": {"type": "STRING"}
+                            },
+                            "required": ["id_personaje", "accion_y_expresion_en"]
+                        }
+                    },
                     "movimiento_camara": {"type": "STRING"},
                     "sfx": {"type": "STRING"}
                 },
-                "required": ["texto", "prompt_imagen_en", "movimiento_camara", "sfx"]
+                "required": ["etiqueta_tiempo", "texto", "escenario_en", "actores_en_escena", "movimiento_camara", "sfx"]
             }
         }
     },
-    "required": ["titulo", "descripcion", "biblia_visual_personajes", "estilo_artistico_global", "escenas"]
+    "required": ["titulo", "descripcion", "reparto", "escenas"]
 }
 
 
@@ -141,16 +164,18 @@ def generar_guion_visual(tema):
     sfxs_validos = ["whoosh", "impact", "sparkle"]
 
     prompt = (
-        f"Eres director de cine y arte conceptual para YouTube Shorts virales narrativos.\n"
-        f"Crea una historia atrapante con gancho inicial, desarrollo visual intenso, clímax y cierre en bucle (~50 segundos, 135 a 155 palabras en español) sobre: '{tema}'.\n"
-        f"Divide la historia en exactamente 9 escenas secuenciales (15 a 17 palabras por escena en 'texto').\n\n"
-        f"REGLAS ESTRICTAS PARA CONSISTENCIA VISUAL Y ARTE:\n"
-        f"1. 'biblia_visual_personajes' (EN INGLÉS): Describe con precisión el aspecto físico exacto de los protagonistas, criaturas o personajes principales (edad, rasgos faciales, ropa detallada, colores, heridas, accesorios en mano) para mantener coherencia visual absoluta en las 9 escenas.\n"
-        f"2. 'estilo_artistico_global' (EN INGLÉS): Define un estilo de ilustración cinematográfica coherente con la atmósfera del tema (por ejemplo: 'dark atmospheric digital concept art illustration, dramatic chiaroscuro lighting, rich textures, highly detailed facial expressions, vertical 9:16 composition, no text, no watermarks').\n"
-        f"3. 'prompt_imagen_en' (EN INGLÉS para cada escena): Escribe una descripción visual hiperespecífica de lo que ocurre EN ESA ESCENA EXACTA: entorno detallado, iluminación, ángulo de cámara, postura, objetos en mano y expresiones faciales reales de los personajes (si son pacientes demacrados o monstruosos, descríbelos explícitamente; si son científicos asustados mirando tras un cristal, descríbelos tal cual). NUNCA incluyas texto ni letras dentro de la imagen.\n"
-        f"4. 'movimiento_camara': elige uno de {movimientos_cam}. La Escena 1 DEBE ser 'zoom_punch'.\n"
-        f"5. 'sfx': elige uno de {sfxs_validos}.\n"
-        f"6. La Escena 9 debe conectar narrativamente con el inicio de la Escena 1 para formar un bucle perfecto."
+        f"Eres guionista y director de animación 2D explicativa estilo 'Un Minuto de Por Qué' / 'The Infographics Show'.\n"
+        f"Crea un Short viral explicativo y narrativo (~52 segundos, 140 a 160 palabras en español) sobre: '{tema}'.\n"
+        f"Empieza con un gancho directo (por qué ocurrió o cómo funciona), desarrolla la historia paso a paso con datos o fases claras, y cierra conectando con el inicio.\n"
+        f"Divide el guion en exactamente 9 escenas secuenciales (15 a 18 palabras por escena en 'texto').\n\n"
+        f"REGLAS DE PERSONAJES Y ESTILO VISUAL:\n"
+        f"1. 'reparto': Define de 2 a 4 personajes fijos de la historia (ej. 'p1': Científico jefe, 'p2': Sujeto de prueba, etc.) con 'apariencia_en' y 'vestimenta_en' en inglés, cortos y consistentes.\n"
+        f"2. 'etiqueta_tiempo': Texto corto en español opcional para mostrar arriba (ej. 'DÍA 1', 'DÍA 14', 'EL ERROR', 'CLAVE', o '' si no aplica).\n"
+        f"3. 'escenario_en' (EN INGLÉS, máx 90 caracteres): Lugar limpio de la escena (ej. 'Soviet underground observation room with glass window and control panel').\n"
+        f"4. 'actores_en_escena': Lista de 1 a 3 personajes del 'reparto' que aparecen en esa escena, indicando su 'id_personaje' y 'accion_y_expresion_en' (EN INGLÉS, ej. 'looking shocked through the glass, holding a clipboard').\n"
+        f"5. PROHIBIDO usar palabras censuradas como blood, gore, mutilated, dead, corpse, suicide, nude, violence o torture.\n"
+        f"6. 'movimiento_camara': elige uno de {movimientos_cam}. La Escena 1 DEBE ser 'zoom_punch'.\n"
+        f"7. 'sfx': elige uno de {sfxs_validos}."
     )
 
     data = None
@@ -182,31 +207,65 @@ def generar_guion_visual(tema):
     return data
 
 
+def compilar_prompt_escena(esc, mapa_reparto):
+    estilo_base = (
+        "2D flat vector motion graphics illustration style like The Infographics Show, "
+        "clean bold outlines, stylized expressive characters, clear foreground focus, "
+        "dramatic flat shading, vibrant contrasted palette, vertical 9:16, no text, no watermarks"
+    )
+    partes_actores = []
+    for act in esc.get("actores_en_escena", [])[:3]:
+        pid = act.get("id_personaje", "")
+        ficha = mapa_reparto.get(pid)
+        if ficha:
+            desc_p = f"({ficha['apariencia_en']}, wearing {ficha['vestimenta_en']}) {act['accion_y_expresion_en']}"
+        else:
+            desc_p = act.get("accion_y_expresion_en", "")
+        if desc_p:
+            partes_actores.append(desc_p)
+
+    actores_str = "; ".join(partes_actores) if partes_actores else "expressive stylized character reacting dramatically"
+    return f"{estilo_base}. Setting: {esc['escenario_en']}. Characters in scene: {actores_str}."
+
+
+def imagen_es_valida(img):
+    gris = img.convert("L").resize((64, 64))
+    pixels = list(gris.getdata())
+    brillo_medio = sum(pixels) / len(pixels)
+    return brillo_medio > 14.0
+
+
 def generar_imagen_escena(prompt_completo, seed, ruta_salida, w=1080, h=1920):
-    prompt_limpio = re.sub(r"\s+", " ", prompt_completo).strip()[:900]
+    prompt_limpio = re.sub(r"\s+", " ", prompt_completo).strip()[:450]
     prompt_url = urllib.parse.quote(prompt_limpio)
 
-    # 1. Pollinations.ai (modelos flux / turbo, vertical 768x1344 escalado limpio a 1080x1920)
-    modelos_poll = ["flux", "turbo"]
-    for modelo in modelos_poll:
-        for intento in range(2):
-            try:
-                url = (
-                    f"https://image.pollinations.ai/prompt/{prompt_url}"
-                    f"?width=768&height=1344&seed={seed + intento}&model={modelo}&nologo=true&enhance=false"
-                )
-                r = requests.get(url, timeout=55)
-                if r.status_code == 200 and len(r.content) > 12000:
-                    img = Image.open(io.BytesIO(r.content)).convert("RGB")
-                    if img.size[0] >= 400 and img.size[1] >= 600:
-                        img = img.resize((w, h), Image.Resampling.LANCZOS)
-                        img.save(ruta_salida, quality=94)
-                        return
-            except Exception as e:
-                print(f"Aviso Pollinations ({modelo}, intento {intento + 1}): {e}")
-                time.sleep(1.5)
+    time.sleep(4.0)
 
-    # 2. Respaldo Hugging Face Inference API si HF_TOKEN está configurado
+    modelos_poll = ["flux", "turbo", "flux-realism"]
+    for intento in range(4):
+        modelo = modelos_poll[intento % len(modelos_poll)]
+        try:
+            url = (
+                f"https://image.pollinations.ai/prompt/{prompt_url}"
+                f"?width=768&height=1344&seed={seed + intento * 31}&model={modelo}&nologo=true&private=true"
+            )
+            r = requests.get(url, timeout=65)
+            if r.status_code == 200 and len(r.content) > 15000:
+                img = Image.open(io.BytesIO(r.content)).convert("RGB")
+                if img.size[0] >= 400 and img.size[1] >= 600 and imagen_es_valida(img):
+                    iw, ih = img.size
+                    img = img.crop((0, 0, iw, int(ih * 0.96)))
+                    img = img.resize((w, h), Image.Resampling.LANCZOS)
+                    img.save(ruta_salida, quality=94)
+                    return
+                else:
+                    print(f"Imagen descartada por oscura/bloqueada ({modelo}, intento {intento + 1})")
+            else:
+                print(f"HTTP {r.status_code} en Pollinations ({modelo}, intento {intento + 1})")
+        except Exception as e:
+            print(f"Aviso Pollinations ({modelo}, intento {intento + 1}): {e}")
+        time.sleep(5.0 + intento * 2.0)
+
     if HF_TOKEN:
         hf_modelos = [
             "black-forest-labs/FLUX.1-schnell",
@@ -215,22 +274,22 @@ def generar_imagen_escena(prompt_completo, seed, ruta_salida, w=1080, h=1920):
         headers = {"Authorization": f"Bearer {HF_TOKEN}"}
         for hf_mod in hf_modelos:
             try:
-                hf_url = f"https://api-inference.huggingface.co/models/{hf_mod}"
+                hf_url = f"https://router.huggingface.co/hf-inference/models/{hf_mod}"
                 r = requests.post(hf_url, headers=headers, json={"inputs": prompt_limpio}, timeout=60)
-                if r.status_code == 200 and len(r.content) > 12000:
+                if r.status_code == 200 and len(r.content) > 15000:
                     img = Image.open(io.BytesIO(r.content)).convert("RGB")
-                    img = img.resize((w, h), Image.Resampling.LANCZOS)
-                    img.save(ruta_salida, quality=94)
-                    return
+                    if imagen_es_valida(img):
+                        img = img.resize((w, h), Image.Resampling.LANCZOS)
+                        img.save(ruta_salida, quality=94)
+                        return
             except Exception as e:
                 print(f"Aviso HuggingFace ({hf_mod}): {e}")
 
-    # 3. Fallback atmosférico degradado de emergencia para nunca abortar el video
-    img = Image.new("RGB", (w, h), (16, 20, 30))
+    img = Image.new("RGB", (w, h), (18, 22, 34))
     draw = ImageDraw.Draw(img)
     for y in range(h):
-        c = int(16 + (y / h) * 32)
-        draw.line([(0, y), (w, y)], fill=(c, c + 4, c + 14))
+        c = int(18 + (y / h) * 36)
+        draw.line([(0, y), (w, y)], fill=(c, c + 5, c + 16))
     img.save(ruta_salida, quality=90)
 
 
@@ -238,7 +297,6 @@ def aplicar_viñeta_cinematografica(img):
     w, h = img.size
     overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     draw = ImageDraw.Draw(overlay)
-    # Gradiente oscuro sutil abajo para máxima legibilidad de subtítulos y arriba para atmósfera
     for i in range(420):
         alpha = int((1.0 - (i / 420.0)) * 155)
         draw.line([(0, h - 1 - i), (w, h - 1 - i)], fill=(6, 8, 12, alpha))
@@ -249,7 +307,6 @@ def aplicar_viñeta_cinematografica(img):
 
 
 def renderizar_fotograma_camara(img_base, movimiento, progreso, t_anim, w=1080, h=1920):
-    # Preparamos un lienzo con margen extra (1.22x) para mover la cámara sin bordes negros
     margen_base = 1.22
     bw = int(w * margen_base)
     bh = int(h * margen_base)
@@ -258,8 +315,6 @@ def renderizar_fotograma_camara(img_base, movimiento, progreso, t_anim, w=1080, 
     zoom = 1.0
     offset_x = 0.0
     offset_y = 0.0
-
-    # Curva suave ease-in-out
     ease = progreso * progreso * (3.0 - 2.0 * progreso)
 
     if movimiento == "zoom_punch":
@@ -295,8 +350,7 @@ def renderizar_fotograma_camara(img_base, movimiento, progreso, t_anim, w=1080, 
     x1 = x0 + crop_w
     y1 = y0 + crop_h
 
-    recorte = lienzo.crop((x0, y0, x1, y1)).resize((w, h), Image.Resampling.BILINEAR)
-    return recorte
+    return lienzo.crop((x0, y0, x1, y1)).resize((w, h), Image.Resampling.BILINEAR)
 
 
 def cargar_fuente(tam):
@@ -310,6 +364,21 @@ def cargar_fuente(tam):
             except Exception:
                 pass
     return ImageFont.load_default()
+
+
+def dibujar_etiqueta_etapa(draw, w, etiqueta):
+    etq = (etiqueta or "").strip().upper()
+    if not etq:
+        return
+    font = cargar_fuente(42)
+    tw = draw.textlength(etq, font=font)
+    pad_x, pad_y = 28, 14
+    box_w = tw + pad_x * 2
+    box_h = 54 + pad_y
+    x0 = (w - box_w) / 2
+    y0 = 215
+    draw.rounded_rectangle([x0, y0, x0 + box_w, y0 + box_h], radius=16, fill=(255, 204, 0), outline=(15, 18, 25), width=5)
+    draw.text((x0 + pad_x, y0 + 10), etq, font=font, fill=(15, 18, 25))
 
 
 def dibujar_subtitulo_hd(draw, w, h, texto_sub, progreso_tiempo):
@@ -347,7 +416,7 @@ def dibujar_marca_agua_hd(draw, w, t_anim):
 
 
 async def sintetizar_tts(texto, salida_mp3):
-    communicate = edge_tts.Communicate(texto, "es-ES-AlvaroNeural", rate="+6%")
+    communicate = edge_tts.Communicate(texto, "es-ES-AlvaroNeural", rate="+8%")
     await communicate.save(salida_mp3)
 
 
@@ -403,7 +472,7 @@ def obtener_duracion(ruta_audio):
     return max(1.2, float(res))
 
 
-def renderizar_clip_escena_visual(idx, esc, biblia_personajes, estilo_global, seed_base, trabajo, fps, w, h):
+def renderizar_clip_escena_visual(idx, esc, mapa_reparto, seed_base, trabajo, fps, w, h):
     mp3_path = os.path.join(trabajo, f"voz_{idx}.mp3")
     asyncio.run(sintetizar_tts(esc["texto"], mp3_path))
     dur_voz = obtener_duracion(mp3_path)
@@ -417,19 +486,16 @@ def renderizar_clip_escena_visual(idx, esc, biblia_personajes, estilo_global, se
     os.makedirs(escena_dir, exist_ok=True)
 
     img_escena_path = os.path.join(escena_dir, "arte_base.jpg")
-    prompt_completo = (
-        f"{esc['prompt_imagen_en']}. "
-        f"Character consistency guide: {biblia_personajes}. "
-        f"Art style: {estilo_global}"
-    )
+    prompt_completo = compilar_prompt_escena(esc, mapa_reparto)
     generar_imagen_escena(prompt_completo, seed_base + idx * 17, img_escena_path, w=w, h=h)
 
     img_base = Image.open(img_escena_path).convert("RGB")
-    img_base = ImageEnhance.Contrast(img_base).enhance(1.08)
-    img_base = ImageEnhance.Color(img_base).enhance(1.12)
+    img_base = ImageEnhance.Contrast(img_base).enhance(1.06)
+    img_base = ImageEnhance.Color(img_base).enhance(1.15)
     img_base = aplicar_viñeta_cinematografica(img_base)
 
     movimiento = esc.get("movimiento_camara", "zoom_in")
+    etiqueta = esc.get("etiqueta_tiempo", "")
     frames_dir = os.path.join(escena_dir, "frames")
     os.makedirs(frames_dir, exist_ok=True)
 
@@ -441,6 +507,7 @@ def renderizar_clip_escena_visual(idx, esc, biblia_personajes, estilo_global, se
         frame = renderizar_fotograma_camara(img_base, movimiento, progreso_clip, t_anim, w=w, h=h)
         draw = ImageDraw.Draw(frame)
         dibujar_marca_agua_hd(draw, w, t_anim)
+        dibujar_etiqueta_etapa(draw, w, etiqueta)
         dibujar_subtitulo_hd(draw, w, h, esc["texto"], progreso_voz)
         frame.save(os.path.join(frames_dir, f"f_{f_i:05d}.jpg"), quality=89)
 
@@ -466,11 +533,7 @@ def construir_video_hd(tema):
     try:
         guion = generar_guion_visual(tema)
         escenas = guion["escenas"][:9]
-        biblia_personajes = guion.get("biblia_visual_personajes", "")
-        estilo_global = guion.get(
-            "estilo_artistico_global",
-            "cinematic dark digital illustration, dramatic lighting, expressive characters, 9:16 vertical, no text"
-        )
+        mapa_reparto = {p["id"]: p for p in guion.get("reparto", []) if "id" in p}
         titulo_tema = guion.get("titulo", tema)
         seed_base = random.randint(1000, 95000)
 
@@ -480,7 +543,7 @@ def construir_video_hd(tema):
         for i in range(len(escenas)):
             print(f"Generando y animando escena {i + 1}/{len(escenas)}...")
             clip = renderizar_clip_escena_visual(
-                i, escenas[i], biblia_personajes, estilo_global, seed_base, trabajo, fps, w, h
+                i, escenas[i], mapa_reparto, seed_base, trabajo, fps, w, h
             )
             clips_escena.append(clip)
 
@@ -553,7 +616,7 @@ def subir_a_youtube(ruta_video, titulo, descripcion):
 
 
 if __name__ == "__main__":
-    print("Iniciando motor AI Storytelling Cinematográfico Full HD...")
+    print("Iniciando motor AI Storytelling 2D Vectorial Full HD...")
     chat_id = os.environ.get("INPUT_CHAT_ID", "").strip()
     tema_in = os.environ.get("INPUT_TEMA", "").strip()
     subir_yt = os.environ.get("INPUT_SUBIR_YT", "false").strip().lower() == "true"
@@ -562,7 +625,7 @@ if __name__ == "__main__":
 
     video_path = None
     try:
-        enviar_mensaje(chat_id, f"🎬 Generando ilustraciones cinematográficas por escena (1080p):\n«{tema_final}»...")
+        enviar_mensaje(chat_id, f"🎬 Generando Short 2D explicativo (1080p):\n«{tema_final}»...")
         video_path, titulo, desc = construir_video_hd(tema_final)
         if subir_yt:
             link_yt = subir_a_youtube(video_path, titulo, desc)
