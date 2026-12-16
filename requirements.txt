@@ -1,6 +1,5 @@
 requests
 edge-tts
 pillow
-cairosvg
 google-auth
 google-api-python-client
