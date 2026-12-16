@@ -12,6 +12,11 @@ on:
         required: false
         default: ''
         type: string
+      estilo:
+        description: 'Ignorado (compatibilidad webhook)'
+        required: false
+        default: ''
+        type: string
       subir_yt:
         description: 'Subir a YouTube Shorts'
         required: false
