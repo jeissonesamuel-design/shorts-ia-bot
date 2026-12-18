@@ -1,0 +1,296 @@
+import math
+from PIL import Image, ImageDraw
+
+OUTLINE = (18, 22, 30, 255)
+W_LINE = 6
+
+ROLES_DEFECTO = {
+    "cientifico": {
+        "piel": (245, 210, 182),
+        "pelo": (55, 48, 44),
+        "ropa": (235, 240, 248),
+        "acento": (42, 130, 200),
+        "pantalon": (48, 56, 72),
+        "gafas": True,
+        "bata": True,
+        "barba": False
+    },
+    "doctor": {
+        "piel": (232, 192, 162),
+        "pelo": (35, 30, 28),
+        "ropa": (240, 245, 248),
+        "acento": (32, 168, 138),
+        "pantalon": (45, 62, 74),
+        "gafas": True,
+        "bata": True,
+        "barba": False
+    },
+    "paciente": {
+        "piel": (205, 212, 196),
+        "pelo": (68, 64, 58),
+        "ropa": (165, 190, 182),
+        "acento": (110, 135, 128),
+        "pantalon": (132, 152, 146),
+        "gafas": False,
+        "bata": False,
+        "barba": False
+    },
+    "militar": {
+        "piel": (222, 180, 148),
+        "pelo": (40, 35, 30),
+        "ropa": (78, 96, 68),
+        "acento": (180, 148, 52),
+        "pantalon": (54, 66, 48),
+        "gafas": False,
+        "bata": False,
+        "barba": True
+    },
+    "ejecutivo": {
+        "piel": (238, 198, 168),
+        "pelo": (32, 32, 38),
+        "ropa": (38, 48, 68),
+        "acento": (210, 62, 58),
+        "pantalon": (30, 36, 50),
+        "gafas": False,
+        "bata": False,
+        "barba": False
+    },
+    "civil": {
+        "piel": (235, 195, 165),
+        "pelo": (85, 58, 38),
+        "ropa": (58, 122, 195),
+        "acento": (240, 200, 62),
+        "pantalon": (45, 55, 78),
+        "gafas": False,
+        "bata": False,
+        "barba": False
+    },
+    "monstruo": {
+        "piel": (168, 186, 162),
+        "pelo": (38, 42, 36),
+        "ropa": (118, 124, 118),
+        "acento": (140, 48, 48),
+        "pantalon": (86, 90, 86),
+        "gafas": False,
+        "bata": False,
+        "barba": False
+    }
+}
+
+
+def obtener_ficha_rol(rol_str, seed_idx=0):
+    clave = (rol_str or "civil").strip().lower()
+    for k, v in ROLES_DEFECTO.items():
+        if k in clave:
+            return dict(v)
+    paletas_extra = [
+        (58, 122, 195),
+        (195, 72, 68),
+        (68, 162, 112),
+        (178, 118, 52),
+        (126, 78, 172)
+    ]
+    ficha = dict(ROLES_DEFECTO["civil"])
+    ficha["ropa"] = paletas_extra[seed_idx % len(paletas_extra)]
+    return ficha
+
+
+def _linea_gruesa(draw, p1, p2, color, grosor):
+    draw.line([p1, p2], fill=OUTLINE, width=grosor + W_LINE * 2)
+    draw.line([p1, p2], fill=color, width=grosor)
+    r = (grosor + W_LINE * 2) / 2
+    ri = grosor / 2
+    for px, py in (p1, p2):
+        draw.ellipse([px - r, py - r, px + r, py + r], fill=OUTLINE)
+        draw.ellipse([px - ri, py - ri, px + ri, py + ri], fill=color)
+
+
+def dibujar_personaje_2d(
+    lienzo,
+    cx,
+    pies_y,
+    escala,
+    ficha,
+    t_anim,
+    accion="explicar",
+    expresion="normal",
+    boca_abierta=0.0,
+    espejo=False,
+    seed_id=0
+):
+    """Dibuja un personaje 2D vectorial limpio estilo 'Un Minuto de Por Qué'."""
+    capa = Image.new("RGBA", lienzo.size, (0, 0, 0, 0))
+    draw = ImageDraw.Draw(capa)
+
+    s = float(escala)
+    dir_x = -1.0 if espejo else 1.0
+
+    # Respiración suave y balanceo
+    resp = math.sin(t_anim * 3.0 + seed_id) * 4.5 * s
+    caminar_fase = math.sin(t_anim * 7.5 + seed_id) if accion == "caminar" else 0.0
+    if accion == "asustado":
+        temblor_x = math.sin(t_anim * 38.0 + seed_id) * 4.0 * s
+    else:
+        temblor_x = 0.0
+
+    px = cx + temblor_x
+
+    # Sombra de contacto en el suelo
+    sw = int(96 * s)
+    sh = int(20 * s)
+    draw.ellipse([px - sw, pies_y - sh, px + sw, pies_y + sh], fill=(10, 12, 18, 115))
+
+    # Puntos anatómicos base (proporción estilizada 2D)
+    cadera_y = pies_y - 165 * s + abs(caminar_fase) * 8 * s
+    hombro_y = cadera_y - 155 * s + resp
+    cabeza_cy = hombro_y - 82 * s + resp * 0.4
+
+    piel = tuple(ficha.get("piel", (235, 195, 165))) + (255,)
+    pelo = tuple(ficha.get("pelo", (50, 42, 36))) + (255,)
+    ropa = tuple(ficha.get("ropa", (58, 122, 195))) + (255,)
+    acento = tuple(ficha.get("acento", (240, 200, 62))) + (255,)
+    pantalon = tuple(ficha.get("pantalon", (45, 55, 78))) + (255,)
+
+    # 1. Piernas y zapatos
+    pierna_izq_x = px - 28 * s - caminar_fase * 26 * s
+    pierna_der_x = px + 28 * s + caminar_fase * 26 * s
+    _linea_gruesa(draw, (px - 22 * s, cadera_y), (pierna_izq_x, pies_y - 14 * s), pantalon, int(30 * s))
+    _linea_gruesa(draw, (px + 22 * s, cadera_y), (pierna_der_x, pies_y - 14 * s), pantalon, int(30 * s))
+
+    zap_color = (26, 30, 38, 255)
+    for zx in (pierna_izq_x, pierna_der_x):
+        draw.rounded_rectangle(
+            [zx - 22 * s, pies_y - 22 * s, zx + 28 * s * dir_x if not espejo else zx + 22 * s, pies_y + 2 * s],
+            radius=int(10 * s), fill=zap_color, outline=OUTLINE, width=W_LINE
+        )
+
+    # 2. Torso
+    torso_w = 56 * s
+    draw.rounded_rectangle(
+        [px - torso_w, hombro_y, px + torso_w, cadera_y + 18 * s],
+        radius=int(26 * s), fill=ropa, outline=OUTLINE, width=W_LINE
+    )
+
+    # Detalle de bata o corbata/acento
+    if ficha.get("bata", False):
+        draw.polygon(
+            [(px - 16 * s, hombro_y + 4 * s), (px + 16 * s, hombro_y + 4 * s), (px, hombro_y + 68 * s)],
+            fill=acento, outline=OUTLINE
+        )
+        draw.line([(px, hombro_y + 68 * s), (px, cadera_y + 16 * s)], fill=OUTLINE, width=W_LINE - 1)
+    else:
+        draw.polygon(
+            [(px - 12 * s, hombro_y + 6 * s), (px + 12 * s, hombro_y + 6 * s),
+             (px + 9 * s, hombro_y + 82 * s), (px, hombro_y + 98 * s), (px - 9 * s, hombro_y + 82 * s)],
+            fill=acento, outline=OUTLINE
+        )
+
+    # 3. Brazos articulados según acción
+    h_izq = (px - torso_w + 6 * s, hombro_y + 20 * s)
+    h_der = (px + torso_w - 6 * s, hombro_y + 20 * s)
+    gesto = math.sin(t_anim * 5.2 + seed_id) * 18 * s
+
+    if accion == "explicar":
+        c_izq = (px - 92 * s, hombro_y + 62 * s + gesto * 0.5)
+        m_izq = (px - 118 * s, hombro_y + 22 * s - gesto)
+        c_der = (px + 92 * s, hombro_y + 68 * s - gesto * 0.5)
+        m_der = (px + 118 * s, hombro_y + 32 * s + gesto)
+    elif accion == "senalar":
+        c_izq = (px - 88 * s, hombro_y + 78 * s)
+        m_izq = (px - 82 * s, hombro_y + 128 * s)
+        c_der = (px + 102 * s * dir_x, hombro_y + 28 * s)
+        m_der = (px + 172 * s * dir_x, hombro_y - 4 * s + math.sin(t_anim * 6.0) * 6 * s)
+    elif accion == "asustado":
+        c_izq = (px - 96 * s, hombro_y + 12 * s)
+        m_izq = (px - 74 * s, cabeza_cy + 14 * s)
+        c_der = (px + 96 * s, hombro_y + 12 * s)
+        m_der = (px + 74 * s, cabeza_cy + 14 * s)
+    elif accion == "celebrar":
+        c_izq = (px - 92 * s, hombro_y - 26 * s + gesto * 0.5)
+        m_izq = (px - 108 * s, hombro_y - 96 * s - gesto)
+        c_der = (px + 92 * s, hombro_y - 26 * s - gesto * 0.5)
+        m_der = (px + 108 * s, hombro_y - 96 * s + gesto)
+    elif accion == "caminar":
+        c_izq = (px - 80 * s, hombro_y + 72 * s - caminar_fase * 16 * s)
+        m_izq = (px - 74 * s + caminar_fase * 22 * s, hombro_y + 132 * s)
+        c_der = (px + 80 * s, hombro_y + 72 * s + caminar_fase * 16 * s)
+        m_der = (px + 74 * s - caminar_fase * 22 * s, hombro_y + 132 * s)
+    else:  # idle
+        c_izq = (px - 82 * s, hombro_y + 76 * s)
+        m_izq = (px - 78 * s, hombro_y + 132 * s + resp)
+        c_der = (px + 82 * s, hombro_y + 76 * s)
+        m_der = (px + 78 * s, hombro_y + 132 * s + resp)
+
+    for h_pt, c_pt, m_pt in ((h_izq, c_izq, m_izq), (h_der, c_der, m_der)):
+        _linea_gruesa(draw, h_pt, c_pt, ropa, int(22 * s))
+        _linea_gruesa(draw, c_pt, m_pt, ropa, int(20 * s))
+        rm = 16 * s
+        draw.ellipse([m_pt[0] - rm, m_pt[1] - rm, m_pt[0] + rm, m_pt[1] + rm], fill=piel, outline=OUTLINE, width=W_LINE)
+
+    # 4. Cuello y cabeza
+    draw.rectangle([px - 16 * s, cabeza_cy + 34 * s, px + 16 * s, hombro_y + 10 * s], fill=piel, outline=OUTLINE, width=W_LINE)
+    rc = 62 * s
+    draw.ellipse([px - rc, cabeza_cy - rc, px + rc, cabeza_cy + rc], fill=piel, outline=OUTLINE, width=W_LINE)
+
+    # Cabello estilizado arriba
+    draw.pieslice([px - rc - 2 * s, cabeza_cy - rc - 6 * s, px + rc + 2 * s, cabeza_cy + 8 * s],
+                  180, 360, fill=pelo, outline=OUTLINE, width=W_LINE)
+
+    # Barba opcional
+    if ficha.get("barba", False):
+        draw.pieslice([px - rc + 6 * s, cabeza_cy + 4 * s, px + rc - 6 * s, cabeza_cy + rc + 4 * s],
+                      12, 168, fill=pelo, outline=OUTLINE, width=W_LINE - 1)
+
+    # 5. Ojos y parpadeo automático
+    parpadeo = ((t_anim + seed_id * 1.37) % 3.8) > 3.64
+    ojo_y = cabeza_cy - 6 * s
+    ojo_izq_x = px - 22 * s
+    ojo_der_x = px + 22 * s
+
+    if parpadeo:
+        for ox in (ojo_izq_x, ojo_der_x):
+            draw.line([(ox - 11 * s, ojo_y), (ox + 11 * s, ojo_y)], fill=OUTLINE, width=W_LINE)
+    else:
+        for ox in (ojo_izq_x, ojo_der_x):
+            ro_x = 13 * s
+            ro_y = 16 * s if expresion in ("sorprendido", "aterrado") else 12 * s
+            draw.ellipse([ox - ro_x, ojo_y - ro_y, ox + ro_x, ojo_y + ro_y], fill=(255, 255, 255, 255), outline=OUTLINE, width=4)
+            rp = 5.5 * s if expresion in ("sorprendido", "aterrado") else 6.5 * s
+            draw.ellipse([ox - rp, ojo_y - rp, ox + rp, ojo_y + rp], fill=OUTLINE)
+
+    # Gafas opcionales
+    if ficha.get("gafas", False):
+        for ox in (ojo_izq_x, ojo_der_x):
+            draw.ellipse([ox - 20 * s, ojo_y - 18 * s, ox + 20 * s, ojo_y + 18 * s], outline=OUTLINE, width=5)
+        draw.line([(ojo_izq_x + 20 * s, ojo_y), (ojo_der_x - 20 * s, ojo_y)], fill=OUTLINE, width=5)
+
+    # Cejas según expresión
+    ceja_y = ojo_y - 24 * s
+    if expresion == "enojado":
+        draw.line([(ojo_izq_x - 14 * s, ceja_y - 6 * s), (ojo_izq_x + 14 * s, ceja_y + 6 * s)], fill=OUTLINE, width=6)
+        draw.line([(ojo_der_x - 14 * s, ceja_y + 6 * s), (ojo_der_x + 14 * s, ceja_y - 6 * s)], fill=OUTLINE, width=6)
+    elif expresion in ("sorprendido", "aterrado"):
+        draw.line([(ojo_izq_x - 14 * s, ceja_y - 10 * s), (ojo_izq_x + 14 * s, ceja_y - 14 * s)], fill=OUTLINE, width=6)
+        draw.line([(ojo_der_x - 14 * s, ceja_y - 14 * s), (ojo_der_x + 14 * s, ceja_y - 10 * s)], fill=OUTLINE, width=6)
+    elif expresion == "triste":
+        draw.line([(ojo_izq_x - 14 * s, ceja_y + 5 * s), (ojo_izq_x + 14 * s, ceja_y - 7 * s)], fill=OUTLINE, width=6)
+        draw.line([(ojo_der_x - 14 * s, ceja_y - 7 * s), (ojo_der_x + 14 * s, ceja_y + 5 * s)], fill=OUTLINE, width=6)
+    else:
+        draw.line([(ojo_izq_x - 13 * s, ceja_y), (ojo_izq_x + 13 * s, ceja_y)], fill=OUTLINE, width=6)
+        draw.line([(ojo_der_x - 13 * s, ceja_y), (ojo_der_x + 13 * s, ceja_y)], fill=OUTLINE, width=6)
+
+    # 6. Boca sincronizada con la voz (lip-sync)
+    boca_y = cabeza_cy + 28 * s
+    apertura = max(0.0, min(1.0, float(boca_abierta)))
+    if apertura > 0.16:
+        bw = (14 + 8 * apertura) * s
+        bh = (6 + 18 * apertura) * s
+        draw.ellipse([px - bw, boca_y - bh * 0.5, px + bw, boca_y + bh], fill=(95, 22, 28, 255), outline=OUTLINE, width=4)
+    elif expresion in ("sorprendido", "aterrado"):
+        draw.ellipse([px - 14 * s, boca_y - 8 * s, px + 14 * s, boca_y + 18 * s], fill=(95, 22, 28, 255), outline=OUTLINE, width=4)
+    elif expresion in ("enojado", "triste"):
+        draw.arc([px - 18 * s, boca_y - 2 * s, px + 18 * s, boca_y + 18 * s], 190, 350, fill=OUTLINE, width=6)
+    else:
+        draw.arc([px - 18 * s, boca_y - 12 * s, px + 18 * s, boca_y + 10 * s], 15, 165, fill=OUTLINE, width=6)
+
+    return Image.alpha_composite(lienzo.convert("RGBA"), capa).convert("RGB")
