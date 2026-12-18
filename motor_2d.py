@@ -1,64 +1,37 @@
+import io
 import math
+import re
 from PIL import Image, ImageDraw
+import cairosvg
 
 OUTLINE = (18, 22, 30, 255)
 W_LINE = 6
 
 ROLES_DEFECTO = {
     "cientifico": {
-        "piel": [245, 210, 182],
-        "pelo": [55, 48, 44],
-        "ropa": [235, 240, 248],
-        "acento": [42, 130, 200],
-        "pantalon": [48, 56, 72],
-        "gafas": True,
-        "bata": True,
-        "barba": False,
-        "sombrero": "ninguno"
+        "piel": [245, 210, 182], "pelo": [55, 48, 44], "ropa": [235, 240, 248],
+        "acento": [42, 130, 200], "pantalon": [48, 56, 72],
+        "gafas": True, "bata": True, "barba": False, "sombrero": "ninguno"
     },
     "doctor": {
-        "piel": [232, 192, 162],
-        "pelo": [35, 30, 28],
-        "ropa": [240, 245, 248],
-        "acento": [32, 168, 138],
-        "pantalon": [45, 62, 74],
-        "gafas": True,
-        "bata": True,
-        "barba": False,
-        "sombrero": "ninguno"
+        "piel": [232, 192, 162], "pelo": [35, 30, 28], "ropa": [240, 245, 248],
+        "acento": [32, 168, 138], "pantalon": [45, 62, 74],
+        "gafas": True, "bata": True, "barba": False, "sombrero": "ninguno"
     },
     "militar": {
-        "piel": [222, 180, 148],
-        "pelo": [40, 35, 30],
-        "ropa": [78, 96, 68],
-        "acento": [180, 148, 52],
-        "pantalon": [54, 66, 48],
-        "gafas": False,
-        "bata": False,
-        "barba": True,
-        "sombrero": "gorra"
+        "piel": [222, 180, 148], "pelo": [40, 35, 30], "ropa": [78, 96, 68],
+        "acento": [180, 148, 52], "pantalon": [54, 66, 48],
+        "gafas": False, "bata": False, "barba": True, "sombrero": "gorra"
     },
     "ejecutivo": {
-        "piel": [238, 198, 168],
-        "pelo": [32, 32, 38],
-        "ropa": [38, 48, 68],
-        "acento": [210, 62, 58],
-        "pantalon": [30, 36, 50],
-        "gafas": False,
-        "bata": False,
-        "barba": False,
-        "sombrero": "ninguno"
+        "piel": [238, 198, 168], "pelo": [32, 32, 38], "ropa": [38, 48, 68],
+        "acento": [210, 62, 58], "pantalon": [30, 36, 50],
+        "gafas": False, "bata": False, "barba": False, "sombrero": "ninguno"
     },
     "civil": {
-        "piel": [235, 195, 165],
-        "pelo": [85, 58, 38],
-        "ropa": [58, 122, 195],
-        "acento": [240, 200, 62],
-        "pantalon": [45, 55, 78],
-        "gafas": False,
-        "bata": False,
-        "barba": False,
-        "sombrero": "ninguno"
+        "piel": [235, 195, 165], "pelo": [85, 58, 38], "ropa": [58, 122, 195],
+        "acento": [240, 200, 62], "pantalon": [45, 55, 78],
+        "gafas": False, "bata": False, "barba": False, "sombrero": "ninguno"
     }
 }
 
@@ -89,9 +62,30 @@ def obtener_ficha_personaje(datos_p, seed_idx=0):
         base["bata"] = bool(datos_p["bata"])
     if "barba" in datos_p:
         base["barba"] = bool(datos_p["barba"])
-    sombrero = (datos_p.get("sombrero") or base.get("sombrero", "ninguno")).strip().lower()
-    base["sombrero"] = sombrero
+    base["sombrero"] = (datos_p.get("sombrero") or base.get("sombrero", "ninguno")).strip().lower()
     return base
+
+
+def svg_a_imagen(svg_code, ancho=1080, alto=1920):
+    """Convierte un string SVG generado por Gemini a una imagen PIL RGBA."""
+    if not svg_code or "<svg" not in svg_code:
+        return None
+    codigo = svg_code.strip()
+    # Limpia posibles bloques markdown ```svg ... ```
+    codigo = re.sub(r"^```(?:svg|xml)?\s*", "", codigo, flags=re.IGNORECASE)
+    codigo = re.sub(r"\s*```$", "", codigo)
+    if "xmlns=" not in codigo:
+        codigo = codigo.replace("<svg", '<svg xmlns="http://www.w3.org/2000/svg"', 1)
+    try:
+        png_bytes = cairosvg.svg2png(
+            bytestring=codigo.encode("utf-8"),
+            output_width=int(ancho),
+            output_height=int(alto)
+        )
+        return Image.open(io.BytesIO(png_bytes)).convert("RGBA")
+    except Exception as e:
+        print(f"Aviso render SVG: {e}")
+        return None
 
 
 def _linea_gruesa(draw, p1, p2, color, grosor):
@@ -117,7 +111,6 @@ def dibujar_personaje_2d(
     espejo=False,
     seed_id=0
 ):
-    """Dibuja un personaje 2D vectorial limpio y fluido estilo 'Un Minuto de Por Qué'."""
     capa = Image.new("RGBA", lienzo.size, (0, 0, 0, 0))
     draw = ImageDraw.Draw(capa)
 
@@ -129,7 +122,7 @@ def dibujar_personaje_2d(
     temblor_x = math.sin(t_anim * 38.0 + seed_id) * 4.0 * s if accion == "asustado" else 0.0
     px = cx + temblor_x
 
-    # Sombra de contacto en el suelo
+    # Sombra de contacto
     sw, sh = int(96 * s), int(20 * s)
     draw.ellipse([px - sw, pies_y - sh, px + sw, pies_y + sh], fill=(10, 12, 18, 115))
 
@@ -152,7 +145,7 @@ def dibujar_personaje_2d(
     zap_color = (26, 30, 38, 255)
     for zx in (pierna_izq_x, pierna_der_x):
         draw.rounded_rectangle(
-            [zx - 22 * s, pies_y - 22 * s, zx + 28 * s * dir_x if not espejo else zx + 22 * s, pies_y + 2 * s],
+            [zx - 22 * s, pies_y - 22 * s, zx + 22 * s, pies_y + 2 * s],
             radius=int(10 * s), fill=zap_color, outline=OUTLINE, width=W_LINE
         )
 
@@ -176,7 +169,7 @@ def dibujar_personaje_2d(
             fill=acento, outline=OUTLINE
         )
 
-    # 3. Brazos articulados (contornos primero, rellenos después para evitar cortes en codos)
+    # 3. Brazos articulados (CORREGIDO: sin cruzarse en pose 'senalar')
     h_izq = (px - torso_w + 6 * s, hombro_y + 20 * s)
     h_der = (px + torso_w - 6 * s, hombro_y + 20 * s)
     gesto = math.sin(t_anim * 5.2 + seed_id) * 18 * s
@@ -187,10 +180,18 @@ def dibujar_personaje_2d(
         c_der = (px + 92 * s, hombro_y + 68 * s - gesto * 0.5)
         m_der = (px + 118 * s, hombro_y + 32 * s + gesto)
     elif accion == "senalar":
-        c_izq = (px - 88 * s, hombro_y + 78 * s)
-        m_izq = (px - 82 * s, hombro_y + 128 * s)
-        c_der = (px + 102 * s * dir_x, hombro_y + 28 * s)
-        m_der = (px + 172 * s * dir_x, hombro_y - 4 * s + math.sin(t_anim * 6.0) * 6 * s)
+        if dir_x > 0:
+            # Señala hacia la derecha con el brazo derecho
+            c_izq = (px - 84 * s, hombro_y + 78 * s)
+            m_izq = (px - 80 * s, hombro_y + 128 * s)
+            c_der = (px + 102 * s, hombro_y + 28 * s)
+            m_der = (px + 170 * s, hombro_y - 4 * s + math.sin(t_anim * 6.0) * 6 * s)
+        else:
+            # Señala hacia la izquierda con el brazo izquierdo
+            c_izq = (px - 102 * s, hombro_y + 28 * s)
+            m_izq = (px - 170 * s, hombro_y - 4 * s + math.sin(t_anim * 6.0) * 6 * s)
+            c_der = (px + 84 * s, hombro_y + 78 * s)
+            m_der = (px + 80 * s, hombro_y + 128 * s)
     elif accion == "asustado":
         c_izq = (px - 96 * s, hombro_y + 12 * s)
         m_izq = (px - 74 * s, cabeza_cy + 14 * s)
@@ -241,18 +242,22 @@ def dibujar_personaje_2d(
     draw.pieslice([px - rc - 2 * s, cabeza_cy - rc - 6 * s, px + rc + 2 * s, cabeza_cy + 8 * s],
                   180, 360, fill=pelo, outline=OUTLINE, width=W_LINE)
 
-    # Accesorios de cabeza (sombrero contextual)
+    # Accesorios de cabeza (CORREGIDO: visera siempre sobre la frente)
     sombrero = ficha.get("sombrero", "ninguno")
     if sombrero in ("boina", "gorra"):
-        draw.pieslice([px - rc - 6 * s, cabeza_cy - rc - 24 * s, px + rc + 6 * s, cabeza_cy - 6 * s],
-                      175, 365, fill=pantalon, outline=OUTLINE, width=W_LINE)
-        visera_x0 = px - 10 * s if dir_x > 0 else px - rc - 26 * s
-        visera_x1 = px + rc + 26 * s if dir_x > 0 else px + 10 * s
-        draw.rounded_rectangle([visera_x0, cabeza_cy - 22 * s, visera_x1, cabeza_cy - 4 * s],
-                               radius=int(8 * s), fill=acento, outline=OUTLINE, width=5)
+        top_y = cabeza_cy - rc - 18 * s
+        borde_y = cabeza_cy - rc * 0.45
+        draw.pieslice([px - rc - 4 * s, top_y, px + rc + 4 * s, borde_y + 12 * s],
+                      180, 360, fill=pantalon, outline=OUTLINE, width=W_LINE)
+        if dir_x > 0:
+            draw.rounded_rectangle([px - 8 * s, borde_y - 6 * s, px + rc + 16 * s, borde_y + 8 * s],
+                                   radius=int(7 * s), fill=acento, outline=OUTLINE, width=5)
+        else:
+            draw.rounded_rectangle([px - rc - 16 * s, borde_y - 6 * s, px + 8 * s, borde_y + 8 * s],
+                                   radius=int(7 * s), fill=acento, outline=OUTLINE, width=5)
     elif sombrero == "casco":
-        draw.pieslice([px - rc - 10 * s, cabeza_cy - rc - 20 * s, px + rc + 10 * s, cabeza_cy + 16 * s],
-                      170, 370, fill=acento, outline=OUTLINE, width=W_LINE)
+        draw.pieslice([px - rc - 8 * s, cabeza_cy - rc - 16 * s, px + rc + 8 * s, cabeza_cy - 4 * s],
+                      175, 365, fill=acento, outline=OUTLINE, width=W_LINE)
 
     # Barba opcional
     if ficha.get("barba", False):
