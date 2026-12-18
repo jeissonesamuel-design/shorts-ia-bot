@@ -18,7 +18,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageEnhance
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload
-from motor_2d import obtener_ficha_personaje, dibujar_personaje_2d
+from motor_2d import obtener_ficha_personaje, dibujar_personaje_2d, svg_a_imagen
 
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "").strip()
 TELEGRAM_API = f"https://api.telegram.org/bot{BOT_TOKEN}"
@@ -72,6 +72,8 @@ ESQUEMA_HISTORIA_2D = {
                     "etiqueta_tiempo": {"type": "STRING"},
                     "texto": {"type": "STRING"},
                     "fondo_vacio_en": {"type": "STRING"},
+                    "prop_svg": {"type": "STRING"},
+                    "posicion_prop": {"type": "STRING"},
                     "actores": {
                         "type": "ARRAY",
                         "items": {
@@ -89,7 +91,10 @@ ESQUEMA_HISTORIA_2D = {
                     "movimiento_camara": {"type": "STRING"},
                     "sfx": {"type": "STRING"}
                 },
-                "required": ["etiqueta_tiempo", "texto", "fondo_vacio_en", "actores", "movimiento_camara", "sfx"]
+                "required": [
+                    "etiqueta_tiempo", "texto", "fondo_vacio_en",
+                    "prop_svg", "actores", "movimiento_camara", "sfx"
+                ]
             }
         }
     },
@@ -217,7 +222,11 @@ def generar_guion_2d(tema, guia_visual):
         f"'expresion' de {expresiones_validas}, y 'habla': true para quien narra/reacciona.\n"
         f"5. 'etiqueta_tiempo': Texto corto arriba en español (ej. 'EL INICIO', 'DÍA 15', 'LA CLAVE').\n"
         f"6. 'movimiento_camara': elige uno de {movimientos_cam}. La Escena 1 DEBE ser 'zoom_punch'.\n"
-        f"7. 'sfx': elige uno de {sfxs_validos}."
+        f"7. 'sfx': elige uno de {sfxs_validos}.\n"
+        f"8. 'prop_svg': Escribe el código XML completo de un '<svg viewBox=\"0 0 400 400\">...</svg>' "
+        f"LIMPIO, estilo vector 2D plano con contornos negros (#12161E), que represente UN objeto "
+        f"clave inventado específicamente para esta escena del tema (ej. bandera de Venezuela, espada, "
+        f"cámara de gas, coche futurista, etc.). Si no aplica ningún objeto, deja string vacío."
     )
 
     data = None
@@ -516,6 +525,9 @@ def renderizar_clip_2d(idx, esc, mapa_fichas, seed_base, trabajo, fps, w, h):
     img_fondo = ImageEnhance.Brightness(img_fondo).enhance(0.88)
     img_fondo = ImageEnhance.Contrast(img_fondo).enhance(1.06)
 
+    # Renderiza el objeto/prop SVG dinámico inventado por Gemini para esta escena
+    img_prop = svg_a_imagen(esc.get("prop_svg", ""), ancho=440, alto=440)
+
     movimiento = esc.get("movimiento_camara", "zoom_in")
     etiqueta = esc.get("etiqueta_tiempo", "")
     actores = esc.get("actores", [])[:2]
@@ -529,6 +541,15 @@ def renderizar_clip_2d(idx, esc, mapa_fichas, seed_base, trabajo, fps, w, h):
         progreso_voz = min(1.0, f_i / max(1, int(dur_voz * fps)))
 
         frame = renderizar_camara_fondo(img_fondo, movimiento, progreso_clip, w=w, h=h)
+
+        # Pega el objeto SVG dinámico con un flotado suave detrás de los personajes
+        if img_prop is not None:
+            desplaz_y = int(math.sin(t_anim * 2.8) * 14)
+            prop_x = int(w * 0.50 - img_prop.width / 2)
+            prop_y = int(h * 0.25 + desplaz_y)
+            frame_rgba = frame.convert("RGBA")
+            frame_rgba.alpha_composite(img_prop, (prop_x, prop_y))
+            frame = frame_rgba.convert("RGB")
 
         for a_idx, act in enumerate(actores):
             pid = act.get("id_personaje", "p1")
@@ -672,7 +693,7 @@ def subir_a_youtube(ruta_video, titulo, descripcion):
 
 
 if __name__ == "__main__":
-    print("Iniciando motor 2D Vectorial Animado con investigación visual...")
+    print("Iniciando motor 2D Vectorial Animado con props SVG dinámicos...")
     chat_id = os.environ.get("INPUT_CHAT_ID", "").strip()
     tema_in = os.environ.get("INPUT_TEMA", "").strip()
     subir_yt = os.environ.get("INPUT_SUBIR_YT", "false").strip().lower() == "true"
