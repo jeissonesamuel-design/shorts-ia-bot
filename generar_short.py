@@ -18,7 +18,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageEnhance
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload
-from motor_2d import obtener_ficha_rol, dibujar_personaje_2d
+from motor_2d import obtener_ficha_personaje, dibujar_personaje_2d
 
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "").strip()
 TELEGRAM_API = f"https://api.telegram.org/bot{BOT_TOKEN}"
@@ -47,9 +47,21 @@ ESQUEMA_HISTORIA_2D = {
                 "properties": {
                     "id": {"type": "STRING"},
                     "nombre": {"type": "STRING"},
-                    "rol_tipo": {"type": "STRING"}
+                    "rol_tipo": {"type": "STRING"},
+                    "color_piel": {"type": "STRING"},
+                    "color_pelo": {"type": "STRING"},
+                    "color_ropa": {"type": "STRING"},
+                    "color_pantalon": {"type": "STRING"},
+                    "color_acento": {"type": "STRING"},
+                    "gafas": {"type": "BOOLEAN"},
+                    "bata": {"type": "BOOLEAN"},
+                    "barba": {"type": "BOOLEAN"},
+                    "sombrero": {"type": "STRING"}
                 },
-                "required": ["id", "nombre", "rol_tipo"]
+                "required": [
+                    "id", "nombre", "rol_tipo", "color_ropa",
+                    "color_pantalon", "color_acento", "sombrero"
+                ]
             }
         },
         "escenas": {
@@ -111,7 +123,7 @@ def enviar_video(chat_id, ruta_video, caption=""):
         print("Error Telegram video:", e)
 
 
-def llamar_gemini(prompt, schema=None, timeout=75):
+def llamar_gemini(prompt, schema=None, usar_busqueda=False, timeout=75):
     if not GEMINI_API_KEY:
         raise RuntimeError("GEMINI_API_KEY no configurada en GitHub Secrets.")
 
@@ -120,7 +132,7 @@ def llamar_gemini(prompt, schema=None, timeout=75):
 
     for modelo in modelos:
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{modelo}:generateContent?key={GEMINI_API_KEY}"
-        gen_cfg = {"temperature": 0.85, "maxOutputTokens": 12288}
+        gen_cfg = {"temperature": 0.8, "maxOutputTokens": 12288}
         if schema:
             gen_cfg["responseMimeType"] = "application/json"
             gen_cfg["responseSchema"] = schema
@@ -129,6 +141,8 @@ def llamar_gemini(prompt, schema=None, timeout=75):
             "contents": [{"parts": [{"text": prompt}]}],
             "generationConfig": gen_cfg
         }
+        if usar_busqueda:
+            payload["tools"] = [{"google_search": {}}]
 
         try:
             r = requests.post(url, json=payload, timeout=timeout)
@@ -144,6 +158,21 @@ def llamar_gemini(prompt, schema=None, timeout=75):
             ultimo_error = f"{modelo}: {e}"
 
     raise RuntimeError(f"Fallo Gemini: {ultimo_error}")
+
+
+def investigar_estetica_tema(tema):
+    """Usa Google Search grounding en Gemini para guiar ropa, colores y escenarios 2D."""
+    prompt = (
+        f"Describe brevemente en un solo párrafo la estética visual real del tema: '{tema}'. "
+        f"Incluye: 1) época o lugar exacto, 2) vestimenta y colores hexadecimales representativos "
+        f"de los personajes (ej. gorra, boina, casco, traje), y 3) 4 escenarios icónicos que deben "
+        f"aparecer de fondo en una animación 2D estilo The Infographics Show."
+    )
+    try:
+        return llamar_gemini(prompt, schema=None, usar_busqueda=True, timeout=45)
+    except Exception as e:
+        print(f"Aviso investigación web (fallback sin búsqueda): {e}")
+        return f"Mantén fidelidad total a la época, colores y escenarios propios de: {tema}"
 
 
 def generar_tema_viral():
@@ -162,8 +191,9 @@ def generar_tema_viral():
     return f"La historia oculta detrás de {cat} que nadie te contó"
 
 
-def generar_guion_2d(tema):
-    roles_validos = ["cientifico", "doctor", "paciente", "militar", "ejecutivo", "civil", "monstruo"]
+def generar_guion_2d(tema, guia_visual):
+    roles_validos = ["cientifico", "doctor", "militar", "ejecutivo", "civil"]
+    sombreros_validos = ["ninguno", "boina", "gorra", "casco"]
     acciones_validas = ["idle", "explicar", "senalar", "asustado", "caminar", "celebrar"]
     expresiones_validas = ["normal", "sorprendido", "enojado", "triste", "aterrado"]
     posiciones_validas = ["izq", "centro", "der"]
@@ -172,15 +202,22 @@ def generar_guion_2d(tema):
 
     prompt = (
         f"Eres director de animación 2D estilo 'Un Minuto de Por Qué' / 'The Infographics Show'.\n"
-        f"Crea un Short viral explicativo (~52 segundos, 140 a 160 palabras en español) sobre: '{tema}'.\n"
+        f"Crea un Short viral explicativo (~52 segundos, 140 a 160 palabras) sobre: '{tema}'.\n"
+        f"GUÍA VISUAL INVESTIGADA EN INTERNET (Úsala obligatoriamente para colores, ropa y escenarios):\n"
+        f"{guia_visual}\n\n"
         f"Divide la historia en exactamente 9 escenas secuenciales (15 a 18 palabras por escena en 'texto').\n\n"
         f"REGLAS ESTRICTAS:\n"
-        f"1. 'reparto': Crea de 2 a 3 personajes fijos con 'id' ('p1', 'p2', 'p3'), 'nombre', y 'rol_tipo' elegido de {roles_validos}.\n"
-        f"2. 'fondo_vacio_en' (EN INGLÉS): Describe SOLAMENTE el escenario vacío SIN PERSONAS ni animales (ej. 'empty underground Soviet laboratory with glass window and metal pipes').\n"
-        f"3. 'actores': De 1 a 2 personajes del 'reparto' que aparecen en pantalla. Usa 'posicion' de {posiciones_validas}, 'accion' de {acciones_validas}, 'expresion' de {expresiones_validas}, y 'habla': true para el personaje protagonista que habla/reacciona en esa escena.\n"
-        f"4. 'etiqueta_tiempo': Texto corto arriba en español (ej. 'DÍA 1', 'DÍA 15', 'LA CLAVE', o '').\n"
-        f"5. 'movimiento_camara': elige uno de {movimientos_cam}. La Escena 1 DEBE ser 'zoom_punch'.\n"
-        f"6. 'sfx': elige uno de {sfxs_validos}."
+        f"1. 'texto': 100% EN ESPAÑOL. Prohibido colar palabras en inglés (ej. usa 'protección', no 'protection').\n"
+        f"2. 'reparto': Crea de 2 a 3 personajes fijos con 'id' ('p1', 'p2', 'p3'), 'nombre', 'rol_tipo' de {roles_validos}, "
+        f"colores HEX reales ('color_ropa', 'color_pantalon', 'color_acento', 'color_pelo', 'color_piel') acordes al tema, "
+        f"y 'sombrero' de {sombreros_validos}.\n"
+        f"3. 'fondo_vacio_en' (EN INGLÉS): Describe SOLAMENTE el escenario vacío SIN PERSONAS ni animales, "
+        f"incluyendo siempre la época/atmósfera exacta y los colores dominantes de la guía visual.\n"
+        f"4. 'actores': De 1 a 2 personajes del 'reparto'. Usa 'posicion' de {posiciones_validas}, 'accion' de {acciones_validas}, "
+        f"'expresion' de {expresiones_validas}, y 'habla': true para quien narra/reacciona.\n"
+        f"5. 'etiqueta_tiempo': Texto corto arriba en español (ej. 'EL INICIO', 'DÍA 15', 'LA CLAVE').\n"
+        f"6. 'movimiento_camara': elige uno de {movimientos_cam}. La Escena 1 DEBE ser 'zoom_punch'.\n"
+        f"7. 'sfx': elige uno de {sfxs_validos}."
     )
 
     data = None
@@ -223,18 +260,18 @@ def imagen_es_valida(img):
 def generar_fondo_vacio(desc_fondo_en, seed, ruta_salida, w=1080, h=1920):
     prompt = (
         f"2D flat vector background illustration like The Infographics Show, "
-        f"empty scene, no people, no characters, no humans, no text, clean outlines, "
-        f"atmospheric lighting, vertical 9:16. Scene: {desc_fondo_en}"
+        f"empty scene, no people, no characters, no humans, no text, clean black outlines, "
+        f"consistent atmospheric lighting, vertical 9:16. Scene: {desc_fondo_en}"
     )
-    prompt_limpio = re.sub(r"\s+", " ", prompt).strip()[:600]
+    prompt_limpio = re.sub(r"\s+", " ", prompt).strip()[:650]
     prompt_url = urllib.parse.quote(prompt_limpio)
 
-    time.sleep(5.0)
-    for intento in range(3):
+    time.sleep(7.0)
+    for intento in range(4):
         try:
             url = (
                 f"https://image.pollinations.ai/prompt/{prompt_url}"
-                f"?width=768&height=1344&seed={seed + intento * 29}&model=flux&nologo=true&private=true"
+                f"?width=768&height=1344&seed={seed + intento * 31}&model=flux&nologo=true&private=true"
             )
             r = requests.get(url, timeout=65)
             if r.status_code == 200 and len(r.content) > 15000:
@@ -247,7 +284,7 @@ def generar_fondo_vacio(desc_fondo_en, seed, ruta_salida, w=1080, h=1920):
                     return
         except Exception as e:
             print(f"Aviso fondo Pollinations (intento {intento + 1}): {e}")
-        time.sleep(5.0 + intento * 2.0)
+        time.sleep(6.0 + intento * 2.5)
 
     if HF_TOKEN:
         headers = {"Authorization": f"Bearer {HF_TOKEN}"}
@@ -290,10 +327,7 @@ def extraer_envolvente_boca(mp3_path, fps, total_frames):
             vals = []
             for i in range(total_frames):
                 seg = muestras[i * paso:(i + 1) * paso]
-                if seg:
-                    rms = math.sqrt(sum(m * m for m in seg) / len(seg))
-                else:
-                    rms = 0.0
+                rms = math.sqrt(sum(m * m for m in seg) / len(seg)) if seg else 0.0
                 vals.append(rms)
                 if rms > max_rms:
                     max_rms = rms
@@ -322,8 +356,7 @@ def renderizar_camara_fondo(img_base, movimiento, progreso, w=1080, h=1920):
     bw, bh = int(w * margen), int(h * margen)
     lienzo = img_base.resize((bw, bh), Image.Resampling.BILINEAR)
     ease = progreso * progreso * (3.0 - 2.0 * progreso)
-    zoom = 1.0
-    ox = 0.0
+    zoom, ox = 1.0, 0.0
 
     if movimiento == "zoom_punch":
         if progreso < 0.16:
@@ -369,10 +402,8 @@ def dibujar_etiqueta_etapa(draw, w, etiqueta):
     font = cargar_fuente(42)
     tw = draw.textlength(etq, font=font)
     pad_x, pad_y = 28, 14
-    box_w = tw + pad_x * 2
-    box_h = 54 + pad_y
-    x0 = (w - box_w) / 2
-    y0 = 215
+    box_w, box_h = tw + pad_x * 2, 54 + pad_y
+    x0, y0 = (w - box_w) / 2, 215
     draw.rounded_rectangle([x0, y0, x0 + box_w, y0 + box_h], radius=16, fill=(255, 204, 0), outline=(15, 18, 25), width=5)
     draw.text((x0 + pad_x, y0 + 10), etq, font=font, fill=(15, 18, 25))
 
@@ -385,8 +416,7 @@ def dibujar_subtitulo_hd(draw, w, texto_sub, progreso_tiempo):
     palabra = palabras[idx]
     font = cargar_fuente(90)
     tw = draw.textlength(palabra, font=font)
-    tx = (w - tw) / 2
-    ty = 1545
+    tx, ty = (w - tw) / 2, 1545
     for dx in range(-8, 9):
         for dy in range(-8, 9):
             if dx * dx + dy * dy <= 64:
@@ -502,7 +532,7 @@ def renderizar_clip_2d(idx, esc, mapa_fichas, seed_base, trabajo, fps, w, h):
 
         for a_idx, act in enumerate(actores):
             pid = act.get("id_personaje", "p1")
-            ficha = mapa_fichas.get(pid, obtener_ficha_rol("civil", a_idx))
+            ficha = mapa_fichas.get(pid, obtener_ficha_personaje({"rol_tipo": "civil"}, a_idx))
             pos = act.get("posicion", "centro")
             if len(actores) == 1:
                 cx, espejo, escala = w * 0.50, False, 1.32
@@ -554,18 +584,19 @@ def construir_video_hd(tema):
     trabajo = f"/tmp/short_2d_{int(time.time())}"
     os.makedirs(trabajo, exist_ok=True)
     try:
-        guion = generar_guion_2d(tema)
+        print(f"Investigando estética visual del tema: {tema}...")
+        guia_visual = investigar_estetica_tema(tema)
+        guion = generar_guion_2d(tema, guia_visual)
         escenas = guion["escenas"][:9]
         mapa_fichas = {}
         for r_i, p in enumerate(guion.get("reparto", [])):
             if "id" in p:
-                mapa_fichas[p["id"]] = obtener_ficha_rol(p.get("rol_tipo", "civil"), r_i)
+                mapa_fichas[p["id"]] = obtener_ficha_personaje(p, r_i)
 
         titulo_tema = guion.get("titulo", tema)
         seed_base = random.randint(1000, 95000)
 
-        fps = 30
-        w, h = 1080, 1920
+        fps, w, h = 30, 1080, 1920
         clips_escena = []
         for i in range(len(escenas)):
             print(f"Renderizando escena 2D animada {i + 1}/{len(escenas)}...")
@@ -641,7 +672,7 @@ def subir_a_youtube(ruta_video, titulo, descripcion):
 
 
 if __name__ == "__main__":
-    print("Iniciando motor 2D Vectorial Animado (estilo Un Minuto de Por Qué)...")
+    print("Iniciando motor 2D Vectorial Animado con investigación visual...")
     chat_id = os.environ.get("INPUT_CHAT_ID", "").strip()
     tema_in = os.environ.get("INPUT_TEMA", "").strip()
     subir_yt = os.environ.get("INPUT_SUBIR_YT", "false").strip().lower() == "true"
@@ -650,7 +681,7 @@ if __name__ == "__main__":
 
     video_path = None
     try:
-        enviar_mensaje(chat_id, f"🎬 Animando Short 2D estilo Un Minuto de Por Qué:\n«{tema_final}»...")
+        enviar_mensaje(chat_id, f"🎬 Investigando estética y animando Short 2D:\n«{tema_final}»...")
         video_path, titulo, desc = construir_video_hd(tema_final)
         if subir_yt:
             link_yt = subir_a_youtube(video_path, titulo, desc)
