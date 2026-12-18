@@ -18,6 +18,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageEnhance
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload
+from motor_2d import obtener_ficha_rol, dibujar_personaje_2d
 
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "").strip()
 TELEGRAM_API = f"https://api.telegram.org/bot{BOT_TOKEN}"
@@ -34,7 +35,7 @@ CATEGORIAS_VIRALES = [
     "supervivencia extrema, hazañas humanas y momentos límite de la historia"
 ]
 
-ESQUEMA_HISTORIA_VISUAL = {
+ESQUEMA_HISTORIA_2D = {
     "type": "OBJECT",
     "properties": {
         "titulo": {"type": "STRING"},
@@ -45,11 +46,10 @@ ESQUEMA_HISTORIA_VISUAL = {
                 "type": "OBJECT",
                 "properties": {
                     "id": {"type": "STRING"},
-                    "nombre_rol": {"type": "STRING"},
-                    "apariencia_en": {"type": "STRING"},
-                    "vestimenta_en": {"type": "STRING"}
+                    "nombre": {"type": "STRING"},
+                    "rol_tipo": {"type": "STRING"}
                 },
-                "required": ["id", "nombre_rol", "apariencia_en", "vestimenta_en"]
+                "required": ["id", "nombre", "rol_tipo"]
             }
         },
         "escenas": {
@@ -59,22 +59,25 @@ ESQUEMA_HISTORIA_VISUAL = {
                 "properties": {
                     "etiqueta_tiempo": {"type": "STRING"},
                     "texto": {"type": "STRING"},
-                    "escenario_en": {"type": "STRING"},
-                    "actores_en_escena": {
+                    "fondo_vacio_en": {"type": "STRING"},
+                    "actores": {
                         "type": "ARRAY",
                         "items": {
                             "type": "OBJECT",
                             "properties": {
                                 "id_personaje": {"type": "STRING"},
-                                "accion_y_expresion_en": {"type": "STRING"}
+                                "posicion": {"type": "STRING"},
+                                "accion": {"type": "STRING"},
+                                "expresion": {"type": "STRING"},
+                                "habla": {"type": "BOOLEAN"}
                             },
-                            "required": ["id_personaje", "accion_y_expresion_en"]
+                            "required": ["id_personaje", "posicion", "accion", "expresion", "habla"]
                         }
                     },
                     "movimiento_camara": {"type": "STRING"},
                     "sfx": {"type": "STRING"}
                 },
-                "required": ["etiqueta_tiempo", "texto", "escenario_en", "actores_en_escena", "movimiento_camara", "sfx"]
+                "required": ["etiqueta_tiempo", "texto", "fondo_vacio_en", "actores", "movimiento_camara", "sfx"]
             }
         }
     },
@@ -159,40 +162,42 @@ def generar_tema_viral():
     return f"La historia oculta detrás de {cat} que nadie te contó"
 
 
-def generar_guion_visual(tema):
-    movimientos_cam = ["zoom_punch", "zoom_in", "zoom_out", "pan_izq", "pan_der", "shake_suspense"]
+def generar_guion_2d(tema):
+    roles_validos = ["cientifico", "doctor", "paciente", "militar", "ejecutivo", "civil", "monstruo"]
+    acciones_validas = ["idle", "explicar", "senalar", "asustado", "caminar", "celebrar"]
+    expresiones_validas = ["normal", "sorprendido", "enojado", "triste", "aterrado"]
+    posiciones_validas = ["izq", "centro", "der"]
+    movimientos_cam = ["zoom_punch", "zoom_in", "zoom_out", "pan_izq", "pan_der"]
     sfxs_validos = ["whoosh", "impact", "sparkle"]
 
     prompt = (
-        f"Eres guionista y director de animación 2D explicativa estilo 'Un Minuto de Por Qué' / 'The Infographics Show'.\n"
-        f"Crea un Short viral explicativo y narrativo (~52 segundos, 140 a 160 palabras en español) sobre: '{tema}'.\n"
-        f"Empieza con un gancho directo (por qué ocurrió o cómo funciona), desarrolla la historia paso a paso con datos o fases claras, y cierra conectando con el inicio.\n"
-        f"Divide el guion en exactamente 9 escenas secuenciales (15 a 18 palabras por escena en 'texto').\n\n"
-        f"REGLAS DE PERSONAJES Y ESTILO VISUAL:\n"
-        f"1. 'reparto': Define de 2 a 4 personajes fijos de la historia (ej. 'p1': Científico jefe, 'p2': Sujeto de prueba, etc.) con 'apariencia_en' y 'vestimenta_en' en inglés, cortos y consistentes.\n"
-        f"2. 'etiqueta_tiempo': Texto corto en español opcional para mostrar arriba (ej. 'DÍA 1', 'DÍA 14', 'EL ERROR', 'CLAVE', o '' si no aplica).\n"
-        f"3. 'escenario_en' (EN INGLÉS, máx 90 caracteres): Lugar limpio de la escena (ej. 'Soviet underground observation room with glass window and control panel').\n"
-        f"4. 'actores_en_escena': Lista de 1 a 3 personajes del 'reparto' que aparecen en esa escena, indicando su 'id_personaje' y 'accion_y_expresion_en' (EN INGLÉS, ej. 'looking shocked through the glass, holding a clipboard').\n"
-        f"5. PROHIBIDO usar palabras censuradas como blood, gore, mutilated, dead, corpse, suicide, nude, violence o torture.\n"
-        f"6. 'movimiento_camara': elige uno de {movimientos_cam}. La Escena 1 DEBE ser 'zoom_punch'.\n"
-        f"7. 'sfx': elige uno de {sfxs_validos}."
+        f"Eres director de animación 2D estilo 'Un Minuto de Por Qué' / 'The Infographics Show'.\n"
+        f"Crea un Short viral explicativo (~52 segundos, 140 a 160 palabras en español) sobre: '{tema}'.\n"
+        f"Divide la historia en exactamente 9 escenas secuenciales (15 a 18 palabras por escena en 'texto').\n\n"
+        f"REGLAS ESTRICTAS:\n"
+        f"1. 'reparto': Crea de 2 a 3 personajes fijos con 'id' ('p1', 'p2', 'p3'), 'nombre', y 'rol_tipo' elegido de {roles_validos}.\n"
+        f"2. 'fondo_vacio_en' (EN INGLÉS): Describe SOLAMENTE el escenario vacío SIN PERSONAS ni animales (ej. 'empty underground Soviet laboratory with glass window and metal pipes').\n"
+        f"3. 'actores': De 1 a 2 personajes del 'reparto' que aparecen en pantalla. Usa 'posicion' de {posiciones_validas}, 'accion' de {acciones_validas}, 'expresion' de {expresiones_validas}, y 'habla': true para el personaje protagonista que habla/reacciona en esa escena.\n"
+        f"4. 'etiqueta_tiempo': Texto corto arriba en español (ej. 'DÍA 1', 'DÍA 15', 'LA CLAVE', o '').\n"
+        f"5. 'movimiento_camara': elige uno de {movimientos_cam}. La Escena 1 DEBE ser 'zoom_punch'.\n"
+        f"6. 'sfx': elige uno de {sfxs_validos}."
     )
 
     data = None
     ultimo_err = None
     for intento in range(3):
         try:
-            crudo = llamar_gemini(prompt, schema=ESQUEMA_HISTORIA_VISUAL, timeout=75)
+            crudo = llamar_gemini(prompt, schema=ESQUEMA_HISTORIA_2D, timeout=75)
             data = json.loads(crudo)
             if len(data.get("escenas", [])) >= 5:
                 break
         except Exception as e:
             ultimo_err = e
-            print(f"Reintentando guion visual ({intento + 1}/3): {e}")
+            print(f"Reintentando guion 2D ({intento + 1}/3): {e}")
             time.sleep(1.5)
 
     if not data or len(data.get("escenas", [])) < 5:
-        raise RuntimeError(f"No se pudo generar el guion visual tras 3 intentos: {ultimo_err}")
+        raise RuntimeError(f"No se pudo generar el guion 2D tras 3 intentos: {ultimo_err}")
 
     escenas = data.get("escenas", [])[:9]
     for idx, esc in enumerate(escenas):
@@ -207,150 +212,141 @@ def generar_guion_visual(tema):
     return data
 
 
-def compilar_prompt_escena(esc, mapa_reparto):
-    estilo_base = (
-        "2D flat vector motion graphics illustration style like The Infographics Show, "
-        "clean bold outlines, stylized expressive characters, clear foreground focus, "
-        "dramatic flat shading, vibrant contrasted palette, vertical 9:16, no text, no watermarks"
-    )
-    partes_actores = []
-    for act in esc.get("actores_en_escena", [])[:3]:
-        pid = act.get("id_personaje", "")
-        ficha = mapa_reparto.get(pid)
-        if ficha:
-            desc_p = f"({ficha['apariencia_en']}, wearing {ficha['vestimenta_en']}) {act['accion_y_expresion_en']}"
-        else:
-            desc_p = act.get("accion_y_expresion_en", "")
-        if desc_p:
-            partes_actores.append(desc_p)
-
-    actores_str = "; ".join(partes_actores) if partes_actores else "expressive stylized character reacting dramatically"
-    return f"{estilo_base}. Setting: {esc['escenario_en']}. Characters in scene: {actores_str}."
-
-
 def imagen_es_valida(img):
     gris = img.convert("L").resize((64, 64))
     pixels = list(gris.getdata())
-    brillo_medio = sum(pixels) / len(pixels)
-    return brillo_medio > 14.0
+    brillo = sum(pixels) / len(pixels)
+    varianza = sum((p - brillo) ** 2 for p in pixels) / len(pixels)
+    return brillo > 16.0 and math.sqrt(varianza) > 10.0
 
 
-def generar_imagen_escena(prompt_completo, seed, ruta_salida, w=1080, h=1920):
-    prompt_limpio = re.sub(r"\s+", " ", prompt_completo).strip()[:450]
+def generar_fondo_vacio(desc_fondo_en, seed, ruta_salida, w=1080, h=1920):
+    prompt = (
+        f"2D flat vector background illustration like The Infographics Show, "
+        f"empty scene, no people, no characters, no humans, no text, clean outlines, "
+        f"atmospheric lighting, vertical 9:16. Scene: {desc_fondo_en}"
+    )
+    prompt_limpio = re.sub(r"\s+", " ", prompt).strip()[:600]
     prompt_url = urllib.parse.quote(prompt_limpio)
 
-    time.sleep(4.0)
-
-    modelos_poll = ["flux", "turbo", "flux-realism"]
-    for intento in range(4):
-        modelo = modelos_poll[intento % len(modelos_poll)]
+    time.sleep(5.0)
+    for intento in range(3):
         try:
             url = (
                 f"https://image.pollinations.ai/prompt/{prompt_url}"
-                f"?width=768&height=1344&seed={seed + intento * 31}&model={modelo}&nologo=true&private=true"
+                f"?width=768&height=1344&seed={seed + intento * 29}&model=flux&nologo=true&private=true"
             )
             r = requests.get(url, timeout=65)
             if r.status_code == 200 and len(r.content) > 15000:
                 img = Image.open(io.BytesIO(r.content)).convert("RGB")
-                if img.size[0] >= 400 and img.size[1] >= 600 and imagen_es_valida(img):
+                if img.size[0] >= 400 and imagen_es_valida(img):
                     iw, ih = img.size
                     img = img.crop((0, 0, iw, int(ih * 0.96)))
                     img = img.resize((w, h), Image.Resampling.LANCZOS)
                     img.save(ruta_salida, quality=94)
                     return
-                else:
-                    print(f"Imagen descartada por oscura/bloqueada ({modelo}, intento {intento + 1})")
-            else:
-                print(f"HTTP {r.status_code} en Pollinations ({modelo}, intento {intento + 1})")
         except Exception as e:
-            print(f"Aviso Pollinations ({modelo}, intento {intento + 1}): {e}")
+            print(f"Aviso fondo Pollinations (intento {intento + 1}): {e}")
         time.sleep(5.0 + intento * 2.0)
 
     if HF_TOKEN:
-        hf_modelos = [
-            "black-forest-labs/FLUX.1-schnell",
-            "stabilityai/stable-diffusion-xl-base-1.0"
-        ]
         headers = {"Authorization": f"Bearer {HF_TOKEN}"}
-        for hf_mod in hf_modelos:
-            try:
-                hf_url = f"https://router.huggingface.co/hf-inference/models/{hf_mod}"
-                r = requests.post(hf_url, headers=headers, json={"inputs": prompt_limpio}, timeout=60)
-                if r.status_code == 200 and len(r.content) > 15000:
-                    img = Image.open(io.BytesIO(r.content)).convert("RGB")
-                    if imagen_es_valida(img):
-                        img = img.resize((w, h), Image.Resampling.LANCZOS)
-                        img.save(ruta_salida, quality=94)
-                        return
-            except Exception as e:
-                print(f"Aviso HuggingFace ({hf_mod}): {e}")
+        try:
+            hf_url = "https://router.huggingface.co/hf-inference/models/black-forest-labs/FLUX.1-schnell"
+            r = requests.post(hf_url, headers=headers, json={"inputs": prompt_limpio}, timeout=60)
+            if r.status_code == 200 and len(r.content) > 15000:
+                img = Image.open(io.BytesIO(r.content)).convert("RGB")
+                if imagen_es_valida(img):
+                    img = img.resize((w, h), Image.Resampling.LANCZOS)
+                    img.save(ruta_salida, quality=94)
+                    return
+        except Exception as e:
+            print(f"Aviso HF fondo: {e}")
 
-    img = Image.new("RGB", (w, h), (18, 22, 34))
+    img = Image.new("RGB", (w, h), (26, 34, 52))
     draw = ImageDraw.Draw(img)
     for y in range(h):
-        c = int(18 + (y / h) * 36)
-        draw.line([(0, y), (w, y)], fill=(c, c + 5, c + 16))
+        c = int(26 + (y / h) * 42)
+        draw.line([(0, y), (w, y)], fill=(c, c + 8, c + 24))
+    draw.rectangle([0, int(h * 0.72), w, h], fill=(20, 26, 38))
     img.save(ruta_salida, quality=90)
 
 
-def aplicar_viñeta_cinematografica(img):
+def extraer_envolvente_boca(mp3_path, fps, total_frames):
+    wav_tmp = mp3_path + ".env.wav"
+    subprocess.run([
+        "ffmpeg", "-y", "-i", mp3_path, "-ac", "1", "-ar", "8000", wav_tmp
+    ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    envolvente = [0.0] * total_frames
+    if os.path.exists(wav_tmp):
+        try:
+            with wave.open(wav_tmp, "rb") as wf:
+                sr = wf.getframerate()
+                datos = wf.readframes(wf.getnframes())
+            muestras = struct.unpack("<" + "h" * (len(datos) // 2), datos)
+            paso = max(1, int(sr / fps))
+            max_rms = 1.0
+            vals = []
+            for i in range(total_frames):
+                seg = muestras[i * paso:(i + 1) * paso]
+                if seg:
+                    rms = math.sqrt(sum(m * m for m in seg) / len(seg))
+                else:
+                    rms = 0.0
+                vals.append(rms)
+                if rms > max_rms:
+                    max_rms = rms
+            envolvente = [min(1.0, (v / max_rms) * 1.65) for v in vals]
+        except Exception:
+            pass
+        try:
+            os.remove(wav_tmp)
+        except Exception:
+            pass
+    return envolvente
+
+
+def aplicar_viñeta_suave(img):
     w, h = img.size
     overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     draw = ImageDraw.Draw(overlay)
-    for i in range(420):
-        alpha = int((1.0 - (i / 420.0)) * 155)
+    for i in range(380):
+        alpha = int((1.0 - (i / 380.0)) * 150)
         draw.line([(0, h - 1 - i), (w, h - 1 - i)], fill=(6, 8, 12, alpha))
-    for i in range(220):
-        alpha = int((1.0 - (i / 220.0)) * 95)
-        draw.line([(0, i), (w, i)], fill=(6, 8, 12, alpha))
     return Image.alpha_composite(img.convert("RGBA"), overlay).convert("RGB")
 
 
-def renderizar_fotograma_camara(img_base, movimiento, progreso, t_anim, w=1080, h=1920):
-    margen_base = 1.22
-    bw = int(w * margen_base)
-    bh = int(h * margen_base)
+def renderizar_camara_fondo(img_base, movimiento, progreso, w=1080, h=1920):
+    margen = 1.18
+    bw, bh = int(w * margen), int(h * margen)
     lienzo = img_base.resize((bw, bh), Image.Resampling.BILINEAR)
-
-    zoom = 1.0
-    offset_x = 0.0
-    offset_y = 0.0
     ease = progreso * progreso * (3.0 - 2.0 * progreso)
+    zoom = 1.0
+    ox = 0.0
 
     if movimiento == "zoom_punch":
-        if progreso < 0.18:
-            p_imp = progreso / 0.18
-            zoom = 1.0 + 0.13 * (1.0 - (1.0 - p_imp) ** 3)
+        if progreso < 0.16:
+            p = progreso / 0.16
+            zoom = 1.0 + 0.10 * (1.0 - (1.0 - p) ** 3)
         else:
-            p_rest = (progreso - 0.18) / 0.82
-            zoom = 1.13 + 0.04 * p_rest
+            zoom = 1.10 + 0.03 * ease
     elif movimiento == "zoom_in":
-        zoom = 1.0 + 0.15 * ease
+        zoom = 1.0 + 0.12 * ease
     elif movimiento == "zoom_out":
-        zoom = 1.16 - 0.15 * ease
+        zoom = 1.12 - 0.11 * ease
     elif movimiento == "pan_izq":
-        zoom = 1.08
-        offset_x = (0.5 - ease) * (bw * 0.11)
+        zoom = 1.07
+        ox = (0.5 - ease) * (bw * 0.08)
     elif movimiento == "pan_der":
-        zoom = 1.08
-        offset_x = (ease - 0.5) * (bw * 0.11)
-    elif movimiento == "shake_suspense":
-        zoom = 1.09 + 0.05 * ease
-        offset_x = math.sin(t_anim * 26.0) * 14.0
-        offset_y = math.cos(t_anim * 21.0) * 10.0
+        zoom = 1.07
+        ox = (ease - 0.5) * (bw * 0.08)
 
-    crop_w = int(w / zoom * margen_base)
-    crop_h = int(h / zoom * margen_base)
-
-    cx = (bw / 2.0) + offset_x
-    cy = (bh / 2.0) + offset_y
-
-    x0 = int(max(0, min(bw - crop_w, cx - crop_w / 2.0)))
-    y0 = int(max(0, min(bh - crop_h, cy - crop_h / 2.0)))
-    x1 = x0 + crop_w
-    y1 = y0 + crop_h
-
-    return lienzo.crop((x0, y0, x1, y1)).resize((w, h), Image.Resampling.BILINEAR)
+    cw = int(w / zoom * margen)
+    ch = int(h / zoom * margen)
+    x0 = int(max(0, min(bw - cw, bw / 2.0 + ox - cw / 2.0)))
+    y0 = int(max(0, min(bh - ch, bh / 2.0 - ch / 2.0)))
+    return lienzo.crop((x0, y0, x0 + cw, y0 + ch)).resize((w, h), Image.Resampling.BILINEAR)
 
 
 def cargar_fuente(tam):
@@ -381,23 +377,20 @@ def dibujar_etiqueta_etapa(draw, w, etiqueta):
     draw.text((x0 + pad_x, y0 + 10), etq, font=font, fill=(15, 18, 25))
 
 
-def dibujar_subtitulo_hd(draw, w, h, texto_sub, progreso_tiempo):
+def dibujar_subtitulo_hd(draw, w, texto_sub, progreso_tiempo):
     palabras = [p for p in texto_sub.split() if p.strip()]
     if not palabras:
         return
     idx = min(len(palabras) - 1, int(progreso_tiempo * len(palabras)))
     palabra = palabras[idx]
-
     font = cargar_fuente(90)
     tw = draw.textlength(palabra, font=font)
     tx = (w - tw) / 2
     ty = 1545
-
     for dx in range(-8, 9):
         for dy in range(-8, 9):
             if dx * dx + dy * dy <= 64:
                 draw.text((tx + dx, ty + dy), palabra, font=font, fill=(8, 10, 14))
-
     palabra_limpia = re.sub(r"[^\wáéíóúÁÉÍÓÚñÑ]", "", palabra)
     es_clave = (len(palabra_limpia) >= 6) or (idx == len(palabras) - 1)
     color_txt = (255, 210, 42) if es_clave else (255, 255, 255)
@@ -472,30 +465,31 @@ def obtener_duracion(ruta_audio):
     return max(1.2, float(res))
 
 
-def renderizar_clip_escena_visual(idx, esc, mapa_reparto, seed_base, trabajo, fps, w, h):
+def renderizar_clip_2d(idx, esc, mapa_fichas, seed_base, trabajo, fps, w, h):
     mp3_path = os.path.join(trabajo, f"voz_{idx}.mp3")
     asyncio.run(sintetizar_tts(esc["texto"], mp3_path))
     dur_voz = obtener_duracion(mp3_path)
     dur = dur_voz + 0.28
     total_frames = int(math.ceil(dur * fps))
 
+    envolvente_boca = extraer_envolvente_boca(mp3_path, fps, total_frames)
+
     sfx_wav = os.path.join(trabajo, f"sfx_{idx}.wav")
     generar_sfx_escena(sfx_wav, dur, tipo_sfx=esc.get("sfx", "whoosh"))
 
-    escena_dir = os.path.join(trabajo, f"escena_vis_{idx}")
+    escena_dir = os.path.join(trabajo, f"escena_2d_{idx}")
     os.makedirs(escena_dir, exist_ok=True)
 
-    img_escena_path = os.path.join(escena_dir, "arte_base.jpg")
-    prompt_completo = compilar_prompt_escena(esc, mapa_reparto)
-    generar_imagen_escena(prompt_completo, seed_base + idx * 17, img_escena_path, w=w, h=h)
-
-    img_base = Image.open(img_escena_path).convert("RGB")
-    img_base = ImageEnhance.Contrast(img_base).enhance(1.06)
-    img_base = ImageEnhance.Color(img_base).enhance(1.15)
-    img_base = aplicar_viñeta_cinematografica(img_base)
+    fondo_path = os.path.join(escena_dir, "fondo.jpg")
+    generar_fondo_vacio(esc["fondo_vacio_en"], seed_base + idx * 17, fondo_path, w=w, h=h)
+    img_fondo = Image.open(fondo_path).convert("RGB")
+    img_fondo = ImageEnhance.Brightness(img_fondo).enhance(0.88)
+    img_fondo = ImageEnhance.Contrast(img_fondo).enhance(1.06)
 
     movimiento = esc.get("movimiento_camara", "zoom_in")
     etiqueta = esc.get("etiqueta_tiempo", "")
+    actores = esc.get("actores", [])[:2]
+
     frames_dir = os.path.join(escena_dir, "frames")
     os.makedirs(frames_dir, exist_ok=True)
 
@@ -504,11 +498,40 @@ def renderizar_clip_escena_visual(idx, esc, mapa_reparto, seed_base, trabajo, fp
         progreso_clip = f_i / max(1, total_frames - 1)
         progreso_voz = min(1.0, f_i / max(1, int(dur_voz * fps)))
 
-        frame = renderizar_fotograma_camara(img_base, movimiento, progreso_clip, t_anim, w=w, h=h)
+        frame = renderizar_camara_fondo(img_fondo, movimiento, progreso_clip, w=w, h=h)
+
+        for a_idx, act in enumerate(actores):
+            pid = act.get("id_personaje", "p1")
+            ficha = mapa_fichas.get(pid, obtener_ficha_rol("civil", a_idx))
+            pos = act.get("posicion", "centro")
+            if len(actores) == 1:
+                cx, espejo, escala = w * 0.50, False, 1.32
+            else:
+                if pos == "izq" or (pos == "centro" and a_idx == 0):
+                    cx, espejo, escala = w * 0.30, False, 1.15
+                else:
+                    cx, espejo, escala = w * 0.70, True, 1.15
+
+            boca_val = envolvente_boca[f_i] if act.get("habla", True) else 0.0
+            frame = dibujar_personaje_2d(
+                frame,
+                cx=cx,
+                pies_y=1470,
+                escala=escala,
+                ficha=ficha,
+                t_anim=t_anim,
+                accion=act.get("accion", "explicar"),
+                expresion=act.get("expresion", "normal"),
+                boca_abierta=boca_val,
+                espejo=espejo,
+                seed_id=a_idx * 10 + idx
+            )
+
+        frame = aplicar_viñeta_suave(frame)
         draw = ImageDraw.Draw(frame)
         dibujar_marca_agua_hd(draw, w, t_anim)
         dibujar_etiqueta_etapa(draw, w, etiqueta)
-        dibujar_subtitulo_hd(draw, w, h, esc["texto"], progreso_voz)
+        dibujar_subtitulo_hd(draw, w, esc["texto"], progreso_voz)
         frame.save(os.path.join(frames_dir, f"f_{f_i:05d}.jpg"), quality=89)
 
     clip_mp4 = os.path.join(trabajo, f"clip_{idx}.mp4")
@@ -528,12 +551,16 @@ def renderizar_clip_escena_visual(idx, esc, mapa_reparto, seed_base, trabajo, fp
 
 
 def construir_video_hd(tema):
-    trabajo = f"/tmp/short_vis_{int(time.time())}"
+    trabajo = f"/tmp/short_2d_{int(time.time())}"
     os.makedirs(trabajo, exist_ok=True)
     try:
-        guion = generar_guion_visual(tema)
+        guion = generar_guion_2d(tema)
         escenas = guion["escenas"][:9]
-        mapa_reparto = {p["id"]: p for p in guion.get("reparto", []) if "id" in p}
+        mapa_fichas = {}
+        for r_i, p in enumerate(guion.get("reparto", [])):
+            if "id" in p:
+                mapa_fichas[p["id"]] = obtener_ficha_rol(p.get("rol_tipo", "civil"), r_i)
+
         titulo_tema = guion.get("titulo", tema)
         seed_base = random.randint(1000, 95000)
 
@@ -541,10 +568,8 @@ def construir_video_hd(tema):
         w, h = 1080, 1920
         clips_escena = []
         for i in range(len(escenas)):
-            print(f"Generando y animando escena {i + 1}/{len(escenas)}...")
-            clip = renderizar_clip_escena_visual(
-                i, escenas[i], mapa_reparto, seed_base, trabajo, fps, w, h
-            )
+            print(f"Renderizando escena 2D animada {i + 1}/{len(escenas)}...")
+            clip = renderizar_clip_2d(i, escenas[i], mapa_fichas, seed_base, trabajo, fps, w, h)
             clips_escena.append(clip)
 
         lista_txt = os.path.join(trabajo, "lista.txt")
@@ -616,7 +641,7 @@ def subir_a_youtube(ruta_video, titulo, descripcion):
 
 
 if __name__ == "__main__":
-    print("Iniciando motor AI Storytelling 2D Vectorial Full HD...")
+    print("Iniciando motor 2D Vectorial Animado (estilo Un Minuto de Por Qué)...")
     chat_id = os.environ.get("INPUT_CHAT_ID", "").strip()
     tema_in = os.environ.get("INPUT_TEMA", "").strip()
     subir_yt = os.environ.get("INPUT_SUBIR_YT", "false").strip().lower() == "true"
@@ -625,7 +650,7 @@ if __name__ == "__main__":
 
     video_path = None
     try:
-        enviar_mensaje(chat_id, f"🎬 Generando Short 2D explicativo (1080p):\n«{tema_final}»...")
+        enviar_mensaje(chat_id, f"🎬 Animando Short 2D estilo Un Minuto de Por Qué:\n«{tema_final}»...")
         video_path, titulo, desc = construir_video_hd(tema_final)
         if subir_yt:
             link_yt = subir_a_youtube(video_path, titulo, desc)
