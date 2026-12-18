@@ -5,3 +5,4 @@ edge-tts
 pillow
 google-auth
 google-api-python-client
+cairosvg
