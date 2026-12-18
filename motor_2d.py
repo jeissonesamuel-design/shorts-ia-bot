@@ -6,93 +6,92 @@ W_LINE = 6
 
 ROLES_DEFECTO = {
     "cientifico": {
-        "piel": (245, 210, 182),
-        "pelo": (55, 48, 44),
-        "ropa": (235, 240, 248),
-        "acento": (42, 130, 200),
-        "pantalon": (48, 56, 72),
+        "piel": [245, 210, 182],
+        "pelo": [55, 48, 44],
+        "ropa": [235, 240, 248],
+        "acento": [42, 130, 200],
+        "pantalon": [48, 56, 72],
         "gafas": True,
         "bata": True,
-        "barba": False
+        "barba": False,
+        "sombrero": "ninguno"
     },
     "doctor": {
-        "piel": (232, 192, 162),
-        "pelo": (35, 30, 28),
-        "ropa": (240, 245, 248),
-        "acento": (32, 168, 138),
-        "pantalon": (45, 62, 74),
+        "piel": [232, 192, 162],
+        "pelo": [35, 30, 28],
+        "ropa": [240, 245, 248],
+        "acento": [32, 168, 138],
+        "pantalon": [45, 62, 74],
         "gafas": True,
         "bata": True,
-        "barba": False
-    },
-    "paciente": {
-        "piel": (205, 212, 196),
-        "pelo": (68, 64, 58),
-        "ropa": (165, 190, 182),
-        "acento": (110, 135, 128),
-        "pantalon": (132, 152, 146),
-        "gafas": False,
-        "bata": False,
-        "barba": False
+        "barba": False,
+        "sombrero": "ninguno"
     },
     "militar": {
-        "piel": (222, 180, 148),
-        "pelo": (40, 35, 30),
-        "ropa": (78, 96, 68),
-        "acento": (180, 148, 52),
-        "pantalon": (54, 66, 48),
+        "piel": [222, 180, 148],
+        "pelo": [40, 35, 30],
+        "ropa": [78, 96, 68],
+        "acento": [180, 148, 52],
+        "pantalon": [54, 66, 48],
         "gafas": False,
         "bata": False,
-        "barba": True
+        "barba": True,
+        "sombrero": "gorra"
     },
     "ejecutivo": {
-        "piel": (238, 198, 168),
-        "pelo": (32, 32, 38),
-        "ropa": (38, 48, 68),
-        "acento": (210, 62, 58),
-        "pantalon": (30, 36, 50),
+        "piel": [238, 198, 168],
+        "pelo": [32, 32, 38],
+        "ropa": [38, 48, 68],
+        "acento": [210, 62, 58],
+        "pantalon": [30, 36, 50],
         "gafas": False,
         "bata": False,
-        "barba": False
+        "barba": False,
+        "sombrero": "ninguno"
     },
     "civil": {
-        "piel": (235, 195, 165),
-        "pelo": (85, 58, 38),
-        "ropa": (58, 122, 195),
-        "acento": (240, 200, 62),
-        "pantalon": (45, 55, 78),
+        "piel": [235, 195, 165],
+        "pelo": [85, 58, 38],
+        "ropa": [58, 122, 195],
+        "acento": [240, 200, 62],
+        "pantalon": [45, 55, 78],
         "gafas": False,
         "bata": False,
-        "barba": False
-    },
-    "monstruo": {
-        "piel": (168, 186, 162),
-        "pelo": (38, 42, 36),
-        "ropa": (118, 124, 118),
-        "acento": (140, 48, 48),
-        "pantalon": (86, 90, 86),
-        "gafas": False,
-        "bata": False,
-        "barba": False
+        "barba": False,
+        "sombrero": "ninguno"
     }
 }
 
 
-def obtener_ficha_rol(rol_str, seed_idx=0):
-    clave = (rol_str or "civil").strip().lower()
-    for k, v in ROLES_DEFECTO.items():
-        if k in clave:
-            return dict(v)
-    paletas_extra = [
-        (58, 122, 195),
-        (195, 72, 68),
-        (68, 162, 112),
-        (178, 118, 52),
-        (126, 78, 172)
-    ]
-    ficha = dict(ROLES_DEFECTO["civil"])
-    ficha["ropa"] = paletas_extra[seed_idx % len(paletas_extra)]
-    return ficha
+def _hex_a_rgb(hex_str, fallback):
+    if not hex_str or not isinstance(hex_str, str):
+        return tuple(fallback)
+    h = hex_str.strip().lstrip("#")
+    if len(h) == 6:
+        try:
+            return (int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16))
+        except Exception:
+            pass
+    return tuple(fallback)
+
+
+def obtener_ficha_personaje(datos_p, seed_idx=0):
+    rol = (datos_p.get("rol_tipo") or "civil").strip().lower()
+    base = dict(ROLES_DEFECTO.get(rol, ROLES_DEFECTO["civil"]))
+    base["piel"] = _hex_a_rgb(datos_p.get("color_piel"), base["piel"])
+    base["pelo"] = _hex_a_rgb(datos_p.get("color_pelo"), base["pelo"])
+    base["ropa"] = _hex_a_rgb(datos_p.get("color_ropa"), base["ropa"])
+    base["acento"] = _hex_a_rgb(datos_p.get("color_acento"), base["acento"])
+    base["pantalon"] = _hex_a_rgb(datos_p.get("color_pantalon"), base["pantalon"])
+    if "gafas" in datos_p:
+        base["gafas"] = bool(datos_p["gafas"])
+    if "bata" in datos_p:
+        base["bata"] = bool(datos_p["bata"])
+    if "barba" in datos_p:
+        base["barba"] = bool(datos_p["barba"])
+    sombrero = (datos_p.get("sombrero") or base.get("sombrero", "ninguno")).strip().lower()
+    base["sombrero"] = sombrero
+    return base
 
 
 def _linea_gruesa(draw, p1, p2, color, grosor):
@@ -118,29 +117,22 @@ def dibujar_personaje_2d(
     espejo=False,
     seed_id=0
 ):
-    """Dibuja un personaje 2D vectorial limpio estilo 'Un Minuto de Por Qué'."""
+    """Dibuja un personaje 2D vectorial limpio y fluido estilo 'Un Minuto de Por Qué'."""
     capa = Image.new("RGBA", lienzo.size, (0, 0, 0, 0))
     draw = ImageDraw.Draw(capa)
 
     s = float(escala)
     dir_x = -1.0 if espejo else 1.0
 
-    # Respiración suave y balanceo
     resp = math.sin(t_anim * 3.0 + seed_id) * 4.5 * s
     caminar_fase = math.sin(t_anim * 7.5 + seed_id) if accion == "caminar" else 0.0
-    if accion == "asustado":
-        temblor_x = math.sin(t_anim * 38.0 + seed_id) * 4.0 * s
-    else:
-        temblor_x = 0.0
-
+    temblor_x = math.sin(t_anim * 38.0 + seed_id) * 4.0 * s if accion == "asustado" else 0.0
     px = cx + temblor_x
 
     # Sombra de contacto en el suelo
-    sw = int(96 * s)
-    sh = int(20 * s)
+    sw, sh = int(96 * s), int(20 * s)
     draw.ellipse([px - sw, pies_y - sh, px + sw, pies_y + sh], fill=(10, 12, 18, 115))
 
-    # Puntos anatómicos base (proporción estilizada 2D)
     cadera_y = pies_y - 165 * s + abs(caminar_fase) * 8 * s
     hombro_y = cadera_y - 155 * s + resp
     cabeza_cy = hombro_y - 82 * s + resp * 0.4
@@ -171,7 +163,6 @@ def dibujar_personaje_2d(
         radius=int(26 * s), fill=ropa, outline=OUTLINE, width=W_LINE
     )
 
-    # Detalle de bata o corbata/acento
     if ficha.get("bata", False):
         draw.polygon(
             [(px - 16 * s, hombro_y + 4 * s), (px + 16 * s, hombro_y + 4 * s), (px, hombro_y + 68 * s)],
@@ -185,7 +176,7 @@ def dibujar_personaje_2d(
             fill=acento, outline=OUTLINE
         )
 
-    # 3. Brazos articulados según acción
+    # 3. Brazos articulados (contornos primero, rellenos después para evitar cortes en codos)
     h_izq = (px - torso_w + 6 * s, hombro_y + 20 * s)
     h_der = (px + torso_w - 6 * s, hombro_y + 20 * s)
     gesto = math.sin(t_anim * 5.2 + seed_id) * 18 * s
@@ -215,15 +206,29 @@ def dibujar_personaje_2d(
         m_izq = (px - 74 * s + caminar_fase * 22 * s, hombro_y + 132 * s)
         c_der = (px + 80 * s, hombro_y + 72 * s + caminar_fase * 16 * s)
         m_der = (px + 74 * s - caminar_fase * 22 * s, hombro_y + 132 * s)
-    else:  # idle
+    else:
         c_izq = (px - 82 * s, hombro_y + 76 * s)
         m_izq = (px - 78 * s, hombro_y + 132 * s + resp)
         c_der = (px + 82 * s, hombro_y + 76 * s)
         m_der = (px + 78 * s, hombro_y + 132 * s + resp)
 
     for h_pt, c_pt, m_pt in ((h_izq, c_izq, m_izq), (h_der, c_der, m_der)):
-        _linea_gruesa(draw, h_pt, c_pt, ropa, int(22 * s))
-        _linea_gruesa(draw, c_pt, m_pt, ropa, int(20 * s))
+        g1 = int(22 * s) + W_LINE * 2
+        g2 = int(20 * s) + W_LINE * 2
+        draw.line([h_pt, c_pt], fill=OUTLINE, width=g1)
+        draw.line([c_pt, m_pt], fill=OUTLINE, width=g2)
+        for pt, g in ((h_pt, g1), (c_pt, g1), (m_pt, g2)):
+            r = g / 2
+            draw.ellipse([pt[0] - r, pt[1] - r, pt[0] + r, pt[1] + r], fill=OUTLINE)
+
+    for h_pt, c_pt, m_pt in ((h_izq, c_izq, m_izq), (h_der, c_der, m_der)):
+        g1 = int(22 * s)
+        g2 = int(20 * s)
+        draw.line([h_pt, c_pt], fill=ropa, width=g1)
+        draw.line([c_pt, m_pt], fill=ropa, width=g2)
+        for pt, g in ((h_pt, g1), (c_pt, g1), (m_pt, g2)):
+            r = g / 2
+            draw.ellipse([pt[0] - r, pt[1] - r, pt[0] + r, pt[1] + r], fill=ropa)
         rm = 16 * s
         draw.ellipse([m_pt[0] - rm, m_pt[1] - rm, m_pt[0] + rm, m_pt[1] + rm], fill=piel, outline=OUTLINE, width=W_LINE)
 
@@ -232,16 +237,29 @@ def dibujar_personaje_2d(
     rc = 62 * s
     draw.ellipse([px - rc, cabeza_cy - rc, px + rc, cabeza_cy + rc], fill=piel, outline=OUTLINE, width=W_LINE)
 
-    # Cabello estilizado arriba
+    # Cabello base
     draw.pieslice([px - rc - 2 * s, cabeza_cy - rc - 6 * s, px + rc + 2 * s, cabeza_cy + 8 * s],
                   180, 360, fill=pelo, outline=OUTLINE, width=W_LINE)
+
+    # Accesorios de cabeza (sombrero contextual)
+    sombrero = ficha.get("sombrero", "ninguno")
+    if sombrero in ("boina", "gorra"):
+        draw.pieslice([px - rc - 6 * s, cabeza_cy - rc - 24 * s, px + rc + 6 * s, cabeza_cy - 6 * s],
+                      175, 365, fill=pantalon, outline=OUTLINE, width=W_LINE)
+        visera_x0 = px - 10 * s if dir_x > 0 else px - rc - 26 * s
+        visera_x1 = px + rc + 26 * s if dir_x > 0 else px + 10 * s
+        draw.rounded_rectangle([visera_x0, cabeza_cy - 22 * s, visera_x1, cabeza_cy - 4 * s],
+                               radius=int(8 * s), fill=acento, outline=OUTLINE, width=5)
+    elif sombrero == "casco":
+        draw.pieslice([px - rc - 10 * s, cabeza_cy - rc - 20 * s, px + rc + 10 * s, cabeza_cy + 16 * s],
+                      170, 370, fill=acento, outline=OUTLINE, width=W_LINE)
 
     # Barba opcional
     if ficha.get("barba", False):
         draw.pieslice([px - rc + 6 * s, cabeza_cy + 4 * s, px + rc - 6 * s, cabeza_cy + rc + 4 * s],
                       12, 168, fill=pelo, outline=OUTLINE, width=W_LINE - 1)
 
-    # 5. Ojos y parpadeo automático
+    # 5. Ojos y parpadeo
     parpadeo = ((t_anim + seed_id * 1.37) % 3.8) > 3.64
     ojo_y = cabeza_cy - 6 * s
     ojo_izq_x = px - 22 * s
@@ -258,7 +276,6 @@ def dibujar_personaje_2d(
             rp = 5.5 * s if expresion in ("sorprendido", "aterrado") else 6.5 * s
             draw.ellipse([ox - rp, ojo_y - rp, ox + rp, ojo_y + rp], fill=OUTLINE)
 
-    # Gafas opcionales
     if ficha.get("gafas", False):
         for ox in (ojo_izq_x, ojo_der_x):
             draw.ellipse([ox - 20 * s, ojo_y - 18 * s, ox + 20 * s, ojo_y + 18 * s], outline=OUTLINE, width=5)
@@ -279,7 +296,7 @@ def dibujar_personaje_2d(
         draw.line([(ojo_izq_x - 13 * s, ceja_y), (ojo_izq_x + 13 * s, ceja_y)], fill=OUTLINE, width=6)
         draw.line([(ojo_der_x - 13 * s, ceja_y), (ojo_der_x + 13 * s, ceja_y)], fill=OUTLINE, width=6)
 
-    # 6. Boca sincronizada con la voz (lip-sync)
+    # 6. Boca sincronizada con la voz
     boca_y = cabeza_cy + 28 * s
     apertura = max(0.0, min(1.0, float(boca_abierta)))
     if apertura > 0.16:
