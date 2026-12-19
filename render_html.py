@@ -13,15 +13,23 @@ def limpiar_html(html_crudo):
     return h.strip()
 
 
-def envolver_html_escena(html_fragmento, etiqueta, texto_sub, duracion_seg, marca_agua=""):
-    """Envuelve el diseño HTML/CSS/SVG inventado por Gemini en un lienzo 1080x1920
-    con subtítulos sincronizados por tiempo y etiqueta superior."""
+def envolver_html_escena(html_fragmento, etiqueta, texto_sub, dur_voz_seg, marca_agua=""):
+    """Envuelve la escena HTML/SVG en 1080x1920 con subtítulos sincronizados
+    con la duración real de la voz usando requestAnimationFrame (sin tirones)."""
     palabras = [p for p in texto_sub.split() if p.strip()]
-    num_palabras = max(1, len(palabras))
-    ms_por_palabra = int((duracion_seg * 1000) / num_palabras)
+    pesos = [max(2, len(re.sub(r"[^\w]", "", p))) for p in palabras]
+    total_peso = max(1, sum(pesos))
+    dur_ms = max(400.0, dur_voz_seg * 1000.0)
 
-    palabras_js = "[" + ", ".join(
-        '"' + p.replace("\\", "\\\\").replace('"', '\\"') + '"' for p in palabras
+    tiempos = []
+    acum = 0.0
+    for p, w in zip(palabras, pesos):
+        tiempos.append({"p": p, "t": int(acum)})
+        acum += (w / total_peso) * dur_ms
+
+    tiempos_js = "[" + ", ".join(
+        '{p: "' + item["p"].replace("\\", "\\\\").replace('"', '\\"') + f'", t: {item["t"]}}}'
+        for item in tiempos
     ) + "]"
 
     etiqueta_html = ""
@@ -37,11 +45,7 @@ def envolver_html_escena(html_fragmento, etiqueta, texto_sub, duracion_seg, marc
 <head>
 <meta charset="UTF-8" />
 <style>
-  * {{
-    box-sizing: border-box;
-    margin: 0;
-    padding: 0;
-  }}
+  * {{ box-sizing: border-box; margin: 0; padding: 0; }}
   html, body {{
     width: 1080px;
     height: 1920px;
@@ -85,7 +89,7 @@ def envolver_html_escena(html_fragmento, etiqueta, texto_sub, duracion_seg, marc
     box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
     z-index: 95;
     white-space: nowrap;
-    animation: popIn 0.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    animation: popIn 0.4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
   }}
   .subtitulo-box {{
     position: fixed;
@@ -101,11 +105,9 @@ def envolver_html_escena(html_fragmento, etiqueta, texto_sub, duracion_seg, marc
     font-size: 86px;
     font-weight: 900;
     color: #ffffff;
-    text-transform: none;
     -webkit-text-stroke: 6px #080a0e;
     paint-order: stroke fill;
     text-shadow: 0 10px 28px rgba(0, 0, 0, 0.85);
-    transition: transform 0.08s ease;
   }}
   .subtitulo-palabra.clave {{
     color: #ffd22a;
@@ -126,36 +128,36 @@ def envolver_html_escena(html_fragmento, etiqueta, texto_sub, duracion_seg, marc
     <span id="sub-word" class="subtitulo-palabra"></span>
   </div>
   <script>
-    const palabras = {palabras_js};
-    const msPorPalabra = Math.max(120, {ms_por_palabra});
+    const timeline = {tiempos_js};
     const el = document.getElementById("sub-word");
-    let idx = 0;
+    let inicio = null;
+    let ultimoIdx = -1;
 
-    function mostrar(i) {{
-      if (!palabras.length) return;
-      const p = palabras[Math.min(i, palabras.length - 1)];
-      const limpia = p.replace(/[^\\wáéíóúÁÉÍÓÚñÑ]/g, "");
-      const esClave = limpia.length >= 6 || i === palabras.length - 1;
-      el.textContent = p;
-      el.className = esClave ? "subtitulo-palabra clave" : "subtitulo-palabra";
-    }}
-
-    mostrar(0);
-    const timer = setInterval(() => {{
-      idx++;
-      if (idx >= palabras.length) {{
-        clearInterval(timer);
-        return;
+    function tick(ahora) {{
+      if (inicio === null) inicio = ahora;
+      const elapsed = ahora - inicio;
+      let idx = 0;
+      for (let i = 0; i < timeline.length; i++) {{
+        if (elapsed >= timeline[i].t) idx = i;
+        else break;
       }}
-      mostrar(idx);
-    }}, msPorPalabra);
+      if (idx !== ultimoIdx && timeline[idx]) {{
+        ultimoIdx = idx;
+        const p = timeline[idx].p;
+        const limpia = p.replace(/[^\\wáéíóúÁÉÍÓÚñÑ]/g, "");
+        const esClave = limpia.length >= 6 || idx === timeline.length - 1;
+        el.textContent = p;
+        el.className = esClave ? "subtitulo-palabra clave" : "subtitulo-palabra";
+      }}
+      requestAnimationFrame(tick);
+    }}
+    requestAnimationFrame(tick);
   </script>
 </body>
 </html>"""
 
 
 def grabar_escena_html(html_completo, duracion_seg, ruta_mp4_salida, trabajo_dir, idx):
-    """Renderiza el HTML en Chromium 1080x1920 y lo convierte a MP4 H.264 30fps."""
     html_path = os.path.join(trabajo_dir, f"escena_{idx}.html")
     video_dir = os.path.join(trabajo_dir, f"rec_{idx}")
     os.makedirs(video_dir, exist_ok=True)
