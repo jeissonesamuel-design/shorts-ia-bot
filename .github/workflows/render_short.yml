@@ -1,30 +1,23 @@
-name: Renderizar Short HD 3D
+name: render
 
 on:
   workflow_dispatch:
     inputs:
       chat_id:
-        description: 'Chat ID de Telegram'
-        required: true
-        type: string
+        description: "Chat ID de Telegram"
+        required: false
+        default: ""
       tema:
-        description: 'Tema del video'
+        description: "Tema del Short"
         required: false
-        default: ''
-        type: string
-      estilo:
-        description: 'Ignorado (compatibilidad webhook)'
-        required: false
-        default: ''
-        type: string
+        default: ""
       subir_yt:
-        description: 'Subir a YouTube Shorts'
+        description: "Subir a YouTube (true/false)"
         required: false
-        default: 'false'
-        type: string
+        default: "false"
 
 jobs:
-  render:
+  build:
     runs-on: ubuntu-latest
     steps:
       - name: Descargar repositorio
@@ -33,7 +26,7 @@ jobs:
       - name: Instalar Python 3.11
         uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
+          python-version: "3.11"
 
       - name: Instalar FFmpeg y dependencias
         run: |
@@ -42,16 +35,18 @@ jobs:
           pip install --upgrade pip
           pip install -r requirements.txt
 
+      - name: Instalar Chromium para Playwright
+        run: playwright install chromium --with-deps
+
       - name: Generar y enviar Short Full HD
         env:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          HF_TOKEN: ${{ secrets.HF_TOKEN }}
           WATERMARK_TEXT: ${{ secrets.WATERMARK_TEXT }}
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
           YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
-          INPUT_CHAT_ID: ${{ github.event.inputs.chat_id }}
-          INPUT_TEMA: ${{ github.event.inputs.tema }}
-          INPUT_SUBIR_YT: ${{ github.event.inputs.subir_yt }}
+          INPUT_CHAT_ID: ${{ inputs.chat_id }}
+          INPUT_TEMA: ${{ inputs.tema }}
+          INPUT_SUBIR_YT: ${{ inputs.subir_yt }}
         run: python -u generar_short.py
