@@ -1,7 +1,8 @@
 """
 generar_short.py
 Orquestador completo para GitHub Actions + Telegram:
-1) Genera guion variable con bucle y biblia visual (Gemini REST API via requests).
+1) Genera guion variable con bucle y biblia visual (Gemini REST API via requests)
+   usando responseSchema estricto + reparacion JSON + reintentos automaticos.
 2) Sintetiza TODO el guion en una sola llamada con edge-tts + WordBoundary.
 3) Elimina aire muerto con silencedetect + concat + atempo + EQ + compresion + loudnorm
    remapeando cada timestamp de WordBoundary sin desfase.
@@ -47,48 +48,147 @@ FPS = int(os.environ.get("VIDEO_FPS", "30"))
 MIN_SILENCIO_CORTE = float(os.environ.get("MIN_SILENCIO_CORTE", "0.22"))
 UMBRAL_SILENCIO_DB = os.environ.get("UMBRAL_SILENCIO_DB", "-38dB").strip()
 
+# Esquema OpenAPI 3.0 para structured output en Gemini (evita JSON roto).
+# Todos los OBJECT tienen properties no vacias (mapa_digitos usa lista).
+ESQUEMA_GUION_JSON: dict[str, Any] = {
+    "type": "OBJECT",
+    "properties": {
+        "titulo_video": {"type": "STRING"},
+        "descripcion_redes": {"type": "STRING"},
+        "texto_tts": {"type": "STRING"},
+        "mapa_digitos": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "properties": {
+                    "escrito": {"type": "STRING"},
+                    "digito": {"type": "STRING"},
+                },
+                "required": ["escrito", "digito"],
+            },
+        },
+        "biblia_visual": {
+            "type": "OBJECT",
+            "properties": {
+                "protagonista": {"type": "STRING"},
+                "heridas_persistentes": {"type": "STRING"},
+                "epoca": {"type": "STRING", "enum": ["antigua", "moderna"]},
+            },
+            "required": ["protagonista", "heridas_persistentes", "epoca"],
+        },
+        "escenas": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "properties": {
+                    "id": {"type": "INTEGER"},
+                    "frase_ancla": {"type": "STRING"},
+                    "hud_titulo": {"type": "STRING"},
+                    "bioma": {
+                        "type": "STRING",
+                        "enum": sorted(BIOMAS_VALIDOS),
+                    },
+                    "alerta": {
+                        "type": "OBJECT",
+                        "nullable": True,
+                        "properties": {
+                            "tipo": {"type": "STRING", "enum": ["danger", "success", "info"]},
+                            "texto": {"type": "STRING"},
+                        },
+                        "required": ["tipo", "texto"],
+                    },
+                    "toggle": {
+                        "type": "OBJECT",
+                        "nullable": True,
+                        "properties": {
+                            "label": {"type": "STRING"},
+                            "state": {"type": "BOOLEAN"},
+                        },
+                        "required": ["label", "state"],
+                    },
+                    "barra": {
+                        "type": "OBJECT",
+                        "nullable": True,
+                        "properties": {
+                            "label": {"type": "STRING"},
+                            "from_pct": {"type": "INTEGER"},
+                            "to_pct": {"type": "INTEGER"},
+                        },
+                        "required": ["label", "from_pct", "to_pct"],
+                    },
+                    "chips": {
+                        "type": "ARRAY",
+                        "items": {
+                            "type": "OBJECT",
+                            "properties": {
+                                "texto": {"type": "STRING"},
+                                "ok": {"type": "BOOLEAN"},
+                            },
+                            "required": ["texto", "ok"],
+                        },
+                    },
+                    "descripcion_svg": {"type": "STRING"},
+                },
+                "required": [
+                    "id",
+                    "frase_ancla",
+                    "hud_titulo",
+                    "bioma",
+                    "alerta",
+                    "toggle",
+                    "barra",
+                    "chips",
+                    "descripcion_svg",
+                ],
+            },
+        },
+    },
+    "required": [
+        "titulo_video",
+        "descripcion_redes",
+        "texto_tts",
+        "mapa_digitos",
+        "biblia_visual",
+        "escenas",
+    ],
+}
+
+# Reglas sin duplicar el JSON dentro del prompt (cuando se usa responseSchema).
 PROMPT_GUION_V2 = """Eres guionista experto en Shorts/Reels/TikTok de storytelling rapido (~215 palabras por minuto) en espanol latino neutro.
 Tema: {tema}
 
 REGLAS OBLIGATORIAS DE GUION:
 1. PROHIBIDO escribir todas las frases del mismo largo (nada de frases fijas de 10 palabras). Alterna golpes secos de 4-6 palabras con frases medias o largas de 10-16 palabras.
 2. Prohibido repetir el mismo nombre o sustantivo fuerte en dos oraciones seguidas.
-3. Incluye datos concretos y numericos reales del tema (ejemplo: "ciento ocho pretendientes", "siete de esos diez anos", "dos mil veintidos").
+3. Incluye datos concretos y numericos reales del tema (ej. "dos mil quince", "cinco minutos", "ciento ocho").
 4. El cierre DEBE conectar en bucle con el gancho del principio.
-5. En "texto_tts" escribe TODOS los numeros en letra (ej. "diez", "ciento ocho", "dos mil veintiuno"). En "mapa_digitos" mapea cada numero escrito exactamente a su digito para subtitulos (ej. "diez": "10", "ciento ocho": "108", "dos mil veintiuno": "2021").
-6. Incluye entre 11 y 15 escenas bien distribuidas a lo largo de "texto_tts" (aprox 140-170 palabras totales).
+5. En texto_tts escribe TODOS los numeros en letra (ej. "dos mil quince", "diez", "tres"). En mapa_digitos incluye cada par escrito -> digito para los subtitulos (ej. escrito="dos mil quince", digito="2015").
+6. Incluye entre 10 y 14 escenas bien distribuidas a lo largo de texto_tts (aprox 140-165 palabras totales).
+7. Nunca uses comillas dobles internas en los textos (si necesitas citar algo, usa comillas angulares «» o simples '').
+8. Mantén cada descripcion_svg concisa (1 o 2 frases directas, sin inventar UI ni particulas).
 
-Devuelve UNICAMENTE un JSON valido con esta estructura exacta (sin markdown ni comentarios):
-{{
-  "titulo_video": "Titulo corto y llamativo para portada (max 60 caracteres)",
-  "descripcion_redes": "Descripcion breve + pregunta final para comentarios + 4 hashtags",
-  "texto_tts": "Guion completo de corrido listo para locucion.",
-  "mapa_digitos": {{"diez": "10"}},
-  "biblia_visual": {{
-    "protagonista": "Rasgos fijos, edad por etapa (ej. nino SIN barba en escenas iniciales), colores exactos de ropa/camiseta segun etapa.",
-    "heridas_persistentes": "Cambios fisicos que se mantienen entre escenas (ej. ojo vendado tras quedar ciego).",
-    "epoca": "antigua o moderna"
-  }},
-  "escenas": [
-    {{
-      "id": 1,
-      "frase_ancla": "Primeras 4 palabras exactas de esta escena tal como aparecen en texto_tts",
-      "hud_titulo": "UNA SOLA CAPSULA (max 3 palabras)",
-      "bioma": "mar|tormenta|magia|hades|triunfo|traicion|ciudad_antigua|potrero|estadio",
-      "alerta": null,
-      "toggle": null,
-      "barra": null,
-      "chips": [],
-      "descripcion_svg": "Accion central, personajes presentes y utileria exacta (sin dibujar UI ni particulas)."
-    }}
-  ]
-}}
+CAMPOS:
+- titulo_video: Titulo corto y llamativo para portada (max 60 caracteres).
+- descripcion_redes: Descripcion breve + pregunta final para comentarios + 4 hashtags.
+- biblia_visual.protagonista: Rasgos fijos, edad por etapa y colores exactos de ropa/vehiculo segun etapa.
+- biblia_visual.heridas_persistentes: Cambios fisicos persistentes (o "ninguna").
+- biblia_visual.epoca: "antigua" o "moderna".
+- escenas[].frase_ancla: Primeras 4 palabras exactas de esa escena tal como aparecen en texto_tts.
+- escenas[].hud_titulo: UNA sola capsula (max 3 palabras).
+- escenas[].bioma: mar, tormenta, magia, hades, triunfo, traicion, ciudad_antigua, potrero o estadio.
 
-REGLAS DE WIDGETS (usa SOLO si aporta a la escena, MAXIMO UNO por escena, los demas van en null o []):
-- "alerta": {{"tipo": "danger|success|info", "texto": "MAX 3 PALABRAS"}} -> NUNCA uses "danger" en victorias.
-- "toggle": {{"label": "MAX 2 PALABRAS", "state": true}} -> si algo se niega ("ningun club quiso pagar"), "state" DEBE ser false.
-- "barra": {{"label": "MAX 2 PALABRAS", "from_pct": 100, "to_pct": 10}} -> refleja la caida o subida real. PROHIBIDO dejar from_pct igual a to_pct ni fijarlo en 60.
-- "chips": [{{"texto": "2014 Final", "ok": false}}] -> maximo 4 chips.
+REGLAS DE WIDGETS (usa SOLO si aporta a la escena, MAXIMO UNO por escena; los demas en null o []):
+- alerta: tipo danger/success/info y texto max 3 palabras. NUNCA uses danger en victorias.
+- toggle: label max 2 palabras y state booleano fiel al sentido (si algo se niega, false).
+- barra: label max 2 palabras, from_pct y to_pct (0-100) reflejando la caida o subida real. PROHIBIDO from_pct == to_pct ni fijarlo en 60.
+- chips: maximo 4 chips con texto corto y ok booleano.
+"""
+
+PLANTILLA_FALLBACK_SIN_SCHEMA = """
+Devuelve UNICAMENTE un objeto JSON valido (sin markdown ni texto extra) con claves:
+titulo_video, descripcion_redes, texto_tts, mapa_digitos (lista de {escrito, digito}),
+biblia_visual ({protagonista, heridas_persistentes, epoca}),
+escenas (lista de {id, frase_ancla, hud_titulo, bioma, alerta, toggle, barra, chips, descripcion_svg}).
 """
 
 PROMPT_ESCENA_SVG_V2 = """Genera UNICAMENTE el elemento <svg viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">...</svg> en estilo caricatura plana limpia (trazos oscuros gruesos stroke="#0f172a" stroke-width="8", formas nitidas, alto contraste) para la escena indicada.
@@ -105,11 +205,11 @@ Escena actual:
 {escena_json}
 
 REGLAS ANTI-FALLOS VISUALES:
-1. SIN CAJAS: prohibido encerrar personajes, caballos, monstruos, armas, jeringas o trofeos dentro de rectangulos, tarjetas o marcos con borde. Dibuja cada figura recortada con fondo transparente.
+1. SIN CAJAS: prohibido encerrar personajes, vehiculos, caballos, monstruos, armas, jeringas o trofeos dentro de rectangulos, tarjetas o marcos con borde. Dibuja cada figura recortada con fondo transparente.
 2. SIN UI NI ZzZ INVENTADOS: no dibujes botones, etiquetas ni iconos "ZzZ" salvo que la escena sea literalmente dormir.
 3. COHERENCIA DE EPOCA: si epoca es "antigua", PROHIBIDO dibujar rascacielos o edificios modernos con ventanas iluminadas (usa columnas clasicas, olivos, templos o casitas mediterraneas).
 4. CONTINUIDAD: respeta heridas previas (ej. ojo vendado o X), edad real (nino SIN barba) y disfraz activo (cambia atuendo/casco si hay disfraz).
-5. UTILERIA EXACTA: dibuja el objeto que pide la frase (ej. hierbas brillantes y NO espada; servilleta doblada y NO diploma; remolino junto al monstruo; camisetas reales acordes al contexto, nunca verde generica sin razon).
+5. UTILERIA EXACTA: dibuja el objeto que pide la frase (ej. hierbas brillantes y NO espada; servilleta doblada y NO diploma; remolino junto al monstruo; colores reales acordes al contexto).
 6. ZONA SEGURA: deja el 22% superior (y < 420) despejado para el HUD y la franja inferior (y > 1340) limpia/oscura para los subtitulos. Centra la accion principal entre y=480 y y=1320.
 7. Puedes usar animaciones CSS sutiles (<style> dentro del SVG con @keyframes para balanceo/respiracion), siempre limpias y sin scripts.
 """
@@ -121,18 +221,85 @@ def _normalizar_token(texto: str) -> str:
     return re.sub(r"[^a-z0-9]", "", sin_tildes)
 
 
+def _sanitizar_json_strings(texto: str) -> str:
+    """Escapa saltos de linea/tabs crudos dentro de strings y limpia escapes invalidos."""
+    out: list[str] = []
+    in_str = False
+    esc = False
+    escapes_validos = {'"', "\\", "/", "b", "f", "n", "r", "t", "u"}
+
+    for ch in texto:
+        if in_str:
+            if esc:
+                if ch in escapes_validos:
+                    out.append("\\" + ch)
+                else:
+                    # Escape invalido (ej. \$ o \!) -> quitar barra invertida sobrante
+                    out.append(ch)
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                out.append(ch)
+                in_str = False
+            elif ch == "\n":
+                out.append("\\n")
+            elif ch == "\r":
+                continue
+            elif ch == "\t":
+                out.append("\\t")
+            else:
+                out.append(ch)
+        else:
+            if ch == '"':
+                in_str = True
+            out.append(ch)
+
+    if esc:
+        out.append("\\\\")
+    return "".join(out)
+
+
+def _arreglar_comas_json(texto: str) -> str:
+    """Corrige comas finales sobrantes y comas omitidas entre lineas en JSON."""
+    s = re.sub(r",\s*([}\]])", r"\1", texto)
+    s = re.sub(r"([}\]])(\s*\n\s*)([{\"])", r"\1,\2\3", s)
+    s = re.sub(
+        r'("(?:\\.|[^"\\])*"|\btrue\b|\bfalse\b|\bnull\b|-?\d+(?:\.\d+)?)'
+        r'(\s*\n\s*)"([a-zA-Z_][\w]*)"\s*:',
+        r'\1,\2"\3":',
+        s,
+    )
+    return s
+
+
 def _extraer_json(texto: str) -> dict[str, Any]:
-    s = (texto or "").strip()
+    s = (texto or "").lstrip("\ufeff").strip()
     s = re.sub(r"^```(?:json)?\s*", "", s, flags=re.IGNORECASE)
     s = re.sub(r"\s*```$", "", s)
-    try:
-        return json.loads(s)
-    except json.JSONDecodeError:
-        inicio = s.find("{")
-        fin = s.rfind("}")
-        if inicio != -1 and fin > inicio:
-            return json.loads(s[inicio:fin + 1])
-        raise
+    inicio = s.find("{")
+    fin = s.rfind("}")
+    if inicio != -1 and fin > inicio:
+        s = s[inicio:fin + 1]
+
+    ultimo_error: Exception | None = None
+    candidatos = [
+        ("directo", s),
+        ("strict_false", s),
+        ("sanitizado", _arreglar_comas_json(_sanitizar_json_strings(s))),
+        ("solo_comas", _arreglar_comas_json(s)),
+    ]
+    for modo, cand in candidatos:
+        try:
+            data = json.loads(cand, strict=(modo != "strict_false"))
+            if isinstance(data, dict):
+                if modo != "directo":
+                    print(f"[INFO] JSON reparado automaticamente en modo '{modo}'.")
+                return data
+        except json.JSONDecodeError as e:
+            ultimo_error = e
+
+    raise ultimo_error if ultimo_error else ValueError("No se pudo parsear JSON de Gemini.")
 
 
 def _notificar_telegram(texto: str) -> None:
@@ -172,23 +339,31 @@ def llamar_gemini(
     prompt: str,
     expect_json: bool = False,
     max_output_tokens: int = 8192,
+    response_schema: dict[str, Any] | None = None,
+    prompt_fallback_sin_schema: str | None = None,
 ) -> str:
     if not GEMINI_API_KEY:
         raise RuntimeError("Falta la variable de entorno GEMINI_API_KEY.")
 
-    payload: dict[str, Any] = {
-        "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-        "generationConfig": {
-            "maxOutputTokens": max_output_tokens,
-        },
-    }
-    if expect_json:
-        payload["generationConfig"]["responseMimeType"] = "application/json"
-
     ultimo_error: Exception | None = None
     for modelo in MODELOS_GEMINI:
         url = GEMINI_ENDPOINT_TMPL.format(model=modelo)
+        usar_schema = bool(expect_json and response_schema)
+        limite_tokens = max_output_tokens
+
         for intento in range(3):
+            prompt_actual = prompt if (usar_schema or not prompt_fallback_sin_schema) else prompt_fallback_sin_schema
+            gen_cfg: dict[str, Any] = {"maxOutputTokens": limite_tokens}
+            if expect_json:
+                gen_cfg["responseMimeType"] = "application/json"
+                if usar_schema and response_schema:
+                    gen_cfg["responseSchema"] = response_schema
+
+            payload = {
+                "contents": [{"role": "user", "parts": [{"text": prompt_actual}]}],
+                "generationConfig": gen_cfg,
+            }
+
             try:
                 resp = requests.post(
                     url,
@@ -201,6 +376,13 @@ def llamar_gemini(
                     print(f"[AVISO] {modelo} respondio {resp.status_code}; reintentando en {espera:.1f}s...")
                     time.sleep(espera)
                     continue
+
+                if resp.status_code == 400 and usar_schema:
+                    print(f"[AVISO] {modelo} rechazo responseSchema (HTTP 400); reintentando sin schema...")
+                    ultimo_error = RuntimeError(f"{modelo} HTTP 400 schema: {resp.text[:300]}")
+                    usar_schema = False
+                    continue
+
                 if not resp.ok:
                     ultimo_error = RuntimeError(f"{modelo} HTTP {resp.status_code}: {resp.text[:300]}")
                     break
@@ -210,11 +392,29 @@ def llamar_gemini(
                 if not candidates:
                     ultimo_error = RuntimeError(f"{modelo} sin candidates: {str(data)[:300]}")
                     break
-                parts = (candidates[0].get("content") or {}).get("parts") or []
-                texto = "".join(p.get("text", "") for p in parts if isinstance(p, dict)).strip()
+
+                cand0 = candidates[0]
+                finish_reason = cand0.get("finishReason", "")
+                parts = (cand0.get("content") or {}).get("parts") or []
+                # Omitir posibles bloques de pensamiento (thought=True) si la API los incluye
+                texto = "".join(
+                    p.get("text", "")
+                    for p in parts
+                    if isinstance(p, dict) and not p.get("thought")
+                ).strip()
+
+                if finish_reason == "MAX_TOKENS" and intento < 2:
+                    limite_tokens = min(32768, limite_tokens * 2)
+                    print(f"[AVISO] {modelo} alcanzo MAX_TOKENS; reintentando con {limite_tokens}...")
+                    continue
+
+                if finish_reason in ("SAFETY", "RECITATION", "PROHIBITED_CONTENT"):
+                    ultimo_error = RuntimeError(f"{modelo} detuvo salida por {finish_reason}.")
+                    break
+
                 if texto:
                     return texto
-                ultimo_error = RuntimeError(f"{modelo} devolvio texto vacio.")
+                ultimo_error = RuntimeError(f"{modelo} devolvio texto vacio (finishReason={finish_reason}).")
             except Exception as e:
                 ultimo_error = e
                 time.sleep(2.0 * (intento + 1))
@@ -231,12 +431,21 @@ def validar_y_normalizar_guion(data: dict[str, Any]) -> dict[str, Any]:
     epoca = str(biblia.get("epoca", "moderna")).strip().lower()
     bioma_defecto = "ciudad_antigua" if "antig" in epoca else "estadio"
 
-    mapa_digitos_raw = data.get("mapa_digitos") if isinstance(data.get("mapa_digitos"), dict) else {}
-    mapa_digitos = {
-        str(k).strip().lower(): str(v).strip()
-        for k, v in mapa_digitos_raw.items()
-        if str(k).strip() and str(v).strip()
-    }
+    mapa_digitos_raw = data.get("mapa_digitos")
+    mapa_digitos: dict[str, str] = {}
+    if isinstance(mapa_digitos_raw, list):
+        for item in mapa_digitos_raw:
+            if isinstance(item, dict):
+                k = str(item.get("escrito", "")).strip().lower()
+                v = str(item.get("digito", "")).strip()
+                if k and v:
+                    mapa_digitos[k] = v
+    elif isinstance(mapa_digitos_raw, dict):
+        mapa_digitos = {
+            str(k).strip().lower(): str(v).strip()
+            for k, v in mapa_digitos_raw.items()
+            if str(k).strip() and str(v).strip()
+        }
 
     escenas_out: list[dict[str, Any]] = []
     for i, esc in enumerate(data.get("escenas") or [], start=1):
@@ -264,7 +473,7 @@ def validar_y_normalizar_guion(data: dict[str, Any]) -> dict[str, Any]:
             barra, chips, alerta = None, [], None
         elif chips:
             chips = chips[:4]
-            barra, toggle, alerta = None, None, None
+            barra, toggle, alerta = None, [], None
         elif alerta and alerta.get("texto"):
             tipo = str(alerta.get("tipo", "danger")).lower()
             if tipo not in ("danger", "success", "info"):
@@ -303,9 +512,46 @@ def validar_y_normalizar_guion(data: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def generar_guion(tema: str) -> dict[str, Any]:
-    raw = llamar_gemini(PROMPT_GUION_V2.format(tema=tema), expect_json=True, max_output_tokens=8192)
-    return validar_y_normalizar_guion(_extraer_json(raw))
+def generar_guion(tema: str, work_dir: Path | None = None) -> dict[str, Any]:
+    prompt_base = PROMPT_GUION_V2.format(tema=tema)
+    prompt_fallback_base = prompt_base + "\n" + PLANTILLA_FALLBACK_SIN_SCHEMA
+
+    ultimo_error: Exception | None = None
+    ultimo_raw = ""
+
+    for intento in range(3):
+        sufijo_correccion = ""
+        if intento > 0 and ultimo_error is not None:
+            sufijo_correccion = (
+                f"\n\nATENCION (reintento {intento + 1}/3): tu respuesta anterior produjo JSON invalido ({ultimo_error}). "
+                "Asegura comas entre todos los campos y objetos, cero comillas dobles sin escapar dentro de textos "
+                "y descripciones breves."
+            )
+
+        raw = llamar_gemini(
+            prompt_base + sufijo_correccion,
+            expect_json=True,
+            max_output_tokens=16384,
+            response_schema=ESQUEMA_GUION_JSON,
+            prompt_fallback_sin_schema=prompt_fallback_base + sufijo_correccion,
+        )
+        ultimo_raw = raw
+
+        try:
+            return validar_y_normalizar_guion(_extraer_json(raw))
+        except Exception as e:
+            ultimo_error = e
+            print(f"[AVISO] Guion invalido en intento {intento + 1}/3: {e}")
+            if intento < 2:
+                time.sleep(1.5)
+
+    if work_dir is not None and ultimo_raw:
+        work_dir.mkdir(parents=True, exist_ok=True)
+        err_file = work_dir / "guion_raw_error.txt"
+        err_file.write_text(ultimo_raw, encoding="utf-8")
+        print(f"[DEBUG] Respuesta cruda guardada en: {err_file.resolve()}")
+
+    raise RuntimeError(f"JSON de guion invalido tras 3 intentos: {ultimo_error}")
 
 
 def generar_svg_escena(
@@ -644,12 +890,12 @@ def main() -> None:
     if not tema:
         raise RuntimeError("Falta el tema (env INPUT_TEMA o argumento CLI).")
 
-    print(f"[1/5] Generando guion para: {tema}")
-    _notificar_telegram(f"🎬 Generando guion y plan visual para: {tema}")
-    guion = generar_guion(tema)
-
     work_dir = Path("salida_short")
     work_dir.mkdir(parents=True, exist_ok=True)
+
+    print(f"[1/5] Generando guion para: {tema}")
+    _notificar_telegram(f"🎬 Generando guion y plan visual para: {tema}")
+    guion = generar_guion(tema, work_dir=work_dir)
     (work_dir / "guion.json").write_text(json.dumps(guion, ensure_ascii=False, indent=2), encoding="utf-8")
 
     print(f"[2/5] Sintetizando voz ({VOZ_TTS} @ {RATE_TTS}) en una sola llamada...")
