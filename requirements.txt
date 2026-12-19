@@ -1,8 +1,5 @@
-flask
-gunicorn
 requests
 edge-tts
-pillow
-google-auth
+playwright
 google-api-python-client
-cairosvg
+google-auth
