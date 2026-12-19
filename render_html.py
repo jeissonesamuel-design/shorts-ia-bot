@@ -1,10 +1,12 @@
 """
 render_html.py
 Motor determinista HTML/CSS/SVG + Playwright para Shorts 9:16 (1080x1920).
-- HUD superior estricto (1 capsula + maximo 1 widget sincronizado).
-- Particulas por bioma (sin confeti en islas misteriosas ni burbujas en el Hades).
-- Subtitulos en zona segura (TikTok/Reels/Shorts) con banda oscura fija.
-- Sincronizacion de barras (ancho + texto), chips escalonados y animaciones CSS por frame.
+Correcciones v3:
+- Capa SVG fisicamente encerrada en la franja central segura (imposible tapar HUD o subtitulos).
+- Subtitulos con Flexbox + gap real (nunca se pegan palabras al escalar la activa).
+- Asset reutilizable del protagonista inyectado en <defs> (<use href="#protagonista-base">).
+- HUD estricto (1 capsula + maximo 1 widget; barras con unidad opcional y chips neutrales).
+- Particulas deterministas por bioma y contraste oscuro fijo inferior.
 """
 
 from __future__ import annotations
@@ -21,6 +23,8 @@ from playwright.sync_api import sync_playwright
 
 WIDTH = 1080
 HEIGHT = 1920
+
+SVG_VIEWBOX_DEFAULT = "0 0 1000 880"
 
 BIOMAS_VALIDOS = {
     "mar",
@@ -75,19 +79,39 @@ html, body {
   overflow: hidden;
 }
 
+/* ZONA CENTRAL BLINDADA: fisicamente imposible tapar HUD (0-22.5%) o subtitulos (68.5-100%) */
 .scene-svg-layer {
   position: absolute;
-  inset: 0;
+  top: 22.5%;
+  bottom: 31.5%;
+  left: 4%;
+  right: 4%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
   z-index: 10;
 }
-.scene-svg-layer svg {
+.scene-svg-zoom {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform-origin: 50% 50%;
+  will-change: transform;
+}
+.scene-svg-zoom svg {
   display: block;
-  width: 1080px;
-  height: 1920px;
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  max-height: 100%;
   background: transparent !important;
+  overflow: visible;
 }
 
-/* Gradiente sutil inferior para garantizar contraste de subtitulos */
+/* Gradiente inferior fijo para contraste estable en todos los biomas */
 .bottom-scrim {
   position: absolute;
   left: 0;
@@ -96,8 +120,8 @@ html, body {
   height: 36%;
   background: linear-gradient(
     to top,
-    rgba(9, 13, 24, 0.88) 0%,
-    rgba(9, 13, 24, 0.45) 55%,
+    rgba(9, 13, 24, 0.90) 0%,
+    rgba(9, 13, 24, 0.50) 58%,
     rgba(9, 13, 24, 0.0) 100%
   );
   z-index: 20;
@@ -140,16 +164,17 @@ html, body {
   clip-path: polygon(50% 0%, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0% 50%, 38% 38%);
 }
 
-/* HUD superior: estrictamente una capsula + maximo un widget */
+/* HUD superior: exactamente una capsula + maximo un widget */
 .hud-top {
   position: absolute;
-  top: 8.2%;
+  top: 7.5%;
   left: 6%;
   right: 12%;
+  max-height: 14.2%;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 18px;
+  gap: 16px;
   z-index: 40;
   pointer-events: none;
 }
@@ -158,8 +183,8 @@ html, body {
   color: #ffffff;
   border: 5px solid #ffffff;
   border-radius: 999px;
-  padding: 14px 42px;
-  font-size: 46px;
+  padding: 13px 40px;
+  font-size: 44px;
   font-weight: 900;
   letter-spacing: 1px;
   text-transform: uppercase;
@@ -171,9 +196,9 @@ html, body {
   display: inline-flex;
   align-items: center;
   gap: 14px;
-  padding: 12px 30px;
+  padding: 11px 28px;
   border-radius: 16px;
-  font-size: 34px;
+  font-size: 32px;
   font-weight: 900;
   color: #ffffff;
   border: 4px solid #ffffff;
@@ -187,8 +212,8 @@ html, body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 42px;
-  height: 42px;
+  width: 40px;
+  height: 40px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.22);
 }
@@ -200,16 +225,16 @@ html, body {
   background: rgba(15, 23, 42, 0.92);
   border: 4px solid #ffffff;
   border-radius: 999px;
-  padding: 10px 28px 10px 14px;
+  padding: 9px 26px 9px 13px;
   color: #ffffff;
-  font-size: 32px;
+  font-size: 31px;
   font-weight: 900;
   text-transform: uppercase;
   box-shadow: 0 8px 0 rgba(0, 0, 0, 0.28);
 }
 .toggle-track {
-  width: 96px;
-  height: 48px;
+  width: 92px;
+  height: 46px;
   border-radius: 999px;
   padding: 5px;
   display: flex;
@@ -218,8 +243,8 @@ html, body {
 .toggle-track.on { background: #22c55e; justify-content: flex-end; }
 .toggle-track.off { background: #ef4444; justify-content: flex-start; }
 .toggle-knob {
-  width: 38px;
-  height: 38px;
+  width: 36px;
+  height: 36px;
   border-radius: 999px;
   background: #ffffff;
 }
@@ -230,7 +255,7 @@ html, body {
   background: #0f172a;
   border: 5px solid #ffffff;
   border-radius: 22px;
-  padding: 14px 20px;
+  padding: 13px 20px;
   color: #ffffff;
   box-shadow: 0 10px 0 rgba(0, 0, 0, 0.28);
 }
@@ -239,14 +264,14 @@ html, body {
   justify-content: space-between;
   align-items: center;
   gap: 12px;
-  font-size: 30px;
+  font-size: 29px;
   font-weight: 900;
   text-transform: uppercase;
-  margin-bottom: 10px;
+  margin-bottom: 9px;
 }
 .progress-track {
   width: 100%;
-  height: 34px;
+  height: 32px;
   background: rgba(255, 255, 255, 0.16);
   border-radius: 999px;
   overflow: hidden;
@@ -262,57 +287,66 @@ html, body {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 14px;
-  max-width: 820px;
+  gap: 12px;
+  max-width: 860px;
 }
 .chip {
   background: #0f172a;
   color: #ffffff;
   border: 4px solid #ef4444;
   border-radius: 16px;
-  padding: 10px 22px;
-  font-size: 30px;
+  padding: 9px 20px;
+  font-size: 28px;
   font-weight: 900;
   opacity: 0;
   transform: scale(0.75);
   box-shadow: 0 6px 0 rgba(0, 0, 0, 0.25);
 }
 .chip.ok { border-color: #22c55e; }
+.chip.neutral { border-color: #38bdf8; }
 
-/* Subtitulos en zona segura (TikTok / Reels / Shorts) */
+/* Subtitulos en zona segura (TikTok / Reels / Shorts) con gap real sin palabras pegadas */
 .subtitle-wrap {
   position: absolute;
-  bottom: 24%;
-  left: 6%;
-  right: 15%;
+  bottom: 21.5%;
+  left: 5%;
+  right: 14%;
   display: flex;
   justify-content: center;
+  align-items: center;
   z-index: 50;
   pointer-events: none;
 }
 .subtitle-pill {
-  background: rgba(15, 20, 36, 0.88);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 6px 26px;
+  background: rgba(15, 20, 36, 0.90);
   border: 3px solid rgba(255, 255, 255, 0.18);
   border-radius: 22px;
-  padding: 16px 30px;
+  padding: 16px 34px;
   text-align: center;
   max-width: 100%;
-  line-height: 1.18;
+  line-height: 1.16;
   box-shadow: 0 12px 28px rgba(0, 0, 0, 0.38);
   opacity: 0;
 }
 .sub-word {
   display: inline-block;
-  margin: 0 9px;
-  font-size: 56px;
+  margin: 0;
+  white-space: nowrap;
+  font-size: 50px;
   font-weight: 900;
   color: #ffffff;
   text-transform: uppercase;
   text-shadow: 0 4px 0 rgba(0, 0, 0, 0.78);
+  transform-origin: center center;
 }
 .sub-word.active {
   color: #ffd60a;
-  transform: scale(1.08);
+  transform: scale(1.04);
 }
 """
 
@@ -339,35 +373,38 @@ window.setSceneState = function(tRel, dur) {
     });
   }
 
-  // 2) Zoom suave de camara (1.00 -> 1.035)
-  const svgLayer = document.querySelector('.scene-svg-layer');
-  if (svgLayer) {
+  // 2) Micro zoom suave contenido dentro del marco recortado (1.00 -> 1.035)
+  const zoomBox = document.querySelector('.scene-svg-zoom');
+  if (zoomBox) {
     const pCam = Math.max(0, Math.min(1, tRel / safeDur));
     const scale = 1 + 0.035 * pCam;
-    svgLayer.style.transform = `scale(${scale.toFixed(4)})`;
-    svgLayer.style.transformOrigin = '50% 48%';
+    zoomBox.style.transform = `scale(${scale.toFixed(4)})`;
   }
 
-  // 3) Barra de progreso: ancho y texto siempre sincronizados
+  // 3) Barra de progreso: ancho y texto siempre sincronizados con unidad real
   document.querySelectorAll('.hud-progress').forEach(bar => {
     const f = Number(bar.dataset.from || 0);
     const to = Number(bar.dataset.to || 100);
+    const unit = String(bar.dataset.unit || '%');
     const prog = Math.max(0, Math.min(1, (tRel - safeDur * 0.08) / (safeDur * 0.72)));
     const eased = 1 - Math.pow(1 - prog, 3);
     const val = Math.round(f + (to - f) * eased);
+    const pct = Math.max(0, Math.min(100, val));
     const fill = bar.querySelector('.progress-fill');
     const txt = bar.querySelector('.progress-value');
     if (fill) {
-      fill.style.width = val + '%';
-      fill.style.background = val <= 35 ? '#ef4444' : (val <= 65 ? '#f59e0b' : '#22c55e');
+      fill.style.width = pct + '%';
+      fill.style.background = pct <= 35 ? '#ef4444' : (pct <= 65 ? '#f59e0b' : '#22c55e');
     }
-    if (txt) txt.textContent = val + '%';
+    if (txt) {
+      txt.textContent = unit === '%' ? `${val}%` : `${val} ${unit}`;
+    }
   });
 
-  // 4) Chips escalonados (0.18 s entre cada uno)
+  // 4) Chips escalonados (0.16 s entre cada uno)
   document.querySelectorAll('.chip').forEach(chip => {
     const idx = Number(chip.dataset.chipIdx || 0);
-    const p = Math.max(0, Math.min(1, (tRel - (0.04 + idx * 0.18)) / 0.22));
+    const p = Math.max(0, Math.min(1, (tRel - (0.04 + idx * 0.16)) / 0.22));
     chip.style.opacity = String(p.toFixed(3));
     chip.style.transform = `scale(${(0.75 + 0.25 * p).toFixed(3)})`;
   });
@@ -411,8 +448,52 @@ window.setSubtitleBlock = function(words, activeIdx) {
 """
 
 
-def sanitizar_svg(svg_raw: str) -> str:
-    """Extrae un <svg> limpio, elimina scripts/imagenes externas y asegura viewBox 9:16."""
+def _limpiar_inseguro_svg(fragmento: str) -> str:
+    """Elimina scripts, event handlers, imagenes externas y foreignObject de un fragmento SVG."""
+    s = re.sub(r"<script\b[^>]*>.*?</script>", "", fragmento, flags=re.IGNORECASE | re.DOTALL)
+    s = re.sub(r'\son[a-z]+\s*=\s*"[^"]*"', "", s, flags=re.IGNORECASE)
+    s = re.sub(r"\son[a-z]+\s*=\s*'[^']*'", "", s, flags=re.IGNORECASE)
+    s = re.sub(r"<image\b[^>]*>", "", s, flags=re.IGNORECASE)
+    s = re.sub(r"<foreignObject\b[^>]*>.*?</foreignObject>", "", s, flags=re.IGNORECASE | re.DOTALL)
+    return s
+
+
+def limpiar_fragmento_protagonista(svg_o_g: str) -> str:
+    """
+    Extrae un grupo limpio <g id="protagonista-base">...</g> centrado en (0,0)
+    para inyectarlo en <defs> y reutilizarlo sin redibujarlo en cada escena.
+    """
+    texto = (svg_o_g or "").strip()
+    if not texto:
+        return ""
+    texto = re.sub(r"^```(?:svg|xml|html)?\s*", "", texto, flags=re.IGNORECASE)
+    texto = re.sub(r"\s*```$", "", texto)
+    texto = _limpiar_inseguro_svg(texto)
+
+    m_g = re.search(r"<g\b[^>]*id=[\"']protagonista-base[\"'][^>]*>.*</g>", texto, flags=re.IGNORECASE | re.DOTALL)
+    if m_g:
+        return m_g.group(0)
+
+    m_svg = re.search(r"<svg\b[^>]*>(.*)</svg>", texto, flags=re.IGNORECASE | re.DOTALL)
+    if m_svg:
+        interior = m_svg.group(1).strip()
+        if interior:
+            return f'<g id="protagonista-base">{interior}</g>'
+
+    m_any_g = re.search(r"<g\b[^>]*>.*</g>", texto, flags=re.IGNORECASE | re.DOTALL)
+    if m_any_g:
+        bloque = m_any_g.group(0)
+        bloque = re.sub(r"\s+id=[\"'][^\"']*[\"']", "", bloque, count=1, flags=re.IGNORECASE)
+        return re.sub(r"^<g\b", '<g id="protagonista-base"', bloque, count=1, flags=re.IGNORECASE)
+
+    return ""
+
+
+def sanitizar_svg(svg_raw: str, protagonista_def: str = "") -> str:
+    """
+    Extrae un <svg> limpio, fuerza preserveAspectRatio='xMidYMid meet',
+    elimina scripts/imagenes externas e inyecta <defs><g id="protagonista-base"> si aplica.
+    """
     texto = (svg_raw or "").strip()
     texto = re.sub(r"^```(?:svg|html|xml)?\s*", "", texto, flags=re.IGNORECASE)
     texto = re.sub(r"\s*```$", "", texto)
@@ -420,30 +501,38 @@ def sanitizar_svg(svg_raw: str) -> str:
     m = re.search(r"<svg\b[^>]*>.*?</svg>", texto, flags=re.IGNORECASE | re.DOTALL)
     if not m:
         return (
-            '<svg viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">'
-            '<circle cx="540" cy="900" r="240" fill="rgba(255,255,255,0.12)" stroke="#ffffff" stroke-width="10"/>'
-            '<circle cx="540" cy="860" r="78" fill="#fde68a" stroke="#0f172a" stroke-width="8"/>'
-            '<path d="M405 1110 C435 975, 645 975, 675 1110 Z" fill="#f8fafc" stroke="#0f172a" stroke-width="8"/>'
+            f'<svg viewBox="{SVG_VIEWBOX_DEFAULT}" preserveAspectRatio="xMidYMid meet" '
+            f'xmlns="http://www.w3.org/2000/svg">'
+            '<circle cx="500" cy="440" r="220" fill="rgba(255,255,255,0.12)" stroke="#ffffff" stroke-width="10"/>'
+            '<circle cx="500" cy="390" r="76" fill="#fde68a" stroke="#0f172a" stroke-width="8"/>'
+            '<path d="M365 620 C395 495, 605 495, 635 620 Z" fill="#f8fafc" stroke="#0f172a" stroke-width="8"/>'
             '</svg>'
         )
 
-    svg = m.group(0)
-    svg = re.sub(r"<script\b[^>]*>.*?</script>", "", svg, flags=re.IGNORECASE | re.DOTALL)
-    svg = re.sub(r'\son[a-z]+\s*=\s*"[^"]*"', "", svg, flags=re.IGNORECASE)
-    svg = re.sub(r"\son[a-z]+\s*=\s*'[^']*'", "", svg, flags=re.IGNORECASE)
-    svg = re.sub(r"<image\b[^>]*>", "", svg, flags=re.IGNORECASE)
-    svg = re.sub(r"<foreignObject\b[^>]*>.*?</foreignObject>", "", svg, flags=re.IGNORECASE | re.DOTALL)
+    svg = _limpiar_inseguro_svg(m.group(0))
 
     open_tag_match = re.match(r"<svg\b[^>]*>", svg, flags=re.IGNORECASE)
     if open_tag_match:
         open_tag = open_tag_match.group(0)
         if not re.search(r'\bviewBox\s*=', open_tag, flags=re.IGNORECASE):
-            open_tag = open_tag[:-1] + ' viewBox="0 0 1080 1920">'
-        if not re.search(r'\bpreserveAspectRatio\s*=', open_tag, flags=re.IGNORECASE):
-            open_tag = open_tag[:-1] + ' preserveAspectRatio="xMidYMid slice">'
+            open_tag = open_tag[:-1] + f' viewBox="{SVG_VIEWBOX_DEFAULT}">'
+        if re.search(r'\bpreserveAspectRatio\s*=', open_tag, flags=re.IGNORECASE):
+            open_tag = re.sub(
+                r'\bpreserveAspectRatio\s*=\s*(?:"[^"]*"|\'[^\']*\')',
+                'preserveAspectRatio="xMidYMid meet"',
+                open_tag,
+                flags=re.IGNORECASE,
+            )
+        else:
+            open_tag = open_tag[:-1] + ' preserveAspectRatio="xMidYMid meet">'
         if not re.search(r'\bxmlns\s*=', open_tag, flags=re.IGNORECASE):
             open_tag = open_tag[:-1] + ' xmlns="http://www.w3.org/2000/svg">'
-        svg = open_tag + svg[open_tag_match.end():]
+
+        cuerpo = svg[open_tag_match.end():]
+        if protagonista_def and 'id="protagonista-base"' not in cuerpo and "id='protagonista-base'" not in cuerpo:
+            cuerpo = f"<defs>{protagonista_def}</defs>{cuerpo}"
+
+        svg = open_tag + cuerpo
 
     return svg
 
@@ -482,12 +571,14 @@ def render_widgets_hud(escena: dict[str, Any]) -> str:
         to_pct = max(0, min(100, int(barra.get("to_pct", 100))))
         if from_pct == to_pct:
             to_pct = 100 if from_pct < 50 else 0
+        unidad = str(barra.get("unidad", "%") or "%").strip()[:8]
         label = html.escape(str(barra["label"]))
+        suf_ini = f"{from_pct}%" if unidad == "%" else f"{from_pct} {html.escape(unidad)}"
         partes.append(
-            f'<div class="hud-progress" data-from="{from_pct}" data-to="{to_pct}">'
+            f'<div class="hud-progress" data-from="{from_pct}" data-to="{to_pct}" data-unit="{html.escape(unidad)}">'
             f'<div class="progress-header">'
             f'<span>{label}</span>'
-            f'<span class="progress-value">{from_pct}%</span>'
+            f'<span class="progress-value">{suf_ini}</span>'
             f'</div>'
             f'<div class="progress-track"><div class="progress-fill"></div></div>'
             f'</div>'
@@ -508,14 +599,16 @@ def render_widgets_hud(escena: dict[str, Any]) -> str:
         for idx, ch in enumerate(chips[:4]):
             if isinstance(ch, dict):
                 txt = html.escape(str(ch.get("texto", "")).strip())
-                ok = bool(ch.get("ok", False))
+                estado = str(ch.get("estado", "")).strip().lower()
+                if estado not in ("ok", "fail", "neutral"):
+                    estado = "ok" if ch.get("ok") else "fail"
             else:
                 txt = html.escape(str(ch).strip())
-                ok = False
+                estado = "neutral"
             if not txt:
                 continue
-            cls = "chip ok" if ok else "chip"
-            suf = " ✓" if ok else " ✕"
+            cls = {"ok": "chip ok", "fail": "chip", "neutral": "chip neutral"}[estado]
+            suf = {"ok": " ✓", "fail": " ✕", "neutral": ""}[estado]
             chip_html.append(f'<div class="{cls}" data-chip-idx="{idx}">{txt}{suf}</div>')
         if chip_html:
             partes.append(f'<div class="hud-chips">{"".join(chip_html)}</div>')
@@ -539,6 +632,7 @@ def generar_html_plano(
     escena: dict[str, Any],
     svg_raw: str,
     biblia_visual: dict[str, Any] | None = None,
+    protagonista_def: str = "",
 ) -> str:
     """Construye el documento HTML completo de una escena 1080x1920."""
     _ = biblia_visual
@@ -546,7 +640,7 @@ def generar_html_plano(
     if bioma not in BIOMAS_VALIDOS:
         bioma = "estadio"
     fondo = BIOMA_FONDOS[bioma]
-    svg_limpio = sanitizar_svg(svg_raw)
+    svg_limpio = sanitizar_svg(svg_raw, protagonista_def=protagonista_def)
     particulas_html = render_particulas_bioma(bioma)
     hud_html = render_widgets_hud(escena)
 
@@ -558,7 +652,9 @@ def generar_html_plano(
 </head>
 <body>
   <div class="stage" style="background: {fondo};">
-    <div class="scene-svg-layer">{svg_limpio}</div>
+    <div class="scene-svg-layer">
+      <div class="scene-svg-zoom">{svg_limpio}</div>
+    </div>
     {particulas_html}
     <div class="bottom-scrim"></div>
     {hud_html}
@@ -605,7 +701,12 @@ def grabar_escenas_batch(
     for i, esc in enumerate(escenas_render):
         hp = tmp_dir / f"escena_{i:02d}.html"
         hp.write_text(
-            generar_html_plano(esc, esc.get("svg_raw", ""), esc.get("biblia_visual")),
+            generar_html_plano(
+                esc,
+                esc.get("svg_raw", ""),
+                esc.get("biblia_visual"),
+                protagonista_def=esc.get("protagonista_def", ""),
+            ),
             encoding="utf-8",
         )
         html_paths.append(hp)
