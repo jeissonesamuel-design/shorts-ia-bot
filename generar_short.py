@@ -121,8 +121,8 @@ def llamar_gemini(prompt, schema=None, usar_busqueda=False, timeout=90):
 def investigar_estetica_tema(tema):
     prompt = (
         f"Describe brevemente la identidad visual real de '{tema}': paleta de 4 colores HEX "
-        f"exactos, atmósfera, y qué elementos gráficos, escenarios y objetos vectoriales "
-        f"deben aparecer en un video estilo motion graphics profesional."
+        f"exactos, atmósfera, época histórica si aplica, y qué elementos gráficos, escenarios y "
+        f"objetos vectoriales deben aparecer en un video estilo motion graphics profesional."
     )
     try:
         return llamar_gemini(prompt, schema=None, usar_busqueda=True, timeout=45)
@@ -157,16 +157,18 @@ def generar_guion_base(tema, guia_visual):
         f"GUÍA VISUAL:\n{guia_visual}\n\n"
         f"Divide la historia en exactamente 9 escenas secuenciales.\n\n"
         f"REGLAS ESTRICTAS:\n"
-        f"1. 'personaje_guia': Define brevemente la apariencia fija del protagonista para que "
-        f"sea idéntico en las 9 escenas (ej. cabello castaño corto, piel clara, camiseta azul #3B82F6, "
-        f"pantalón oscuro #1E293B).\n"
+        f"1. 'personaje_guia': Define con precisión la apariencia fija del protagonista para que sea "
+        f"idéntico en las 9 escenas: edad/estilo, color HEX de piel, cabello/barba, vestimenta fiel "
+        f"a la época del tema (color HEX exacto de camisa/túnica, mangas, pantalón, capa y calzado) "
+        f"e indica explícitamente 'sin gafas' salvo que la historia realmente las requiera.\n"
         f"2. 'texto': 15 a 18 palabras por escena, 100% EN ESPAÑOL (sin anglicismos innecesarios).\n"
         f"3. 'etiqueta_tiempo': 1 a 3 palabras en español (ej. 'EL INICIO', 'DATO CLAVE', 'PASO UNO').\n"
         f"4. 'sfx': elige uno de {sfxs_validos}.\n"
-        f"5. 'descripcion_visual': Describe en 2 frases concretas la acción física del protagonista "
-        f"y los elementos del fondo/UI que deben dibujarse en esa escena (ej. el protagonista acostado "
-        f"en la cama mirando un celular brillante, con un reloj digital marcando 02:30 AM en la pared y "
-        f"una tarjeta lateral con barra de melatonina bajando)."
+        f"5. 'descripcion_visual': Describe en 2 a 3 frases concretas la pose/acción física del "
+        f"protagonista ubicado en el tercio central de la pantalla y TODOS los objetos, criaturas o "
+        f"personajes secundarios que menciona la frase 'texto' (ej. si la narración dice 'cerdos', "
+        f"'atado al mástil', 'sirenas' o 'pretendientes', DEBEN aparecer explícitamente descritos "
+        f"en escena junto al protagonista, nunca sustituidos por símbolos abstractos ni barcos vacíos)."
     )
 
     data = None
@@ -194,32 +196,57 @@ def generar_guion_base(tema, guia_visual):
 
 
 def generar_html_escena_individual(tema, guia_visual, personaje_guia, esc, idx, total):
+    reglas_svg_fijas = (
+        "REGLAS DE DISEÑO ESTRICTAS (OBLIGATORIAS):\n"
+        "1. Responde ÚNICAMENTE con el fragmento HTML limpio (<style> + <div>/<svg>), "
+        "sin <!DOCTYPE>, <html>, <head>, <body>, explicaciones ni markdown.\n"
+        "2. El contenedor raíz y el <svg> principal DEBEN ocupar el 100% del lienzo sin márgenes ni recuadros pequeños: "
+        'width="1080" height="1920" viewBox="0 0 1080 1920" '
+        'style="position:absolute;top:0;left:0;width:1080px;height:1920px;display:block;". '
+        "El fondo ilustrado debe cubrir de y=0 a y=1920 sin franjas planas vacías abajo.\n"
+        "3. PROHIBIDO dibujar la etiqueta de etapa, pastillas amarillas, títulos grandes o tarjetas/HUD "
+        "en la parte superior (y < 290, especialmente la esquina superior izquierda). "
+        "El sistema YA superpone la etiqueta amarilla arriba automáticamente.\n"
+        "4. ZONAS SEGURAS OBLIGATORIAS:\n"
+        "   - De y=0 a y=290: COMPLETAMENTE LIBRE de texto, tarjetas, símbolos o cabeza del personaje (solo fondo).\n"
+        "   - De y=1480 a y=1920: libre de elementos clave y texto para los subtítulos.\n"
+        "   - Todo el contenido principal (personaje, escenario central, criaturas y tarjetas de apoyo) "
+        "debe estar entre x=150..930 y y=340..1380. Si incluyes una tarjeta UI pequeña, ponla desde y=340 en adelante sin pisar al personaje.\n"
+        "5. REGLA CRÍTICA DE CHROMIUM (EVITAR SALTO A 0,0):\n"
+        "   - PROHIBIDO aplicar una animación CSS con 'transform' directamente a un <g> o elemento que YA tenga "
+        'el atributo SVG transform="...". En Chromium el CSS borra el transform SVG y devuelve el objeto a la esquina (0,0).\n'
+        "   - SIEMPRE separa posición y animación en DOS grupos <g> anidados exactamente así:\n"
+        '     <g id="personaje-pos" transform="translate(540, 900)">\n'
+        '       <g id="personaje-anim">\n'
+        "         <!-- Cuerpo completo en coordenadas locales centradas en (0,0), cabeza arriba aprox. en y=-190 y pies abajo aprox. en y=200 -->\n"
+        "       </g>\n"
+        "     </g>\n"
+        "   - Aplica @keyframes con transform ÚNICAMENTE al grupo interno (#personaje-anim), NUNCA a #personaje-pos "
+        "ni a la cabeza, brazo o zapato por separado. Mantén las articulaciones solapadas para que no queden piezas sueltas.\n"
+        "   - Aplica esta misma separación padre (posición) / hijo (animación) a cualquier barco, criatura, mano u objeto animado.\n"
+        "   - Calcula las coordenadas para que la coronilla del personaje (Y del padre + y local de la cabeza) quede SIEMPRE debajo de y=330 "
+        "y el cuerpo entero quede centrado dentro de x=180..900.\n"
+        "6. CONSISTENCIA Y FIDELIDAD LITERAL:\n"
+        "   - Respeta exactamente los colores, época y vestimenta de 'Protagonista fijo' (NO añadas gafas/lentes si no se piden allí, "
+        "y NO cambies el color de la túnica, camisa o mangas salvo que la acción visual exija explícitamente un disfraz).\n"
+        "   - Dibuja SIEMPRE al protagonista completo interactuando con TODOS los elementos, criaturas o personajes secundarios "
+        "nombrados en la narración y la acción visual (no omitas al protagonista ni dejes barcos o escenarios vacíos).\n"
+        "7. PROHIBIDO usar relleno genérico: nada de miras, retículas, dianas, escudos vacíos ni círculos con cruz (+). "
+        "Construye un entorno vector 2D rico (paisaje, olas, arquitectura, iluminación, sombras y objetos reales del tema).\n"
+        "8. Agrega animaciones CSS suaves (@keyframes float, pulse, glow, sway) sin cortar ningún elemento por los bordes.\n"
+        "9. NO uses <img> externos ni @import ni JavaScript."
+    )
+
     prompt = (
         f"Eres un ilustrador y desarrollador senior de motion graphics en HTML + CSS + SVG.\n"
-        f"Diseña el fragmento HTML + <style> + <svg width=\"1080\" height=\"1920\" viewBox=\"0 0 1080 1920\"> "
-        f"ÚNICAMENTE para la escena {idx + 1} de {total} de un Short viral sobre: '{tema}'.\n\n"
+        f"Diseña el fragmento HTML + <style> + <svg> ÚNICAMENTE para la escena {idx + 1} de {total} "
+        f"de un Short viral sobre: '{tema}'.\n\n"
         f"DATOS DE LA ESCENA:\n"
         f"- Narración: {esc.get('texto', '')}\n"
         f"- Acción visual obligatoria: {esc.get('descripcion_visual', '')}\n"
-        f"- Protagonista fijo (mantenlo consistente): {personaje_guia}\n"
+        f"- Protagonista fijo (mantenlo idéntico): {personaje_guia}\n"
         f"- Paleta y estética: {guia_visual}\n\n"
-        f"REGLAS DE DISEÑO ESTRICTAS (OBLIGATORIAS):\n"
-        f"1. Responde ÚNICAMENTE con el código HTML/CSS/SVG limpio (sin explicaciones ni markdown).\n"
-        f"2. El contenedor raíz y el <svg> principal DEBEN ocupar el 100% del lienzo sin márgenes ni recuadros pequeños: "
-        f"width=\"1080\" height=\"1920\" viewBox=\"0 0 1080 1920\" style=\"position:absolute;top:0;left:0;width:1080px;height:1920px;display:block;\".\n"
-        f"3. PROHIBIDO dibujar la etiqueta de etapa, títulos principales arriba, pastillas amarillas o encabezados en la parte superior. "
-        f"El sistema YA superpone automáticamente la etiqueta de etapa arriba.\n"
-        f"4. ZONAS SEGURAS OBLIGATORIAS:\n"
-        f"   - De 0px a 280px arriba: déjalo COMPLETAMENTE LIBRE de texto, tarjetas o cabeza del personaje.\n"
-        f"   - De 1500px a 1920px abajo: déjalo libre para los subtítulos.\n"
-        f"   - Todo el contenido principal (personaje, escenario, tarjetas UI de datos) debe estar entre y=300 y y=1450, y x=60 a x=1020.\n"
-        f"5. PERSONAJE ANATÓMICAMENTE UNIDO:\n"
-        f"   - Agrupa SIEMPRE al protagonista completo dentro de un ÚNICO <g id=\"personaje\">.\n"
-        f"   - Cabeza, cuello, torso, hombros, brazos, manos, piernas y zapatos DEBEN estar conectados y solaparse ligeramente en las articulaciones para que jamás queden piezas flotando.\n"
-        f"   - Aplica las animaciones CSS de movimiento (como float o bounce) ÚNICAMENTE al <g id=\"personaje\"> completo, NUNCA a la cabeza, brazo o zapato por separado.\n"
-        f"6. PROHIBIDO usar figuras minimalistas vacías: dibuja un escenario vector 2D rico (pared, ventana, muebles, objetos temáticos, luces, sombras) y tarjetas UI limpias de apoyo si aplica.\n"
-        f"7. Agrega animaciones CSS suaves (@keyframes float, pulse, glow, slideIn) sin cortar ningún elemento por los bordes.\n"
-        f"8. NO uses <img> externos ni @import ni JavaScript."
+        f"{reglas_svg_fijas}"
     )
 
     for intento in range(3):
@@ -343,7 +370,10 @@ def construir_video_hd(tema):
         guion = generar_guion_base(tema, guia_visual)
         escenas = guion["escenas"][:9]
         titulo_tema = guion.get("titulo", tema)
-        personaje_guia = guion.get("personaje_guia", "Joven estilo vector 2D plano con camiseta azul y pantalón oscuro")
+        personaje_guia = guion.get(
+            "personaje_guia",
+            "Joven estilo vector 2D plano, sin gafas, cabello castaño corto, piel clara #F2C9A0, camiseta azul #3B82F6 y pantalón oscuro #1E293B"
+        )
 
         clips_escena = []
         total = len(escenas)
