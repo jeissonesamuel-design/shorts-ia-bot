@@ -11,6 +11,10 @@ on:
         description: "Tema del Short"
         required: false
         default: ""
+      estilo:
+        description: "Estilo del Short"
+        required: false
+        default: ""
       subir_yt:
         description: "Subir a YouTube (true/false)"
         required: false
@@ -48,5 +52,6 @@ jobs:
           YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
           INPUT_CHAT_ID: ${{ inputs.chat_id }}
           INPUT_TEMA: ${{ inputs.tema }}
+          INPUT_ESTILO: ${{ inputs.estilo }}
           INPUT_SUBIR_YT: ${{ inputs.subir_yt }}
         run: python -u generar_short.py
