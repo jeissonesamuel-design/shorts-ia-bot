@@ -158,17 +158,21 @@ def generar_guion_base(tema, guia_visual):
         f"Divide la historia en exactamente 9 escenas secuenciales.\n\n"
         f"REGLAS ESTRICTAS:\n"
         f"1. 'personaje_guia': Define con precisión la apariencia fija del protagonista para que sea "
-        f"idéntico en las 9 escenas: edad/estilo, color HEX de piel, cabello/barba, vestimenta fiel "
-        f"a la época del tema (color HEX exacto de camisa/túnica, mangas, pantalón, capa y calzado) "
-        f"e indica explícitamente 'sin gafas' salvo que la historia realmente las requiera.\n"
+        f"idéntico en las 9 escenas (tanto de frente, de perfil como de espalda): estilo vector 2D plano, "
+        f"color HEX exacto de piel, cabello/barba, vestimenta fiel a la época del tema (color HEX exacto de "
+        f"camisa/túnica, mangas, pantalón, capa y calzado), estilo de rostro fijo (ojos redondos simples con "
+        f"pupila oscura y cejas definidas, sin antifaces ni manchas oscuras en los ojos, sin gafas salvo que "
+        f"la historia realmente las requiera).\n"
         f"2. 'texto': 15 a 18 palabras por escena, 100% EN ESPAÑOL (sin anglicismos innecesarios).\n"
         f"3. 'etiqueta_tiempo': 1 a 3 palabras en español (ej. 'EL INICIO', 'DATO CLAVE', 'PASO UNO').\n"
         f"4. 'sfx': elige uno de {sfxs_validos}.\n"
-        f"5. 'descripcion_visual': Describe en 2 a 3 frases concretas la pose/acción física del "
-        f"protagonista ubicado en el tercio central de la pantalla y TODOS los objetos, criaturas o "
-        f"personajes secundarios que menciona la frase 'texto' (ej. si la narración dice 'cerdos', "
-        f"'atado al mástil', 'sirenas' o 'pretendientes', DEBEN aparecer explícitamente descritos "
-        f"en escena junto al protagonista, nunca sustituidos por símbolos abstractos ni barcos vacíos)."
+        f"5. 'descripcion_visual': Describe en 2 a 3 frases concretas:\n"
+        f"   - La pose, emoción facial acorde a la frase (ej. tensión o miedo ante peligros, alegría solo en victorias) "
+        f"y ubicación firme del protagonista (pies apoyados en el suelo/cubierta/isla, manos sujetando sus armas u objetos).\n"
+        f"   - TODOS los objetos, animales, criaturas, cantidades exactas (ej. si dice 'seis cabezas', indicar seis) "
+        f"y personajes secundarios nombrados en 'texto', sin sustituirlos por símbolos abstractos.\n"
+        f"   - Si hay armas o proyectiles (ej. arco y flecha), especifica hacia dónde apunta el arma y que el proyectil "
+        f"sale desde ella hacia el objetivo, nunca entrando desde el borde opuesto."
     )
 
     data = None
@@ -195,11 +199,68 @@ def generar_guion_base(tema, guia_visual):
     return data
 
 
+def detectar_conflicto_transform(html):
+    """Detecta elementos SVG que combinan atributo transform='...' con transform/animation CSS."""
+    estilos = "\n".join(re.findall(r"<style[^>]*>(.*?)</style>", html, flags=re.IGNORECASE | re.DOTALL))
+    estilos = re.sub(r"/\*.*?\*/", "", estilos, flags=re.DOTALL)
+
+    patron_kf = r"@(?:-webkit-)?keyframes\s+([\w-]+)\s*\{((?:[^{}]|\{[^{}]*\})*)\}"
+    keyframes_con_transform = set()
+    for nombre, cuerpo in re.findall(patron_kf, estilos, flags=re.IGNORECASE | re.DOTALL):
+        if re.search(r"(?<![a-zA-Z-])transform\s*:", cuerpo, flags=re.IGNORECASE):
+            keyframes_con_transform.add(nombre)
+
+    estilos_sin_kf = re.sub(patron_kf, "", estilos, flags=re.IGNORECASE | re.DOTALL)
+    selectores_con_transform = set()
+
+    for sel_grupo, decls in re.findall(r"([^{}]+)\{([^{}]+)\}", estilos_sin_kf):
+        usa_transform_css = bool(re.search(r"(?<![a-zA-Z-])transform\s*:", decls, flags=re.IGNORECASE))
+        usa_anim_transform = any(
+            re.search(rf"\banimation(?:-name)?\s*:[^;]*\b{re.escape(kf)}\b", decls, flags=re.IGNORECASE)
+            for kf in keyframes_con_transform
+        )
+        if not (usa_transform_css or usa_anim_transform):
+            continue
+        for sel in sel_grupo.split(","):
+            partes = re.split(r"[\s>+~]+", sel.strip())
+            if not partes:
+                continue
+            objetivo = re.sub(r":[a-zA-Z-]+(\([^)]*\))?", "", partes[-1])
+            for m in re.findall(r"([#.][\w-]+)", objetivo):
+                selectores_con_transform.add(m)
+
+    conflictos = []
+    patron_tag = r"<(?:g|path|circle|ellipse|rect|polygon|polyline|line|text|use)\b[^>]*>"
+    for tag in re.findall(patron_tag, html, flags=re.IGNORECASE):
+        if not re.search(r'(?<![a-zA-Z-])transform\s*=\s*["\']', tag, flags=re.IGNORECASE):
+            continue
+        style_m = re.search(r'\bstyle\s*=\s*["\']([^"\']*)["\']', tag, flags=re.IGNORECASE)
+        if style_m:
+            st = style_m.group(1)
+            if re.search(r"(?<![a-zA-Z-])transform\s*:", st, flags=re.IGNORECASE):
+                conflictos.append(tag[:70])
+                continue
+            if any(re.search(rf"\banimation(?:-name)?\s*:[^;]*\b{re.escape(kf)}\b", st, flags=re.IGNORECASE) for kf in keyframes_con_transform):
+                conflictos.append(tag[:70])
+                continue
+        id_m = re.search(r'\bid\s*=\s*["\']([\w-]+)["\']', tag, flags=re.IGNORECASE)
+        if id_m and f"#{id_m.group(1)}" in selectores_con_transform:
+            conflictos.append(f"#{id_m.group(1)}")
+            continue
+        cls_m = re.search(r'\bclass\s*=\s*["\']([^"\']+)["\']', tag, flags=re.IGNORECASE)
+        if cls_m:
+            for c in cls_m.group(1).split():
+                if f".{c}" in selectores_con_transform:
+                    conflictos.append(f".{c}")
+                    break
+    return conflictos
+
+
 def generar_html_escena_individual(tema, guia_visual, personaje_guia, esc, idx, total):
     reglas_svg_fijas = (
         "REGLAS DE DISEÑO ESTRICTAS (OBLIGATORIAS):\n"
         "1. Responde ÚNICAMENTE con el fragmento HTML limpio (<style> + <div>/<svg>), "
-        "sin <!DOCTYPE>, <html>, <head>, <body>, explicaciones ni markdown.\n"
+        "sin <!DOCTYPE>, <html>, <head>, <body>, explicaciones, <script> ni markdown.\n"
         "2. El contenedor raíz y el <svg> principal DEBEN ocupar el 100% del lienzo sin márgenes ni recuadros pequeños: "
         'width="1080" height="1920" viewBox="0 0 1080 1920" '
         'style="position:absolute;top:0;left:0;width:1080px;height:1920px;display:block;". '
@@ -208,36 +269,49 @@ def generar_html_escena_individual(tema, guia_visual, personaje_guia, esc, idx, 
         "en la parte superior (y < 290, especialmente la esquina superior izquierda). "
         "El sistema YA superpone la etiqueta amarilla arriba automáticamente.\n"
         "4. ZONAS SEGURAS OBLIGATORIAS:\n"
-        "   - De y=0 a y=290: COMPLETAMENTE LIBRE de texto, tarjetas, símbolos o cabeza del personaje (solo fondo).\n"
+        "   - De y=0 a y=290: COMPLETAMENTE LIBRE de texto, tarjetas, personajes, animales o props (solo fondo).\n"
         "   - De y=1480 a y=1920: libre de elementos clave y texto para los subtítulos.\n"
-        "   - Todo el contenido principal (personaje, escenario central, criaturas y tarjetas de apoyo) "
-        "debe estar entre x=150..930 y y=340..1380. Si incluyes una tarjeta UI pequeña, ponla desde y=340 en adelante sin pisar al personaje.\n"
-        "5. REGLA CRÍTICA DE CHROMIUM (EVITAR SALTO A 0,0):\n"
-        "   - PROHIBIDO aplicar una animación CSS con 'transform' directamente a un <g> o elemento que YA tenga "
-        'el atributo SVG transform="...". En Chromium el CSS borra el transform SVG y devuelve el objeto a la esquina (0,0).\n'
+        "   - Todo el contenido principal (protagonista, personajes secundarios, animales, criaturas y tarjetas de apoyo) "
+        "debe estar entre x=140..940 y y=340..1380.\n"
+        "5. REGLA UNIVERSAL DE CHROMIUM (PROHIBIDO SALTO A 0,0 EN CUALQUIER ELEMENTO):\n"
+        "   - Aplica a TODOS los elementos sin excepción: protagonista, personajes secundarios, animales (ej. cerdos), "
+        "monstruos, barcos, manos, antorchas, armas, flechas, nubes y tarjetas.\n"
+        "   - PROHIBIDO poner una animación CSS (class, id o style) con 'transform' o asignar 'transform:' por CSS "
+        'en CUALQUIER etiqueta SVG que YA tenga el atributo transform="...". Chromium borra el transform SVG y '
+        "lanza el objeto a la esquina superior izquierda (0,0).\n"
         "   - SIEMPRE separa posición y animación en DOS grupos <g> anidados exactamente así:\n"
-        '     <g id="personaje-pos" transform="translate(540, 900)">\n'
-        '       <g id="personaje-anim">\n'
-        "         <!-- Cuerpo completo en coordenadas locales centradas en (0,0), cabeza arriba aprox. en y=-190 y pies abajo aprox. en y=200 -->\n"
+        '     <g id="obj-pos" transform="translate(X, Y)">\n'
+        '       <g id="obj-anim">\n'
+        "         <!-- Geometría dibujada alrededor de (0,0), SIN atributo transform en este grupo interno -->\n"
         "       </g>\n"
         "     </g>\n"
-        "   - Aplica @keyframes con transform ÚNICAMENTE al grupo interno (#personaje-anim), NUNCA a #personaje-pos "
-        "ni a la cabeza, brazo o zapato por separado. Mantén las articulaciones solapadas para que no queden piezas sueltas.\n"
-        "   - Aplica esta misma separación padre (posición) / hijo (animación) a cualquier barco, criatura, mano u objeto animado.\n"
-        "   - Calcula las coordenadas para que la coronilla del personaje (Y del padre + y local de la cabeza) quede SIEMPRE debajo de y=330 "
-        "y el cuerpo entero quede centrado dentro de x=180..900.\n"
-        "6. CONSISTENCIA Y FIDELIDAD LITERAL:\n"
-        "   - Respeta exactamente los colores, época y vestimenta de 'Protagonista fijo' (NO añadas gafas/lentes si no se piden allí, "
-        "y NO cambies el color de la túnica, camisa o mangas salvo que la acción visual exija explícitamente un disfraz).\n"
-        "   - Dibuja SIEMPRE al protagonista completo interactuando con TODOS los elementos, criaturas o personajes secundarios "
-        "nombrados en la narración y la acción visual (no omitas al protagonista ni dejes barcos o escenarios vacíos).\n"
-        "7. PROHIBIDO usar relleno genérico: nada de miras, retículas, dianas, escudos vacíos ni círculos con cruz (+). "
-        "Construye un entorno vector 2D rico (paisaje, olas, arquitectura, iluminación, sombras y objetos reales del tema).\n"
-        "8. Agrega animaciones CSS suaves (@keyframes float, pulse, glow, sway) sin cortar ningún elemento por los bordes.\n"
-        "9. NO uses <img> externos ni @import ni JavaScript."
+        "   - Aplica @keyframes con transform ÚNICAMENTE al grupo interno (#obj-anim), NUNCA al grupo padre (#obj-pos) "
+        "ni a piezas sueltas (cabeza, brazo, pierna, zapato).\n"
+        "6. CONSISTENCIA VISUAL, ANATOMÍA Y EMOCIONES:\n"
+        "   - Mantén EXACTAMENTE el mismo estilo de rostro, ojos, cabello y colores de ropa de 'Protagonista fijo' en "
+        "todos los ángulos (incluido de espalda: NO quites la camisa/túnica ni cambies el color de mangas o capa). "
+        "Usa ojos limpios y proporcionados (sin óvalos negros gigantes tipo antifaz ni gafas no solicitadas).\n"
+        "   - En personajes secundarios y criaturas: cuida boca, barbilla, ojos y proporciones (nada de barras amarillas "
+        "planas en la cara ni círculos sueltos flotando sobre la cabeza). Respeta las cantidades mencionadas en la narración.\n"
+        "   - La expresión facial debe encajar con la acción (preocupación o tensión ante peligros, nunca sonrisas alegres "
+        "en escenas de amenaza).\n"
+        "7. CONTACTO CON EL SUELO, SOMBRAS Y OBJETOS EN MANO:\n"
+        "   - Apoya los pies del personaje sobre el suelo, cubierta, roca o cama (no lo dejes flotando en el aire).\n"
+        "   - Si sujeta un arma, bastón, estaca, antorcha o arco, la mano debe envolver y tocar físicamente el objeto.\n"
+        "   - Sombras de apoyo: usa SOLO una elipse suave translúcida (fill=\"#000000\" opacity=\"0.22\") pegada justo "
+        "bajo las suelas si pisa suelo firme. PROHIBIDO dibujar círculos negros opacos que parezcan agujeros o sombras "
+        "flotando en el aire/agua.\n"
+        "8. ARMAS, PROYECTILES, BRILLOS Y RELLENOS PROHIBIDOS:\n"
+        "   - Todo proyectil (flecha, lanza, rayo) debe salir DIRECTAMENTE desde el arma/mano y apuntar hacia el objetivo "
+        "(nunca entrar al revés desde el borde opuesto ni atravesar a un aliado).\n"
+        "   - PROHIBIDO usar filtros de brillo blanco saturado (feGaussianBlur/drop-shadow blanco fuerte o gradientes blancos "
+        "que quemen la ropa o silueta de un personaje); mantén bordes y pliegues nítidos.\n"
+        "   - PROHIBIDO usar miras, retículas, dianas, círculos con cruz (+), escudos con cruz (+), trozos de madera flotando "
+        "o adornos geométricos sueltos sin función.\n"
+        "9. Añade animaciones CSS suaves (@keyframes float, pulse, sway) manteniendo todo dentro de los bordes seguros."
     )
 
-    prompt = (
+    base_prompt = (
         f"Eres un ilustrador y desarrollador senior de motion graphics en HTML + CSS + SVG.\n"
         f"Diseña el fragmento HTML + <style> + <svg> ÚNICAMENTE para la escena {idx + 1} de {total} "
         f"de un Short viral sobre: '{tema}'.\n\n"
@@ -249,17 +323,34 @@ def generar_html_escena_individual(tema, guia_visual, personaje_guia, esc, idx, 
         f"{reglas_svg_fijas}"
     )
 
+    nota_correccion = ""
+    ultimo_html = ""
     for intento in range(3):
         try:
-            html = llamar_gemini(prompt, schema=None, timeout=90)
+            html = llamar_gemini(base_prompt + nota_correccion, schema=None, timeout=90)
             html = html.strip()
             html = re.sub(r"^```(?:html)?\s*", "", html, flags=re.IGNORECASE)
             html = re.sub(r"\s*```$", "", html)
+            html = re.sub(r"<script\b[^>]*>.*?</script>", "", html, flags=re.IGNORECASE | re.DOTALL).strip()
+
             if "<svg" in html.lower() or "<div" in html.lower():
-                return html.strip()
+                ultimo_html = html
+                conflictos = detectar_conflicto_transform(html)
+                if not conflictos:
+                    return html
+                print(f"Conflicto transform SVG/CSS detectado en escena {idx + 1} ({conflictos}); reintentando ({intento + 1}/3)...")
+                nota_correccion = (
+                    f"\n\nCORRECCIÓN OBLIGATORIA DEL INTENTO ANTERIOR:\n"
+                    f"Se detectaron elementos que mezclan atributo SVG transform='...' con transform/animation CSS: "
+                    f"{', '.join(conflictos[:5])}. En Chromium eso los manda a la esquina (0,0). "
+                    f"Sepáralos en <g transform=\"translate(X, Y)\"><g class=\"anim\">...</g></g>."
+                )
         except Exception as e:
             print(f"Reintentando HTML escena {idx + 1} ({intento + 1}/3): {e}")
             time.sleep(2.0)
+
+    if ultimo_html:
+        return ultimo_html
 
     return (
         "<div style='width:1080px;height:1920px;background:linear-gradient(180deg,#0f172a,#1e293b);"
@@ -372,7 +463,7 @@ def construir_video_hd(tema):
         titulo_tema = guion.get("titulo", tema)
         personaje_guia = guion.get(
             "personaje_guia",
-            "Joven estilo vector 2D plano, sin gafas, cabello castaño corto, piel clara #F2C9A0, camiseta azul #3B82F6 y pantalón oscuro #1E293B"
+            "Joven estilo vector 2D plano, sin gafas, ojos redondos simples con pupila oscura, cabello castaño corto, piel clara #F2C9A0, camiseta azul #3B82F6 y pantalón oscuro #1E293B"
         )
 
         clips_escena = []
