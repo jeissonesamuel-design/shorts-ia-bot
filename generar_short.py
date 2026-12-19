@@ -31,11 +31,12 @@ CATEGORIAS_VIRALES = [
     "supervivencia extrema, hazañas humanas y momentos límite de la historia"
 ]
 
-ESQUEMA_MOTION_HTML = {
+ESQUEMA_GUION_BASE = {
     "type": "OBJECT",
     "properties": {
         "titulo": {"type": "STRING"},
         "descripcion": {"type": "STRING"},
+        "personaje_guia": {"type": "STRING"},
         "escenas": {
             "type": "ARRAY",
             "items": {
@@ -43,14 +44,14 @@ ESQUEMA_MOTION_HTML = {
                 "properties": {
                     "etiqueta_tiempo": {"type": "STRING"},
                     "texto": {"type": "STRING"},
-                    "html_escena": {"type": "STRING"},
+                    "descripcion_visual": {"type": "STRING"},
                     "sfx": {"type": "STRING"}
                 },
-                "required": ["etiqueta_tiempo", "texto", "html_escena", "sfx"]
+                "required": ["etiqueta_tiempo", "texto", "descripcion_visual", "sfx"]
             }
         }
     },
-    "required": ["titulo", "descripcion", "escenas"]
+    "required": ["titulo", "descripcion", "personaje_guia", "escenas"]
 }
 
 
@@ -89,7 +90,7 @@ def llamar_gemini(prompt, schema=None, usar_busqueda=False, timeout=90):
 
     for modelo in modelos:
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{modelo}:generateContent?key={GEMINI_API_KEY}"
-        gen_cfg = {"temperature": 0.75, "maxOutputTokens": 24576}
+        gen_cfg = {"temperature": 0.72, "maxOutputTokens": 16384}
         if schema:
             gen_cfg["responseMimeType"] = "application/json"
             gen_cfg["responseSchema"] = schema
@@ -120,7 +121,7 @@ def llamar_gemini(prompt, schema=None, usar_busqueda=False, timeout=90):
 def investigar_estetica_tema(tema):
     prompt = (
         f"Describe brevemente la identidad visual real de '{tema}': paleta de 4 colores HEX "
-        f"exactos, atmósfera, y qué elementos gráficos, datos, íconos o escenarios vectoriales "
+        f"exactos, atmósfera, y qué elementos gráficos, escenarios y objetos vectoriales "
         f"deben aparecer en un video estilo motion graphics profesional."
     )
     try:
@@ -146,47 +147,43 @@ def generar_tema_viral():
     return f"La historia oculta detrás de {cat} que nadie te contó"
 
 
-def generar_guion_motion(tema, guia_visual):
+def generar_guion_base(tema, guia_visual):
     sfxs_validos = ["whoosh", "impact", "sparkle"]
 
     prompt = (
-        f"Eres un diseñador senior de motion graphics (estilo The Infographics Show / "
-        f"videos virales de TikTok con UI animada, tarjetas, gráficos y vectores SVG limpios).\n"
+        f"Eres un guionista y director de arte para videos virales de motion graphics 2D "
+        f"(estilo The Infographics Show / TikTok de divulgación con personaje protagonista).\n"
         f"Crea un Short viral de ~52 segundos (140 a 160 palabras en total) sobre: '{tema}'.\n"
         f"GUÍA VISUAL:\n{guia_visual}\n\n"
         f"Divide la historia en exactamente 9 escenas secuenciales.\n\n"
-        f"REGLAS ESTRICTAS PARA CADA ESCENA:\n"
-        f"1. 'texto': 15 a 18 palabras, 100% EN ESPAÑOL (cero anglicismos innecesarios).\n"
-        f"2. 'etiqueta_tiempo': 1 a 3 palabras en español (ej. 'EL INICIO', 'DATO CLAVE', 'DÍA 15').\n"
-        f"3. 'sfx': elige uno de {sfxs_validos}.\n"
-        f"4. 'html_escena': Código HTML + <style> + <svg viewBox=\"0 0 1080 1920\"> COMPLETO "
-        f"que ocupe toda la pantalla vertical.\n"
-        f"   - PROHIBIDO hacer solo una tarjeta con un ícono pequeño en el centro.\n"
-        f"   - OBLIGATORIO dibujar SIEMPRE un personaje protagonista estilo vector 2D plano "
-        f"(cabeza, cabello, ojos, expresión, torso, brazos, piernas y ropa consistente en las 9 escenas) "
-        f"interactuando con la acción de esa frase (ej. acostado en una cama, mirando un teléfono, "
-        f"señalando un gráfico, conduciendo o reaccionando).\n"
-        f"   - Añade elementos de escenario detrás del personaje (habitación, ciudad, estadio, relojes, "
-        f"tarjetas de apoyo a un lado, etc.) con animaciones CSS suaves (@keyframes float, pulse, slideIn, sway).\n"
-        f"   - NO uses imágenes externas (<img src=...>) ni fuentes externas (@import).\n"
-        f"   - Deja libres la zona superior (0px a 250px) y la inferior (1500px a 1920px)."
+        f"REGLAS ESTRICTAS:\n"
+        f"1. 'personaje_guia': Define brevemente la apariencia fija del protagonista para que "
+        f"sea idéntico en las 9 escenas (ej. cabello castaño corto, piel clara, camiseta azul #3B82F6, "
+        f"pantalón oscuro #1E293B).\n"
+        f"2. 'texto': 15 a 18 palabras por escena, 100% EN ESPAÑOL (sin anglicismos innecesarios).\n"
+        f"3. 'etiqueta_tiempo': 1 a 3 palabras en español (ej. 'EL INICIO', 'DATO CLAVE', 'PASO UNO').\n"
+        f"4. 'sfx': elige uno de {sfxs_validos}.\n"
+        f"5. 'descripcion_visual': Describe en 2 frases concretas la acción física del protagonista "
+        f"y los elementos del fondo/UI que deben dibujarse en esa escena (ej. el protagonista acostado "
+        f"en la cama mirando un celular brillante, con un reloj digital marcando 02:30 AM en la pared y "
+        f"una tarjeta lateral con barra de melatonina bajando)."
     )
 
     data = None
     ultimo_err = None
     for intento in range(3):
         try:
-            crudo = llamar_gemini(prompt, schema=ESQUEMA_MOTION_HTML, timeout=110)
+            crudo = llamar_gemini(prompt, schema=ESQUEMA_GUION_BASE, timeout=90)
             data = json.loads(crudo)
             if len(data.get("escenas", [])) >= 5:
                 break
         except Exception as e:
             ultimo_err = e
-            print(f"Reintentando guion motion HTML ({intento + 1}/3): {e}")
+            print(f"Reintentando guion base ({intento + 1}/3): {e}")
             time.sleep(2.0)
 
     if not data or len(data.get("escenas", [])) < 5:
-        raise RuntimeError(f"No se pudo generar el guion motion HTML: {ultimo_err}")
+        raise RuntimeError(f"No se pudo generar el guion base: {ultimo_err}")
 
     escenas = data.get("escenas", [])[:9]
     for esc in escenas:
@@ -194,6 +191,54 @@ def generar_guion_motion(tema, guia_visual):
             esc["sfx"] = "whoosh"
     data["escenas"] = escenas
     return data
+
+
+def generar_html_escena_individual(tema, guia_visual, personaje_guia, esc, idx, total):
+    prompt = (
+        f"Eres un ilustrador y desarrollador senior de motion graphics en HTML + CSS + SVG.\n"
+        f"Diseña el fragmento HTML + <style> + <svg viewBox=\"0 0 1080 1920\"> ÚNICAMENTE para "
+        f"la escena {idx + 1} de {total} de un Short viral sobre: '{tema}'.\n\n"
+        f"DATOS DE LA ESCENA:\n"
+        f"- Etiqueta superior: {esc.get('etiqueta_tiempo', '')}\n"
+        f"- Narración: {esc.get('texto', '')}\n"
+        f"- Acción visual obligatoria: {esc.get('descripcion_visual', '')}\n"
+        f"- Protagonista fijo (mantenlo consistente): {personaje_guia}\n"
+        f"- Paleta y estética: {guia_visual}\n\n"
+        f"REGLAS DE DISEÑO ESTRICTAS:\n"
+        f"1. Responde ÚNICAMENTE con el código HTML/CSS/SVG limpio (sin explicaciones ni markdown).\n"
+        f"2. El <svg> principal debe tener viewBox=\"0 0 1080 1920\" y ocupar width: 1080px; height: 1920px.\n"
+        f"3. PROHIBIDO usar figuras minimalistas vacías (nada de un círculo rosado con un palito o "
+        f"un ícono solitario en una tarjeta). Dibuja una ilustración vector 2D RICA y COMPLETA:\n"
+        f"   - Fondo con degradado, sombras y escenario detallado (habitación, ventana, muebles, calle, "
+        f"estadio o entorno temático).\n"
+        f"   - Personaje protagonista bien proporcionado con cabeza, cabello, cejas, ojos con pupilas, "
+        f"boca expresiva, cuello, torso con ropa, brazos con manos y piernas interactuando con objetos.\n"
+        f"   - Tarjeta UI limpia o gráfico de apoyo integrado en un lado (ej. reloj, medidor, barra, "
+        f"checklist) que refuerce la frase.\n"
+        f"4. Deja libres la zona superior (0px a 250px) para la etiqueta y la inferior (1500px a 1920px) "
+        f"para los subtítulos.\n"
+        f"5. Agrega animaciones CSS suaves (@keyframes float, pulse, sway, glow, slideIn) aplicadas a "
+        f"varios elementos del SVG/HTML para que la escena siempre tenga vida.\n"
+        f"6. NO uses <img> externos ni @import ni JavaScript."
+    )
+
+    for intento in range(3):
+        try:
+            html = llamar_gemini(prompt, schema=None, timeout=90)
+            html = html.strip()
+            html = re.sub(r"^```(?:html)?\s*", "", html, flags=re.IGNORECASE)
+            html = re.sub(r"\s*```$", "", html)
+            if "<svg" in html.lower() or "<div" in html.lower():
+                return html.strip()
+        except Exception as e:
+            print(f"Reintentando HTML escena {idx + 1} ({intento + 1}/3): {e}")
+            time.sleep(2.0)
+
+    return (
+        "<div style='width:1080px;height:1920px;background:linear-gradient(180deg,#0f172a,#1e293b);"
+        "display:flex;align-items:center;justify-content:center;color:#fff;font-size:48px;font-weight:800;'>"
+        f"{esc.get('etiqueta_tiempo', 'ESCENA')}</div>"
+    )
 
 
 async def sintetizar_tts(texto, salida_mp3):
@@ -253,7 +298,7 @@ def obtener_duracion(ruta_audio):
     return max(1.2, float(res))
 
 
-def renderizar_clip_motion(idx, esc, trabajo):
+def renderizar_clip_motion(idx, esc, html_escena, trabajo):
     mp3_path = os.path.join(trabajo, f"voz_{idx}.mp3")
     asyncio.run(sintetizar_tts(esc["texto"], mp3_path))
     dur_voz = obtener_duracion(mp3_path)
@@ -263,7 +308,7 @@ def renderizar_clip_motion(idx, esc, trabajo):
     generar_sfx_escena(sfx_wav, dur, tipo_sfx=esc.get("sfx", "whoosh"))
 
     html_completo = envolver_html_escena(
-        html_fragmento=esc.get("html_escena", ""),
+        html_fragmento=html_escena,
         etiqueta=esc.get("etiqueta_tiempo", ""),
         texto_sub=esc.get("texto", ""),
         dur_voz_seg=dur_voz,
@@ -295,14 +340,20 @@ def construir_video_hd(tema):
     try:
         print(f"Investigando identidad visual del tema: {tema}...")
         guia_visual = investigar_estetica_tema(tema)
-        guion = generar_guion_motion(tema, guia_visual)
+        guion = generar_guion_base(tema, guia_visual)
         escenas = guion["escenas"][:9]
         titulo_tema = guion.get("titulo", tema)
+        personaje_guia = guion.get("personaje_guia", "Joven estilo vector 2D plano con camiseta azul y pantalón oscuro")
 
         clips_escena = []
-        for i in range(len(escenas)):
-            print(f"Grabando escena HTML/CSS/SVG {i + 1}/{len(escenas)}...")
-            clip = renderizar_clip_motion(i, escenas[i], trabajo)
+        total = len(escenas)
+        for i in range(total):
+            print(f"Diseñando SVG detallado para escena {i + 1}/{total}...")
+            html_escena = generar_html_escena_individual(
+                tema, guia_visual, personaje_guia, escenas[i], i, total
+            )
+            print(f"Grabando escena HTML/CSS/SVG {i + 1}/{total}...")
+            clip = renderizar_clip_motion(i, escenas[i], html_escena, trabajo)
             clips_escena.append(clip)
 
         lista_txt = os.path.join(trabajo, "lista.txt")
@@ -374,7 +425,7 @@ def subir_a_youtube(ruta_video, titulo, descripcion):
 
 
 if __name__ == "__main__":
-    print("Iniciando motor Motion Graphics HTML/CSS/SVG con Playwright...")
+    print("Iniciando motor Motion Graphics HTML/CSS/SVG en 2 fases...")
     chat_id = os.environ.get("INPUT_CHAT_ID", "").strip()
     tema_in = os.environ.get("INPUT_TEMA", "").strip()
     subir_yt = os.environ.get("INPUT_SUBIR_YT", "false").strip().lower() == "true"
@@ -383,7 +434,7 @@ if __name__ == "__main__":
 
     video_path = None
     try:
-        enviar_mensaje(chat_id, f"🎬 Diseñando escenas Motion Graphics HTML/SVG para:\n«{tema_final}»...")
+        enviar_mensaje(chat_id, f"🎬 Diseñando guion y escenas SVG detalladas para:\n«{tema_final}»...")
         video_path, titulo, desc = construir_video_hd(tema_final)
         if subir_yt:
             link_yt = subir_a_youtube(video_path, titulo, desc)
