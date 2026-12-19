@@ -15,7 +15,11 @@ import edge_tts
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload
-from render_html import envolver_html_escena, grabar_escena_html
+from render_html import (
+    generar_html_plano,
+    grabar_escenas_batch,
+    limpiar_svg_fondo_extra,
+)
 
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "").strip()
 TELEGRAM_API = f"https://api.telegram.org/bot{BOT_TOKEN}"
@@ -24,34 +28,123 @@ MARCA_DE_AGUA = os.environ.get("WATERMARK_TEXT", "").strip()
 
 CATEGORIAS_VIRALES = [
     "historias reales sorprendentes de países, eventos históricos y personajes únicos",
-    "relatos épicos, fábulas filosóficas e historias antiguas con giros inesperados",
+    "relatos épicos, mitología, fábulas filosóficas e historias antiguas con giros inesperados",
     "psicología práctica, comportamiento humano y experimentos sociales reales",
     "misterios científicos, escalas del universo y paradojas explicadas visualmente",
     "casos de dinero, negocios, inventos locos y decisiones que cambiaron el mundo",
     "supervivencia extrema, hazañas humanas y momentos límite de la historia"
 ]
 
-ESQUEMA_GUION_BASE = {
+TEMAS_COLOR = ["azul", "morado", "rojo", "turquesa", "verde", "dorado", "oscuro", "naranja"]
+ESCENARIOS = ["sunburst", "mar", "tormenta", "cueva", "bosque_isla", "palacio", "inframundo", "ciudad", "espacio", "caldero"]
+PARTICULAS = ["ninguna", "estrellas", "confeti", "burbujas", "chispas", "billetes", "nieve", "lluvia", "hojas", "almas", "corazones"]
+SFXS = ["whoosh", "impact", "sparkle", "pop", "error", "cash"]
+PELOS = ["corto", "largo", "rizado", "mono", "despeinado", "calvo", "melena", "capucha"]
+BARBAS = ["ninguna", "corta", "larga", "bigote", "barba_blanca"]
+OJOS_TIPOS = ["normal", "ciclope", "brillante", "gafas", "vendado"]
+ROPAS = ["tunica", "armadura", "vestido", "capa_mago", "traje", "camiseta", "harapos", "traje_espacial", "bata"]
+ACC_CABEZA = ["ninguno", "corona", "casco_griego", "sombrero_bruja", "laurel", "tiara", "gorra", "boina", "auriculares", "aureola", "cuernos"]
+POSICIONES = ["centro", "izquierda", "derecha", "fondo_izq", "fondo_der", "fondo_centro"]
+ESCALAS = ["pequeno", "normal", "grande", "gigante"]
+MIRARES = ["frente", "derecha", "izquierda"]
+EMOCIONES = ["neutral", "feliz", "sorprendido", "enojado", "asustado", "malvado", "triste", "seguro", "pensativo", "dormido"]
+POSES = ["quieto", "saludando", "senalando", "brazos_arriba", "encogiendose", "sujetando", "cruzados"]
+PROPS_MANO = [
+    "ninguno", "espada", "arco", "tridente", "varita", "antorcha", "rayo", "pocion",
+    "baston", "escudo", "dinero", "celular", "libro", "lupa", "trofeo", "corazon",
+    "bandera", "cerdo", "llave", "reloj", "corona_mano", "fuego"
+]
+EFECTOS = ["ninguno", "interrogacion", "exclamacion", "zzz", "sudor", "corazones", "rayos", "furia", "brillos", "aura", "x_roja"]
+WIDGET_TIPOS = ["ninguno", "contador", "progreso", "alerta", "burbujas", "lista_x", "comparacion", "switch", "poster"]
+
+ESQUEMA_GUION_MODULAR = {
     "type": "OBJECT",
     "properties": {
         "titulo": {"type": "STRING"},
         "descripcion": {"type": "STRING"},
-        "personaje_guia": {"type": "STRING"},
-        "escenas": {
+        "elenco": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "properties": {
+                    "id": {"type": "STRING"},
+                    "nombre": {"type": "STRING"},
+                    "piel": {"type": "STRING"},
+                    "estilo_cuerpo": {"type": "STRING", "enum": ["normal", "fantasma", "sombra"]},
+                    "genero_silueta": {"type": "STRING", "enum": ["masculino", "femenino"]},
+                    "pelo_estilo": {"type": "STRING", "enum": PELOS},
+                    "pelo_color": {"type": "STRING"},
+                    "barba": {"type": "STRING", "enum": BARBAS},
+                    "ojos_tipo": {"type": "STRING", "enum": OJOS_TIPOS},
+                    "ropa_tipo": {"type": "STRING", "enum": ROPAS},
+                    "ropa_color": {"type": "STRING"},
+                    "ropa_secundario": {"type": "STRING"},
+                    "capa": {"type": "BOOLEAN"},
+                    "accesorio_cabeza": {"type": "STRING", "enum": ACC_CABEZA},
+                },
+                "required": [
+                    "id", "nombre", "piel", "estilo_cuerpo", "genero_silueta",
+                    "pelo_estilo", "pelo_color", "barba", "ojos_tipo",
+                    "ropa_tipo", "ropa_color", "ropa_secundario", "capa", "accesorio_cabeza"
+                ],
+            },
+        },
+        "planos": {
             "type": "ARRAY",
             "items": {
                 "type": "OBJECT",
                 "properties": {
                     "etiqueta_tiempo": {"type": "STRING"},
                     "texto": {"type": "STRING"},
-                    "descripcion_visual": {"type": "STRING"},
-                    "sfx": {"type": "STRING"}
+                    "palabras_clave": {"type": "ARRAY", "items": {"type": "STRING"}},
+                    "tema_color": {"type": "STRING", "enum": TEMAS_COLOR},
+                    "escenario": {"type": "STRING", "enum": ESCENARIOS},
+                    "particulas": {"type": "STRING", "enum": PARTICULAS},
+                    "sfx": {"type": "STRING", "enum": SFXS},
+                    "actores": {
+                        "type": "ARRAY",
+                        "items": {
+                            "type": "OBJECT",
+                            "properties": {
+                                "id": {"type": "STRING"},
+                                "posicion": {"type": "STRING", "enum": POSICIONES},
+                                "escala": {"type": "STRING", "enum": ESCALAS},
+                                "mirar": {"type": "STRING", "enum": MIRARES},
+                                "emocion": {"type": "STRING", "enum": EMOCIONES},
+                                "hablando": {"type": "BOOLEAN"},
+                                "pose": {"type": "STRING", "enum": POSES},
+                                "prop_mano": {"type": "STRING", "enum": PROPS_MANO},
+                                "efecto": {"type": "STRING", "enum": EFECTOS},
+                            },
+                            "required": ["id", "posicion", "escala", "mirar", "emocion", "hablando", "pose", "prop_mano", "efecto"],
+                        },
+                    },
+                    "widget": {
+                        "type": "OBJECT",
+                        "properties": {
+                            "tipo": {"type": "STRING", "enum": WIDGET_TIPOS},
+                            "titulo": {"type": "STRING"},
+                            "subtitulo": {"type": "STRING"},
+                            "valor": {"type": "STRING"},
+                            "porcentaje": {"type": "INTEGER"},
+                            "items": {"type": "ARRAY", "items": {"type": "STRING"}},
+                            "estado": {"type": "STRING", "enum": ["x", "check"]},
+                            "activo": {"type": "BOOLEAN"},
+                        },
+                        "required": ["tipo"],
+                    },
+                    "necesita_svg_extra": {"type": "BOOLEAN"},
+                    "objeto_extra": {"type": "STRING"},
                 },
-                "required": ["etiqueta_tiempo", "texto", "descripcion_visual", "sfx"]
-            }
-        }
+                "required": [
+                    "etiqueta_tiempo", "texto", "palabras_clave",
+                    "tema_color", "escenario", "particulas", "sfx",
+                    "actores", "widget", "necesita_svg_extra", "objeto_extra"
+                ],
+            },
+        },
     },
-    "required": ["titulo", "descripcion", "personaje_guia", "escenas"]
+    "required": ["titulo", "descripcion", "elenco", "planos"],
 }
 
 
@@ -118,17 +211,16 @@ def llamar_gemini(prompt, schema=None, usar_busqueda=False, timeout=90):
     raise RuntimeError(f"Fallo Gemini: {ultimo_error}")
 
 
-def investigar_estetica_tema(tema):
+def investigar_tema(tema):
     prompt = (
-        f"Describe brevemente la identidad visual real de '{tema}': paleta de 4 colores HEX "
-        f"exactos, atmósfera, época histórica si aplica, y qué elementos gráficos, escenarios y "
-        f"objetos vectoriales deben aparecer en un video estilo motion graphics profesional."
+        f"Resume en 4 frases los hechos clave, personajes principales y paleta de colores "
+        f"característica de '{tema}' para un Short animado viral en español."
     )
     try:
         return llamar_gemini(prompt, schema=None, usar_busqueda=True, timeout=45)
     except Exception as e:
         print(f"Aviso investigación web: {e}")
-        return f"Usa colores modernos, contraste alto y gráficos vectoriales fieles a: {tema}"
+        return f"Historia dinámica y fiel sobre: {tema}"
 
 
 def generar_tema_viral():
@@ -147,221 +239,97 @@ def generar_tema_viral():
     return f"La historia oculta detrás de {cat} que nadie te contó"
 
 
-def generar_guion_base(tema, guia_visual):
-    sfxs_validos = ["whoosh", "impact", "sparkle"]
-
+def generar_guion_modular(tema, contexto_web):
     prompt = (
-        f"Eres un guionista y director de arte para videos virales de motion graphics 2D "
-        f"(estilo The Infographics Show / TikTok de divulgación con personaje protagonista).\n"
-        f"Crea un Short viral de ~52 segundos (140 a 160 palabras en total) sobre: '{tema}'.\n"
-        f"GUÍA VISUAL:\n{guia_visual}\n\n"
-        f"Divide la historia en exactamente 9 escenas secuenciales.\n\n"
+        f"Eres director creativo y guionista de Shorts virales estilo motion graphics neo-brutalista "
+        f"(ritmo rápido, planos de 2.5 a 3.5 segundos, tarjetas limpias, varios personajes expresivos interactuando).\n"
+        f"Crea un Short de ~50-54 segundos (135 a 165 palabras en total) sobre: '{tema}'.\n"
+        f"CONTEXTO:\n{contexto_web}\n\n"
         f"REGLAS ESTRICTAS:\n"
-        f"1. 'personaje_guia': Define con precisión la apariencia fija del protagonista para que sea "
-        f"idéntico en las 9 escenas (tanto de frente, de perfil como de espalda): estilo vector 2D plano, "
-        f"color HEX exacto de piel, cabello/barba, vestimenta fiel a la época del tema (color HEX exacto de "
-        f"camisa/túnica, mangas, pantalón, capa y calzado), estilo de rostro fijo (ojos redondos simples con "
-        f"pupila oscura y cejas definidas, sin antifaces ni manchas oscuras en los ojos, sin gafas salvo que "
-        f"la historia realmente las requiera).\n"
-        f"2. 'texto': 15 a 18 palabras por escena, 100% EN ESPAÑOL (sin anglicismos innecesarios).\n"
-        f"3. 'etiqueta_tiempo': 1 a 3 palabras en español (ej. 'EL INICIO', 'DATO CLAVE', 'PASO UNO').\n"
-        f"4. 'sfx': elige uno de {sfxs_validos}.\n"
-        f"5. 'descripcion_visual': Describe en 2 a 3 frases concretas:\n"
-        f"   - La pose, emoción facial acorde a la frase (ej. tensión o miedo ante peligros, alegría solo en victorias) "
-        f"y ubicación firme del protagonista (pies apoyados en el suelo/cubierta/isla, manos sujetando sus armas u objetos).\n"
-        f"   - TODOS los objetos, animales, criaturas, cantidades exactas (ej. si dice 'seis cabezas', indicar seis) "
-        f"y personajes secundarios nombrados en 'texto', sin sustituirlos por símbolos abstractos.\n"
-        f"   - Si hay armas o proyectiles (ej. arco y flecha), especifica hacia dónde apunta el arma y que el proyectil "
-        f"sale desde ella hacia el objetivo, nunca entrando desde el borde opuesto."
+        f"1. 'elenco': Define entre 2 y 6 personajes distintos y fieles a la historia (ej. en La Odisea: "
+        f"ulises, poseidon, ciclope, circe, calipso, penelope; en temas modernos: protagonista + rival/jefe/científico). "
+        f"Usa IDs en minúsculas sin espacios ni tildes, y colores HEX exactos '#RRGGBB'. "
+        f"NO pongas gafas salvo que el personaje realmente las use. Usa 'ojos_tipo':'ciclope' solo si es cíclope, "
+        f"'brillante' para dioses/magos, 'estilo_cuerpo':'fantasma' para espíritus/almas.\n"
+        f"2. 'planos': Crea exactamente 15 o 16 micro-planos rápidos (~9 a 11 palabras por plano, 100% EN ESPAÑOL) "
+        f"con gancho fuerte en el plano 1 y un cierre que conecte en loop con el inicio.\n"
+        f"3. En cada plano haz que aparezcan los personajes QUE REALMENTE corresponden a esa frase "
+        f"(1, 2 o hasta 3 actores por plano; ej. si habla de Poseidón y Ulises, pon a ambos: Ulises 'izquierda' normal y "
+        f"Poseidón 'fondo_der' 'gigante' con prop 'tridente'). Cambia 'tema_color', 'escenario', 'emocion', 'pose', "
+        f"'prop_mano' y 'widget' entre planos para que el video se sienta vivo.\n"
+        f"4. 'etiqueta_tiempo': 1 a 3 palabras en español (ej. 'LA ODISEA', 'AÑO 1', 'LA FURIA', 'PELIGRO').\n"
+        f"5. 'palabras_clave': 1 a 2 palabras impactantes del 'texto' para resaltar en amarillo.\n"
+        f"6. 'widget': Varía entre 'contador', 'progreso', 'alerta', 'burbujas', 'lista_x', 'comparacion', 'switch', 'poster' "
+        f"o 'ninguno' (deja 'ninguno' en 4-5 planos para no recargar). Textos cortos (máx 3 palabras por item/título).\n"
+        f"7. HÍBRIDO ('necesita_svg_extra' + 'objeto_extra'): Activa true en MÁXIMO 4 planos donde la frase mencione "
+        f"un objeto o criatura muy icónica que NO exista como escenario ni prop (ej. 'barco griego antiguo con velas', "
+        f"'caballo de Troya de madera', 'monstruo marino de seis cabezas', 'pirámide egipcia', 'cohete'). "
+        f"En el resto pon false y ''."
     )
 
-    data = None
     ultimo_err = None
     for intento in range(3):
         try:
-            crudo = llamar_gemini(prompt, schema=ESQUEMA_GUION_BASE, timeout=90)
+            crudo = llamar_gemini(prompt, schema=ESQUEMA_GUION_MODULAR, timeout=110)
             data = json.loads(crudo)
-            if len(data.get("escenas", [])) >= 5:
-                break
+            if data.get("elenco") and len(data.get("planos", [])) >= 10:
+                data["planos"] = data["planos"][:17]
+                return data
         except Exception as e:
             ultimo_err = e
-            print(f"Reintentando guion base ({intento + 1}/3): {e}")
+            print(f"Reintentando guion modular ({intento + 1}/3): {e}")
             time.sleep(2.0)
 
-    if not data or len(data.get("escenas", [])) < 5:
-        raise RuntimeError(f"No se pudo generar el guion base: {ultimo_err}")
-
-    escenas = data.get("escenas", [])[:9]
-    for esc in escenas:
-        if esc.get("sfx") not in sfxs_validos:
-            esc["sfx"] = "whoosh"
-    data["escenas"] = escenas
-    return data
+    raise RuntimeError(f"No se pudo generar el guion modular: {ultimo_err}")
 
 
-def detectar_conflicto_transform(html):
-    """Detecta elementos SVG que combinan atributo transform='...' con transform/animation CSS."""
-    estilos = "\n".join(re.findall(r"<style[^>]*>(.*?)</style>", html, flags=re.IGNORECASE | re.DOTALL))
-    estilos = re.sub(r"/\*.*?\*/", "", estilos, flags=re.DOTALL)
-
-    patron_kf = r"@(?:-webkit-)?keyframes\s+([\w-]+)\s*\{((?:[^{}]|\{[^{}]*\})*)\}"
-    keyframes_con_transform = set()
-    for nombre, cuerpo in re.findall(patron_kf, estilos, flags=re.IGNORECASE | re.DOTALL):
-        if re.search(r"(?<![a-zA-Z-])transform\s*:", cuerpo, flags=re.IGNORECASE):
-            keyframes_con_transform.add(nombre)
-
-    estilos_sin_kf = re.sub(patron_kf, "", estilos, flags=re.IGNORECASE | re.DOTALL)
-    selectores_con_transform = set()
-
-    for sel_grupo, decls in re.findall(r"([^{}]+)\{([^{}]+)\}", estilos_sin_kf):
-        usa_transform_css = bool(re.search(r"(?<![a-zA-Z-])transform\s*:", decls, flags=re.IGNORECASE))
-        usa_anim_transform = any(
-            re.search(rf"\banimation(?:-name)?\s*:[^;]*\b{re.escape(kf)}\b", decls, flags=re.IGNORECASE)
-            for kf in keyframes_con_transform
-        )
-        if not (usa_transform_css or usa_anim_transform):
-            continue
-        for sel in sel_grupo.split(","):
-            partes = re.split(r"[\s>+~]+", sel.strip())
-            if not partes:
-                continue
-            objetivo = re.sub(r":[a-zA-Z-]+(\([^)]*\))?", "", partes[-1])
-            for m in re.findall(r"([#.][\w-]+)", objetivo):
-                selectores_con_transform.add(m)
-
-    conflictos = []
-    patron_tag = r"<(?:g|path|circle|ellipse|rect|polygon|polyline|line|text|use)\b[^>]*>"
-    for tag in re.findall(patron_tag, html, flags=re.IGNORECASE):
-        if not re.search(r'(?<![a-zA-Z-])transform\s*=\s*["\']', tag, flags=re.IGNORECASE):
-            continue
-        style_m = re.search(r'\bstyle\s*=\s*["\']([^"\']*)["\']', tag, flags=re.IGNORECASE)
-        if style_m:
-            st = style_m.group(1)
-            if re.search(r"(?<![a-zA-Z-])transform\s*:", st, flags=re.IGNORECASE):
-                conflictos.append(tag[:70])
-                continue
-            if any(re.search(rf"\banimation(?:-name)?\s*:[^;]*\b{re.escape(kf)}\b", st, flags=re.IGNORECASE) for kf in keyframes_con_transform):
-                conflictos.append(tag[:70])
-                continue
-        id_m = re.search(r'\bid\s*=\s*["\']([\w-]+)["\']', tag, flags=re.IGNORECASE)
-        if id_m and f"#{id_m.group(1)}" in selectores_con_transform:
-            conflictos.append(f"#{id_m.group(1)}")
-            continue
-        cls_m = re.search(r'\bclass\s*=\s*["\']([^"\']+)["\']', tag, flags=re.IGNORECASE)
-        if cls_m:
-            for c in cls_m.group(1).split():
-                if f".{c}" in selectores_con_transform:
-                    conflictos.append(f".{c}")
-                    break
-    return conflictos
-
-
-def generar_html_escena_individual(tema, guia_visual, personaje_guia, esc, idx, total):
-    reglas_svg_fijas = (
-        "REGLAS DE DISEÑO ESTRICTAS (OBLIGATORIAS):\n"
-        "1. Responde ÚNICAMENTE con el fragmento HTML limpio (<style> + <div>/<svg>), "
-        "sin <!DOCTYPE>, <html>, <head>, <body>, explicaciones, <script> ni markdown.\n"
-        "2. El contenedor raíz y el <svg> principal DEBEN ocupar el 100% del lienzo sin márgenes ni recuadros pequeños: "
-        'width="1080" height="1920" viewBox="0 0 1080 1920" '
-        'style="position:absolute;top:0;left:0;width:1080px;height:1920px;display:block;". '
-        "El fondo ilustrado debe cubrir de y=0 a y=1920 sin franjas planas vacías abajo.\n"
-        "3. PROHIBIDO dibujar la etiqueta de etapa, pastillas amarillas, títulos grandes o tarjetas/HUD "
-        "en la parte superior (y < 290, especialmente la esquina superior izquierda). "
-        "El sistema YA superpone la etiqueta amarilla arriba automáticamente.\n"
-        "4. ZONAS SEGURAS OBLIGATORIAS:\n"
-        "   - De y=0 a y=290: COMPLETAMENTE LIBRE de texto, tarjetas, personajes, animales o props (solo fondo).\n"
-        "   - De y=1480 a y=1920: libre de elementos clave y texto para los subtítulos.\n"
-        "   - Todo el contenido principal (protagonista, personajes secundarios, animales, criaturas y tarjetas de apoyo) "
-        "debe estar entre x=140..940 y y=340..1380.\n"
-        "5. REGLA UNIVERSAL DE CHROMIUM (PROHIBIDO SALTO A 0,0 EN CUALQUIER ELEMENTO):\n"
-        "   - Aplica a TODOS los elementos sin excepción: protagonista, personajes secundarios, animales (ej. cerdos), "
-        "monstruos, barcos, manos, antorchas, armas, flechas, nubes y tarjetas.\n"
-        "   - PROHIBIDO poner una animación CSS (class, id o style) con 'transform' o asignar 'transform:' por CSS "
-        'en CUALQUIER etiqueta SVG que YA tenga el atributo transform="...". Chromium borra el transform SVG y '
-        "lanza el objeto a la esquina superior izquierda (0,0).\n"
-        "   - SIEMPRE separa posición y animación en DOS grupos <g> anidados exactamente así:\n"
-        '     <g id="obj-pos" transform="translate(X, Y)">\n'
-        '       <g id="obj-anim">\n'
-        "         <!-- Geometría dibujada alrededor de (0,0), SIN atributo transform en este grupo interno -->\n"
-        "       </g>\n"
-        "     </g>\n"
-        "   - Aplica @keyframes con transform ÚNICAMENTE al grupo interno (#obj-anim), NUNCA al grupo padre (#obj-pos) "
-        "ni a piezas sueltas (cabeza, brazo, pierna, zapato).\n"
-        "6. CONSISTENCIA VISUAL, ANATOMÍA Y EMOCIONES:\n"
-        "   - Mantén EXACTAMENTE el mismo estilo de rostro, ojos, cabello y colores de ropa de 'Protagonista fijo' en "
-        "todos los ángulos (incluido de espalda: NO quites la camisa/túnica ni cambies el color de mangas o capa). "
-        "Usa ojos limpios y proporcionados (sin óvalos negros gigantes tipo antifaz ni gafas no solicitadas).\n"
-        "   - En personajes secundarios y criaturas: cuida boca, barbilla, ojos y proporciones (nada de barras amarillas "
-        "planas en la cara ni círculos sueltos flotando sobre la cabeza). Respeta las cantidades mencionadas en la narración.\n"
-        "   - La expresión facial debe encajar con la acción (preocupación o tensión ante peligros, nunca sonrisas alegres "
-        "en escenas de amenaza).\n"
-        "7. CONTACTO CON EL SUELO, SOMBRAS Y OBJETOS EN MANO:\n"
-        "   - Apoya los pies del personaje sobre el suelo, cubierta, roca o cama (no lo dejes flotando en el aire).\n"
-        "   - Si sujeta un arma, bastón, estaca, antorcha o arco, la mano debe envolver y tocar físicamente el objeto.\n"
-        "   - Sombras de apoyo: usa SOLO una elipse suave translúcida (fill=\"#000000\" opacity=\"0.22\") pegada justo "
-        "bajo las suelas si pisa suelo firme. PROHIBIDO dibujar círculos negros opacos que parezcan agujeros o sombras "
-        "flotando en el aire/agua.\n"
-        "8. ARMAS, PROYECTILES, BRILLOS Y RELLENOS PROHIBIDOS:\n"
-        "   - Todo proyectil (flecha, lanza, rayo) debe salir DIRECTAMENTE desde el arma/mano y apuntar hacia el objetivo "
-        "(nunca entrar al revés desde el borde opuesto ni atravesar a un aliado).\n"
-        "   - PROHIBIDO usar filtros de brillo blanco saturado (feGaussianBlur/drop-shadow blanco fuerte o gradientes blancos "
-        "que quemen la ropa o silueta de un personaje); mantén bordes y pliegues nítidos.\n"
-        "   - PROHIBIDO usar miras, retículas, dianas, círculos con cruz (+), escudos con cruz (+), trozos de madera flotando "
-        "o adornos geométricos sueltos sin función.\n"
-        "9. Añade animaciones CSS suaves (@keyframes float, pulse, sway) manteniendo todo dentro de los bordes seguros."
+def generar_svg_objeto_extra(objeto_desc, tema_color):
+    prompt = (
+        f"Dibuja UNA sola silueta/ilustración icónica en SVG plano estilo neo-brutalista "
+        f"(contornos gruesos #111827, stroke-width='7' a '9', colores planos sólidos) para: '{objeto_desc}'.\n"
+        f"REGLAS OBLIGATORIAS:\n"
+        f"1. Responde ÚNICAMENTE con un bloque <svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 800 520\">...</svg>.\n"
+        f"2. Centra el objeto en el lienzo (aprox. x=120..680, y=50..470).\n"
+        f"3. PROHIBIDO incluir humanos, caras humanas, texto, letras, números, <style>, <script>, <filter>, <image>, "
+        f"animaciones ni transform CSS.\n"
+        f"4. Que contraste bien sobre un fondo {tema_color}."
     )
-
-    base_prompt = (
-        f"Eres un ilustrador y desarrollador senior de motion graphics en HTML + CSS + SVG.\n"
-        f"Diseña el fragmento HTML + <style> + <svg> ÚNICAMENTE para la escena {idx + 1} de {total} "
-        f"de un Short viral sobre: '{tema}'.\n\n"
-        f"DATOS DE LA ESCENA:\n"
-        f"- Narración: {esc.get('texto', '')}\n"
-        f"- Acción visual obligatoria: {esc.get('descripcion_visual', '')}\n"
-        f"- Protagonista fijo (mantenlo idéntico): {personaje_guia}\n"
-        f"- Paleta y estética: {guia_visual}\n\n"
-        f"{reglas_svg_fijas}"
-    )
-
-    nota_correccion = ""
-    ultimo_html = ""
-    for intento in range(3):
+    for intento in range(2):
         try:
-            html = llamar_gemini(base_prompt + nota_correccion, schema=None, timeout=90)
-            html = html.strip()
-            html = re.sub(r"^```(?:html)?\s*", "", html, flags=re.IGNORECASE)
-            html = re.sub(r"\s*```$", "", html)
-            html = re.sub(r"<script\b[^>]*>.*?</script>", "", html, flags=re.IGNORECASE | re.DOTALL).strip()
-
-            if "<svg" in html.lower() or "<div" in html.lower():
-                ultimo_html = html
-                conflictos = detectar_conflicto_transform(html)
-                if not conflictos:
-                    return html
-                print(f"Conflicto transform SVG/CSS detectado en escena {idx + 1} ({conflictos}); reintentando ({intento + 1}/3)...")
-                nota_correccion = (
-                    f"\n\nCORRECCIÓN OBLIGATORIA DEL INTENTO ANTERIOR:\n"
-                    f"Se detectaron elementos que mezclan atributo SVG transform='...' con transform/animation CSS: "
-                    f"{', '.join(conflictos[:5])}. En Chromium eso los manda a la esquina (0,0). "
-                    f"Sepáralos en <g transform=\"translate(X, Y)\"><g class=\"anim\">...</g></g>."
-                )
+            resp = llamar_gemini(prompt, schema=None, timeout=60)
+            limpio = limpiar_svg_fondo_extra(resp)
+            if limpio:
+                return limpio
         except Exception as e:
-            print(f"Reintentando HTML escena {idx + 1} ({intento + 1}/3): {e}")
-            time.sleep(2.0)
-
-    if ultimo_html:
-        return ultimo_html
-
-    return (
-        "<div style='width:1080px;height:1920px;background:linear-gradient(180deg,#0f172a,#1e293b);"
-        "display:flex;align-items:center;justify-content:center;color:#fff;font-size:48px;font-weight:800;'>"
-        f"{esc.get('etiqueta_tiempo', 'ESCENA')}</div>"
-    )
+            print(f"Aviso SVG extra ({objeto_desc}, intento {intento + 1}): {e}")
+            time.sleep(1.0)
+    return ""
 
 
-async def sintetizar_tts(texto, salida_mp3):
-    communicate = edge_tts.Communicate(texto, "es-ES-AlvaroNeural", rate="+8%")
-    await communicate.save(salida_mp3)
+async def _sintetizar_tts_async(texto, salida_mp3):
+    palabras = []
+    kwargs = {"rate": "+10%"}
+    try:
+        comm = edge_tts.Communicate(texto, "es-ES-AlvaroNeural", boundary="WordBoundary", **kwargs)
+    except TypeError:
+        comm = edge_tts.Communicate(texto, "es-ES-AlvaroNeural", **kwargs)
+
+    with open(salida_mp3, "wb") as f:
+        async for chunk in comm.stream():
+            ctype = chunk.get("type")
+            if ctype == "audio":
+                f.write(chunk["data"])
+            elif ctype == "WordBoundary":
+                start_s = float(chunk.get("offset", 0)) / 10_000_000.0
+                dur_s = float(chunk.get("duration", 0)) / 10_000_000.0
+                txt = str(chunk.get("text", "")).strip()
+                if txt:
+                    palabras.append({"text": txt, "start": start_s, "end": start_s + max(0.06, dur_s)})
+    return palabras
+
+
+def sintetizar_tts_con_tiempos(texto, salida_mp3):
+    return asyncio.run(_sintetizar_tts_async(texto, salida_mp3))
 
 
 def generar_sfx_escena(ruta_wav, duracion_seg, tipo_sfx="whoosh"):
@@ -376,16 +344,28 @@ def generar_sfx_escena(ruta_wav, duracion_seg, tipo_sfx="whoosh"):
         for i in range(total_samples):
             t = i / sample_rate
             val = 0.0
-            if t < 0.28:
-                env = math.sin(math.pi * (t / 0.28))
+            if t < 0.22 and tipo_sfx == "whoosh":
+                env = math.sin(math.pi * (t / 0.22))
                 val += rng.uniform(-1.0, 1.0) * env * 1450
-            if tipo_sfx == "impact" and t < 0.45:
-                env_imp = math.exp(-t * 8.5)
-                freq_imp = 96.0 * math.exp(-t * 4.2) + 34.0
-                val += math.sin(2 * math.pi * freq_imp * t) * env_imp * 3800
-            elif tipo_sfx == "sparkle" and t < 0.45:
-                env_sp = math.exp(-t * 6.8)
-                val += (math.sin(2 * math.pi * 880 * t) + 0.5 * math.sin(2 * math.pi * 1320 * t)) * env_sp * 1200
+            elif tipo_sfx == "impact" and t < 0.42:
+                env_imp = math.exp(-t * 9.0)
+                freq_imp = 110.0 * math.exp(-t * 4.5) + 36.0
+                val += math.sin(2 * math.pi * freq_imp * t) * env_imp * 4200
+            elif tipo_sfx == "sparkle" and t < 0.40:
+                env_sp = math.exp(-t * 7.0)
+                val += (math.sin(2 * math.pi * 880 * t) + 0.5 * math.sin(2 * math.pi * 1320 * t)) * env_sp * 1500
+            elif tipo_sfx == "pop" and t < 0.14:
+                env_p = math.exp(-t * 28.0)
+                freq_p = 260.0 + t * 2400.0
+                val += math.sin(2 * math.pi * freq_p * t) * env_p * 3200
+            elif tipo_sfx == "error" and t < 0.30:
+                env_e = math.exp(-t * 6.0)
+                freq_e = 185.0 if t < 0.14 else 142.0
+                val += (1.0 if math.sin(2 * math.pi * freq_e * t) > 0 else -1.0) * env_e * 1350
+            elif tipo_sfx == "cash" and t < 0.42:
+                env_c = math.exp(-t * 7.5)
+                freq_c = 1046.5 if t < 0.10 else 1568.0
+                val += math.sin(2 * math.pi * freq_c * t) * env_c * 2100
             frames.extend(struct.pack("<h", max(-32767, min(32767, int(val)))))
         wf.writeframes(frames)
 
@@ -400,9 +380,9 @@ def generar_ambiente_wav(ruta_wav, duracion_seg):
         frames = bytearray()
         for i in range(total_samples):
             t = i / sample_rate
-            pulso = 0.5 + 0.5 * math.sin(2 * math.pi * 1.15 * t)
-            onda = math.sin(2 * math.pi * 65.4 * t) * 0.55 + math.sin(2 * math.pi * 98.0 * t) * 0.45
-            val = int(onda * pulso * 700)
+            pulso = 0.55 + 0.45 * math.sin(2 * math.pi * 1.35 * t)
+            onda = math.sin(2 * math.pi * 65.4 * t) * 0.52 + math.sin(2 * math.pi * 98.0 * t) * 0.48
+            val = int(onda * pulso * 540)
             frames.extend(struct.pack("<h", max(-32767, min(32767, val))))
         wf.writeframes(frames)
 
@@ -413,72 +393,108 @@ def obtener_duracion(ruta_audio):
         "-of", "default=noprint_wrappers=1:nokey=1", ruta_audio
     ]
     res = subprocess.check_output(cmd).decode().strip()
-    return max(1.2, float(res))
-
-
-def renderizar_clip_motion(idx, esc, html_escena, trabajo):
-    mp3_path = os.path.join(trabajo, f"voz_{idx}.mp3")
-    asyncio.run(sintetizar_tts(esc["texto"], mp3_path))
-    dur_voz = obtener_duracion(mp3_path)
-    dur = dur_voz + 0.28
-
-    sfx_wav = os.path.join(trabajo, f"sfx_{idx}.wav")
-    generar_sfx_escena(sfx_wav, dur, tipo_sfx=esc.get("sfx", "whoosh"))
-
-    html_completo = envolver_html_escena(
-        html_fragmento=html_escena,
-        etiqueta=esc.get("etiqueta_tiempo", ""),
-        texto_sub=esc.get("texto", ""),
-        dur_voz_seg=dur_voz,
-        marca_agua=MARCA_DE_AGUA
-    )
-
-    video_mudo = os.path.join(trabajo, f"mudo_{idx}.mp4")
-    grabar_escena_html(html_completo, dur, video_mudo, trabajo, idx)
-
-    clip_mp4 = os.path.join(trabajo, f"clip_{idx}.mp4")
-    subprocess.run([
-        "ffmpeg", "-y",
-        "-i", video_mudo,
-        "-i", mp3_path,
-        "-i", sfx_wav,
-        "-filter_complex", "[1:a]apad=pad_dur=0.28[v];[v][2:a]amix=inputs=2:duration=first:dropout_transition=1[aout]",
-        "-map", "0:v", "-map", "[aout]",
-        "-t", f"{dur:.3f}",
-        "-c:v", "copy",
-        "-c:a", "aac", "-b:a", "160k",
-        clip_mp4
-    ], check=True)
-    return clip_mp4
+    return max(1.0, float(res))
 
 
 def construir_video_hd(tema):
     trabajo = f"/tmp/short_motion_{int(time.time())}"
     os.makedirs(trabajo, exist_ok=True)
     try:
-        print(f"Investigando identidad visual del tema: {tema}...")
-        guia_visual = investigar_estetica_tema(tema)
-        guion = generar_guion_base(tema, guia_visual)
-        escenas = guion["escenas"][:9]
+        print(f"Investigando tema: {tema}...")
+        contexto_web = investigar_tema(tema)
+        guion = generar_guion_modular(tema, contexto_web)
         titulo_tema = guion.get("titulo", tema)
-        personaje_guia = guion.get(
-            "personaje_guia",
-            "Joven estilo vector 2D plano, sin gafas, ojos redondos simples con pupila oscura, cabello castaño corto, piel clara #F2C9A0, camiseta azul #3B82F6 y pantalón oscuro #1E293B"
-        )
+
+        elenco_lista = guion.get("elenco") or []
+        elenco_map = {str(c.get("id", "")).strip(): c for c in elenco_lista if c.get("id")}
+        planos = guion.get("planos") or []
+        total = len(planos)
+        print(f"Elenco ({len(elenco_map)} personajes): {', '.join(elenco_map.keys())}")
+        print(f"Planos generados: {total}")
+
+        extras_generados = 0
+        svgs_extra = {}
+        for i, pl in enumerate(planos):
+            obj_desc = (pl.get("objeto_extra") or "").strip()
+            if pl.get("necesita_svg_extra") and obj_desc and extras_generados < 4:
+                print(f"Generando silueta SVG híbrida ({extras_generados + 1}/4) para plano {i + 1}: {obj_desc}...")
+                svg_ok = generar_svg_objeto_extra(obj_desc, pl.get("tema_color", "azul"))
+                if svg_ok:
+                    svgs_extra[i] = svg_ok
+                    extras_generados += 1
+
+        items_render = []
+        meta_planos = []
+        for i, pl in enumerate(planos):
+            print(f"Sintetizando voz y armando HTML plano {i + 1}/{total}...")
+            mp3_path = os.path.join(trabajo, f"voz_{i}.mp3")
+            palabras_t = sintetizar_tts_con_tiempos(pl["texto"], mp3_path)
+            dur_voz = obtener_duracion(mp3_path)
+            dur_total = dur_voz + 0.16
+
+            sfx_wav = os.path.join(trabajo, f"sfx_{i}.wav")
+            generar_sfx_escena(sfx_wav, dur_total, tipo_sfx=pl.get("sfx", "pop"))
+
+            actores_validos = [a for a in (pl.get("actores") or []) if a.get("id") in elenco_map]
+            if not actores_validos and elenco_map:
+                primer_id = next(iter(elenco_map.keys()))
+                actores_validos = [{
+                    "id": primer_id, "posicion": "centro", "escala": "normal",
+                    "mirar": "frente", "emocion": "neutral", "hablando": True,
+                    "pose": "quieto", "prop_mano": "ninguno", "efecto": "ninguno",
+                }]
+            pl_safe = {**pl, "actores": actores_validos}
+
+            html_plano = generar_html_plano(
+                plano=pl_safe,
+                elenco_map=elenco_map,
+                dur_voz_seg=dur_voz,
+                dur_total_seg=dur_total,
+                palabras_tiempo=palabras_t,
+                svg_fondo_extra=svgs_extra.get(i, ""),
+                marca_agua=MARCA_DE_AGUA,
+            )
+
+            video_mudo = os.path.join(trabajo, f"mudo_{i}.mp4")
+            items_render.append({
+                "idx": i,
+                "html": html_plano,
+                "dur": dur_total,
+                "salida_mp4": video_mudo,
+            })
+            meta_planos.append({
+                "idx": i,
+                "mudo": video_mudo,
+                "mp3": mp3_path,
+                "sfx": sfx_wav,
+                "dur": dur_total,
+            })
+
+        print(f"Renderizando {total} micro-planos en Chromium (1080x1920 @ 30 FPS)...")
+        grabar_escenas_batch(items_render, trabajo)
 
         clips_escena = []
-        total = len(escenas)
-        for i in range(total):
-            print(f"Diseñando SVG detallado para escena {i + 1}/{total}...")
-            html_escena = generar_html_escena_individual(
-                tema, guia_visual, personaje_guia, escenas[i], i, total
-            )
-            print(f"Grabando escena HTML/CSS/SVG {i + 1}/{total}...")
-            clip = renderizar_clip_motion(i, escenas[i], html_escena, trabajo)
-            clips_escena.append(clip)
+        for m in meta_planos:
+            clip_mp4 = os.path.join(trabajo, f"clip_{m['idx']}.mp4")
+            subprocess.run([
+                "ffmpeg", "-y",
+                "-i", m["mudo"],
+                "-i", m["mp3"],
+                "-i", m["sfx"],
+                "-filter_complex",
+                "[1:a]aresample=44100,aformat=channel_layouts=stereo,apad=pad_dur=0.16[v];"
+                "[2:a]aresample=44100,aformat=channel_layouts=stereo[s];"
+                "[v][s]amix=inputs=2:duration=first:dropout_transition=0.2[aout]",
+                "-map", "0:v", "-map", "[aout]",
+                "-t", f"{m['dur']:.3f}",
+                "-c:v", "copy",
+                "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "160k",
+                clip_mp4
+            ], check=True)
+            clips_escena.append(clip_mp4)
 
         lista_txt = os.path.join(trabajo, "lista.txt")
-        with open(lista_txt, "w") as f:
+        with open(lista_txt, "w", encoding="utf-8") as f:
             for c in clips_escena:
                 f.write(f"file '{c}'\n")
 
@@ -499,17 +515,27 @@ def construir_video_hd(tema):
             subprocess.run([
                 "ffmpeg", "-y", "-i", video_unido, "-i", amb_wav,
                 "-filter_complex",
-                f"[0:v]setpts={v_pts:.4f}*PTS[vout];[0:a]atempo={factor:.4f}[va];[va][1:a]amix=inputs=2:duration=first:dropout_transition=2[aout]",
+                f"[0:v]setpts={v_pts:.4f}*PTS[vout];"
+                f"[0:a]atempo={factor:.4f}[va];"
+                f"[1:a]aresample=44100,aformat=channel_layouts=stereo[amb];"
+                f"[va][amb]amix=inputs=2:duration=first:dropout_transition=1.5[aout]",
                 "-map", "[vout]", "-map", "[aout]",
                 "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
-                "-c:a", "aac", "-b:a", "160k", video_final
+                "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "160k",
+                "-movflags", "+faststart",
+                video_final
             ], check=True)
         else:
             subprocess.run([
                 "ffmpeg", "-y", "-i", video_unido, "-i", amb_wav,
-                "-filter_complex", "[0:a][1:a]amix=inputs=2:duration=first:dropout_transition=2[aout]",
+                "-filter_complex",
+                "[1:a]aresample=44100,aformat=channel_layouts=stereo[amb];"
+                "[0:a][amb]amix=inputs=2:duration=first:dropout_transition=1.5[aout]",
                 "-map", "0:v", "-map", "[aout]",
-                "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", video_final
+                "-c:v", "copy",
+                "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "160k",
+                "-movflags", "+faststart",
+                video_final
             ], check=True)
 
         return video_final, titulo_tema, guion.get("descripcion", tema)
@@ -546,7 +572,7 @@ def subir_a_youtube(ruta_video, titulo, descripcion):
 
 
 if __name__ == "__main__":
-    print("Iniciando motor Motion Graphics HTML/CSS/SVG en 2 fases...")
+    print("Iniciando motor híbrido (Elenco modular + UI neo-brutalista + siluetas SVG)...")
     chat_id = os.environ.get("INPUT_CHAT_ID", "").strip()
     tema_in = os.environ.get("INPUT_TEMA", "").strip()
     subir_yt = os.environ.get("INPUT_SUBIR_YT", "false").strip().lower() == "true"
@@ -555,7 +581,7 @@ if __name__ == "__main__":
 
     video_path = None
     try:
-        enviar_mensaje(chat_id, f"🎬 Diseñando guion y escenas SVG detalladas para:\n«{tema_final}»...")
+        enviar_mensaje(chat_id, f"🎬 Creando elenco modular y micro-planos animados para:\n«{tema_final}»...")
         video_path, titulo, desc = construir_video_hd(tema_final)
         if subir_yt:
             link_yt = subir_a_youtube(video_path, titulo, desc)
