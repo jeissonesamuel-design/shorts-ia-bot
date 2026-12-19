@@ -159,19 +159,17 @@ def generar_guion_motion(tema, guia_visual):
         f"1. 'texto': 15 a 18 palabras, 100% EN ESPAÑOL (cero anglicismos innecesarios).\n"
         f"2. 'etiqueta_tiempo': 1 a 3 palabras en español (ej. 'EL INICIO', 'DATO CLAVE', 'DÍA 15').\n"
         f"3. 'sfx': elige uno de {sfxs_validos}.\n"
-        f"4. 'html_escena': Código HTML + <style> + <svg> COMPLETO e independiente para llenar "
-        f"un lienzo vertical de 1080x1920.\n"
+        f"4. 'html_escena': Código HTML + <style> + <svg viewBox=\"0 0 1080 1920\"> COMPLETO "
+        f"que ocupe toda la pantalla vertical.\n"
+        f"   - PROHIBIDO hacer solo una tarjeta con un ícono pequeño en el centro.\n"
+        f"   - OBLIGATORIO dibujar SIEMPRE un personaje protagonista estilo vector 2D plano "
+        f"(cabeza, cabello, ojos, expresión, torso, brazos, piernas y ropa consistente en las 9 escenas) "
+        f"interactuando con la acción de esa frase (ej. acostado en una cama, mirando un teléfono, "
+        f"señalando un gráfico, conduciendo o reaccionando).\n"
+        f"   - Añade elementos de escenario detrás del personaje (habitación, ciudad, estadio, relojes, "
+        f"tarjetas de apoyo a un lado, etc.) con animaciones CSS suaves (@keyframes float, pulse, slideIn, sway).\n"
         f"   - NO uses imágenes externas (<img src=...>) ni fuentes externas (@import).\n"
-        f"   - Diseña SIEMPRE con fondos degradados ricos, tarjetas estilo glass/flat, gráficos "
-        f"vectoriales <svg>, barras de progreso, íconos, contadores o escenas ilustradas en SVG "
-        f"directamente relacionadas con la frase exacta de esa escena.\n"
-        f"   - Deja libres la zona superior (0px a 250px) para la etiqueta y la inferior "
-        f"(1500px a 1920px) para los subtítulos.\n"
-        f"   - Incluye animaciones CSS suaves (@keyframes fadeUp, float, pulse, slideIn, draw) "
-        f"con 'animation-fill-mode: forwards' para que la pantalla SIEMPRE tenga movimiento "
-        f"desde el segundo 0 hasta el final.\n"
-        f"   - NO repitas la misma estructura visual en todas las escenas: varía entre "
-        f"tarjetas de datos, comparaciones, líneas de tiempo, escenas SVG ilustradas y diagramas."
+        f"   - Deja libres la zona superior (0px a 250px) y la inferior (1500px a 1920px)."
     )
 
     data = None
@@ -268,7 +266,7 @@ def renderizar_clip_motion(idx, esc, trabajo):
         html_fragmento=esc.get("html_escena", ""),
         etiqueta=esc.get("etiqueta_tiempo", ""),
         texto_sub=esc.get("texto", ""),
-        duracion_seg=dur,
+        dur_voz_seg=dur_voz,
         marca_agua=MARCA_DE_AGUA
     )
 
