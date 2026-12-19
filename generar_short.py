@@ -1,13 +1,12 @@
 """
 generar_short.py
-Orquestador completo para GitHub Actions + Telegram:
-1) Genera guion variable con bucle y biblia visual (Gemini REST API via requests)
-   usando responseSchema estricto + reparacion JSON + reintentos automaticos.
+Orquestador completo v3 para GitHub Actions + Telegram:
+1) Genera guion variable con bucle, nombre explicito del tema y biblia visual (responseSchema + reparacion JSON).
 2) Sintetiza TODO el guion en una sola llamada con edge-tts + WordBoundary.
-3) Elimina aire muerto con silencedetect + concat + atempo + EQ + compresion + loudnorm
-   remapeando cada timestamp de WordBoundary sin desfase.
-4) Genera cada escena SVG sin cajas ni UI inventada.
-5) Renderiza 1080x1920 con Playwright (render_html.py) y envia el MP4 a Telegram.
+3) Elimina aire muerto con silencedetect + concat + atempo + EQ + compresion + loudnorm y remapea timestamps.
+4) Restaura puntuacion desde texto_tts, compacta cifras grandes (21M / 100M) y corta subtitulos por frase/pausa.
+5) Genera UN asset base reutilizable del protagonista (<g id="protagonista-base">) y lo inyecta en cada escena SVG.
+6) Renderiza 1080x1920 con Playwright (render_html.py) y envia el MP4 a Telegram.
 """
 
 from __future__ import annotations
@@ -27,7 +26,11 @@ from typing import Any
 import edge_tts
 import requests
 
-from render_html import BIOMAS_VALIDOS, grabar_escenas_batch
+from render_html import (
+    BIOMAS_VALIDOS,
+    grabar_escenas_batch,
+    limpiar_fragmento_protagonista,
+)
 
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "").strip()
@@ -43,13 +46,12 @@ GEMINI_ENDPOINT_TMPL = "https://generativelanguage.googleapis.com/v1beta/models/
 VOZ_TTS = os.environ.get("VOZ_TTS", "es-MX-JorgeNeural").strip()
 RATE_TTS = os.environ.get("RATE_TTS", "+18%").strip()
 PITCH_TTS = os.environ.get("PITCH_TTS", "+0Hz").strip()
-ATEMPO_TTS = float(os.environ.get("ATEMPO_TTS", "1.06"))
+ATEMPO_TTS = float(os.environ.get("ATEMPO_TTS", "1.10"))
 FPS = int(os.environ.get("VIDEO_FPS", "30"))
 MIN_SILENCIO_CORTE = float(os.environ.get("MIN_SILENCIO_CORTE", "0.22"))
 UMBRAL_SILENCIO_DB = os.environ.get("UMBRAL_SILENCIO_DB", "-38dB").strip()
 
 # Esquema OpenAPI 3.0 para structured output en Gemini (evita JSON roto).
-# Todos los OBJECT tienen properties no vacias (mapa_digitos usa lista).
 ESQUEMA_GUION_JSON: dict[str, Any] = {
     "type": "OBJECT",
     "properties": {
@@ -88,6 +90,7 @@ ESQUEMA_GUION_JSON: dict[str, Any] = {
                         "type": "STRING",
                         "enum": sorted(BIOMAS_VALIDOS),
                     },
+                    "usa_protagonista": {"type": "BOOLEAN"},
                     "alerta": {
                         "type": "OBJECT",
                         "nullable": True,
@@ -113,6 +116,7 @@ ESQUEMA_GUION_JSON: dict[str, Any] = {
                             "label": {"type": "STRING"},
                             "from_pct": {"type": "INTEGER"},
                             "to_pct": {"type": "INTEGER"},
+                            "unidad": {"type": "STRING"},
                         },
                         "required": ["label", "from_pct", "to_pct"],
                     },
@@ -123,6 +127,7 @@ ESQUEMA_GUION_JSON: dict[str, Any] = {
                             "properties": {
                                 "texto": {"type": "STRING"},
                                 "ok": {"type": "BOOLEAN"},
+                                "estado": {"type": "STRING", "enum": ["ok", "fail", "neutral"]},
                             },
                             "required": ["texto", "ok"],
                         },
@@ -134,6 +139,7 @@ ESQUEMA_GUION_JSON: dict[str, Any] = {
                     "frase_ancla",
                     "hud_titulo",
                     "bioma",
+                    "usa_protagonista",
                     "alerta",
                     "toggle",
                     "barra",
@@ -153,50 +159,68 @@ ESQUEMA_GUION_JSON: dict[str, Any] = {
     ],
 }
 
-# Reglas sin duplicar el JSON dentro del prompt (cuando se usa responseSchema).
-PROMPT_GUION_V2 = """Eres guionista experto en Shorts/Reels/TikTok de storytelling rapido (~215 palabras por minuto) en espanol latino neutro.
+PROMPT_GUION_V3 = """Eres guionista experto en Shorts/Reels/TikTok de storytelling rapido (~215 palabras por minuto) en espanol latino neutro.
 Tema: {tema}
 
 REGLAS OBLIGATORIAS DE GUION:
-1. PROHIBIDO escribir todas las frases del mismo largo (nada de frases fijas de 10 palabras). Alterna golpes secos de 4-6 palabras con frases medias o largas de 10-16 palabras.
+1. PROHIBIDO escribir todas las frases del mismo largo. Alterna golpes secos de 4-6 palabras con frases medias o largas de 10-16 palabras.
 2. Prohibido repetir el mismo nombre o sustantivo fuerte en dos oraciones seguidas.
-3. Incluye datos concretos y numericos reales del tema (ej. "dos mil quince", "cinco minutos", "ciento ocho").
-4. El cierre DEBE conectar en bucle con el gancho del principio.
-5. En texto_tts escribe TODOS los numeros en letra (ej. "dos mil quince", "diez", "tres"). En mapa_digitos incluye cada par escrito -> digito para los subtitulos (ej. escrito="dos mil quince", digito="2015").
-6. Incluye entre 10 y 14 escenas bien distribuidas a lo largo de texto_tts (aprox 140-165 palabras totales).
-7. Nunca uses comillas dobles internas en los textos (si necesitas citar algo, usa comillas angulares «» o simples '').
-8. Mantén cada descripcion_svg concisa (1 o 2 frases directas, sin inventar UI ni particulas).
+3. Nombra EXPLICITAMENTE el tema ("{tema}") al menos una vez en la primera mitad del guion (y su nombre anterior o dato clave si aplica). Nunca cuentes toda la historia en clave sin decir de que o quien hablas.
+4. PRECISION DE DATOS: prohibido inventar o mezclar estadisticas (por ejemplo, no atribuyas descargas acumuladas a un solo mes de lanzamiento). Si no estas seguro de una cifra exacta, usa lenguaje preciso sin inventar numeros.
+5. El cierre DEBE conectar en bucle natural con la primera palabra de la primera frase.
+6. En texto_tts escribe TODOS los numeros en letra (ej. "dos mil quince", "diez", "veintiun millones"). En mapa_digitos mapea cada numero a formato CORTO para subtitulos: anios en 4 digitos ("2015"), millones/miles compactos ("21M", "100M", "500K").
+7. Incluye entre 10 y 14 escenas bien distribuidas a lo largo de texto_tts (aprox 140-165 palabras totales).
+8. Nunca uses comillas dobles internas en los textos (usa comillas angulares o simples).
+9. Manten cada descripcion_svg concreta (1 o 2 frases directas, sin inventar UI ni particulas, describiendo objetos literales e inconfundibles).
 
 CAMPOS:
-- titulo_video: Titulo corto y llamativo para portada (max 60 caracteres).
-- descripcion_redes: Descripcion breve + pregunta final para comentarios + 4 hashtags.
-- biblia_visual.protagonista: Rasgos fijos, edad por etapa y colores exactos de ropa/vehiculo segun etapa.
-- biblia_visual.heridas_persistentes: Cambios fisicos persistentes (o "ninguna").
+- biblia_visual.protagonista: Descripcion fija y exacta del protagonista/vehiculo/objeto principal (silueta, colores hex exactos, accesorios unidos al cuerpo, edad si es persona).
+- biblia_visual.heridas_persistentes: Cambios fisicos que se mantienen (o "ninguna").
 - biblia_visual.epoca: "antigua" o "moderna".
+- escenas[].usa_protagonista: true si el protagonista aparece en esa escena; false si solo hay planos, servidores, logos, mapas o graficas.
 - escenas[].frase_ancla: Primeras 4 palabras exactas de esa escena tal como aparecen en texto_tts.
 - escenas[].hud_titulo: UNA sola capsula (max 3 palabras).
 - escenas[].bioma: mar, tormenta, magia, hades, triunfo, traicion, ciudad_antigua, potrero o estadio.
 
 REGLAS DE WIDGETS (usa SOLO si aporta a la escena, MAXIMO UNO por escena; los demas en null o []):
-- alerta: tipo danger/success/info y texto max 3 palabras. NUNCA uses danger en victorias.
-- toggle: label max 2 palabras y state booleano fiel al sentido (si algo se niega, false).
-- barra: label max 2 palabras, from_pct y to_pct (0-100) reflejando la caida o subida real. PROHIBIDO from_pct == to_pct ni fijarlo en 60.
-- chips: maximo 4 chips con texto corto y ok booleano.
+- SINCRONIA ESTRICTA: cada widget DEBE reflejar UNICAMENTE lo que dice ESA misma escena (prohibido adelantar datos de escenas futuras).
+- alerta: tipo "danger" (colapsos, caidas, crisis, riesgos), "success" (logros, records, victorias) o "info" (datos neutros). NUNCA uses "info" en colapsos ni "danger" en victorias. Max 3 palabras.
+- toggle: SOLO para interruptores conceptuales reales ON/OFF (ej. "ARMAS EXTRAS": false, "AYUDA LOCAL": false, "DISFRAZ": true). NUNCA metas duraciones ni cifras en un toggle (nada de "CINCO MINUTOS: ON").
+- barra: SOLO para magnitudes reales 0-100 (por defecto unidad="%"). Prohibido from_pct == to_pct ni fijarlo en 60. No uses "%" para velocidades en km/h ni millones de jugadores (usa alerta o chips con "120+ KM/H" o "100M+ JUGADORES").
+- chips: maximo 4 chips. Usa estado="neutral" para datos informativos (ej. "5 MIN", "100M+", "0:00"), "ok" solo para aciertos/si, "fail" solo para derrotas/no.
 """
 
 PLANTILLA_FALLBACK_SIN_SCHEMA = """
 Devuelve UNICAMENTE un objeto JSON valido (sin markdown ni texto extra) con claves:
 titulo_video, descripcion_redes, texto_tts, mapa_digitos (lista de {escrito, digito}),
 biblia_visual ({protagonista, heridas_persistentes, epoca}),
-escenas (lista de {id, frase_ancla, hud_titulo, bioma, alerta, toggle, barra, chips, descripcion_svg}).
+escenas (lista de {id, frase_ancla, hud_titulo, bioma, usa_protagonista, alerta, toggle, barra, chips, descripcion_svg}).
 """
 
-PROMPT_ESCENA_SVG_V2 = """Genera UNICAMENTE el elemento <svg viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">...</svg> en estilo caricatura plana limpia (trazos oscuros gruesos stroke="#0f172a" stroke-width="8", formas nitidas, alto contraste) para la escena indicada.
+PROMPT_PROTAGONISTA_SVG = """Disena UNICO asset vectorial base del protagonista en estilo caricatura plana limpia (trazos oscuros gruesos stroke="#0f172a" stroke-width="8", rellenos solidos sin gradientes ni <image> ni scripts).
 
-NO incluyas texto de interfaz, titulos, capsulas, alertas, toggles, barras, chips, subtitulos, particulas sueltas (lluvia/burbujas/confeti) ni fondo opaco que tape el bioma (el fondo y HUD ya se renderizan en capas separadas).
+Descripcion obligatoria:
+{protagonista}
+
+REGLAS:
+1. Devuelve UNICAMENTE <g id="protagonista-base">...</g> (sin <svg>, sin markdown, sin texto fuera de la etiqueta).
+2. Centra el diseno alrededor del origen (0, 0), ocupando aproximadamente de x=-170 a x=170 y de y=-130 a y=130.
+3. UNION FISICA OBLIGATORIA: todas las piezas (alerones, ruedas, cabina, cabeza, extremidades, casco, capa) deben solaparse o tocarse firmemente al cuerpo/chasis principal. PROHIBIDO dejar piezas flotando separadas.
+4. Usa los colores exactos de la descripcion (no cambies el color principal ni agregues adornos ajenos).
+5. Sin fondos, sin rectangulos contenedores, sin texto.
+"""
+
+PROMPT_ESCENA_SVG_V3 = """Genera UNICAMENTE el elemento <svg viewBox="0 0 1000 880" xmlns="http://www.w3.org/2000/svg">...</svg> en estilo caricatura plana limpia (trazos oscuros gruesos stroke="#0f172a" stroke-width="8", formas nitidas, alto contraste).
+
+IMPORTANTE: Este SVG se monta DIRECTAMENTE dentro de la franja central segura (ancho 1000, alto 880).
+- Ocupa bien el centro (x entre 70 y 930, y entre 60 y 820) con buen tamano y composicion clara.
+- NO dibujes titulo, capsula, alertas, toggles, barras, chips, subtitulos, lluvia, burbujas ni fondo opaco que tape el bioma.
 
 Biblia visual obligatoria:
 {biblia_visual}
+
+Asset reutilizable disponible en <defs>: {tiene_asset_base}
+{instruccion_asset}
 
 Resumen escena anterior (para continuidad):
 {prev_resumen}
@@ -205,13 +229,12 @@ Escena actual:
 {escena_json}
 
 REGLAS ANTI-FALLOS VISUALES:
-1. SIN CAJAS: prohibido encerrar personajes, vehiculos, caballos, monstruos, armas, jeringas o trofeos dentro de rectangulos, tarjetas o marcos con borde. Dibuja cada figura recortada con fondo transparente.
-2. SIN UI NI ZzZ INVENTADOS: no dibujes botones, etiquetas ni iconos "ZzZ" salvo que la escena sea literalmente dormir.
-3. COHERENCIA DE EPOCA: si epoca es "antigua", PROHIBIDO dibujar rascacielos o edificios modernos con ventanas iluminadas (usa columnas clasicas, olivos, templos o casitas mediterraneas).
-4. CONTINUIDAD: respeta heridas previas (ej. ojo vendado o X), edad real (nino SIN barba) y disfraz activo (cambia atuendo/casco si hay disfraz).
-5. UTILERIA EXACTA: dibuja el objeto que pide la frase (ej. hierbas brillantes y NO espada; servilleta doblada y NO diploma; remolino junto al monstruo; colores reales acordes al contexto).
-6. ZONA SEGURA: deja el 22% superior (y < 420) despejado para el HUD y la franja inferior (y > 1340) limpia/oscura para los subtitulos. Centra la accion principal entre y=480 y y=1320.
-7. Puedes usar animaciones CSS sutiles (<style> dentro del SVG con @keyframes para balanceo/respiracion), siempre limpias y sin scripts.
+1. SIN CAJAS: prohibido encerrar personajes, vehiculos, animales, trofeos o armas dentro de rectangulos/tarjetas con borde. Todo va recortado con fondo transparente.
+2. SIN UI NI ZzZ INVENTADOS: prohibido dibujar botones, barras extra o "ZzZ" salvo que la escena sea literalmente dormir.
+3. COHERENCIA DE EPOCA: si epoca="antigua", PROHIBIDO rascacielos o edificios modernos con ventanas iluminadas.
+4. UTILERIA LITERAL E INCONFUNDIBLE: si pide un reloj en cero dibuja un marcador "0:00"; si pide un balon de futbol dibuja un balon blanco y negro (no flechas ni iconos raros); si pide un choque o servidores caidos dibuja racks con humo/rayos; nada de visores VR ni escenas ajenas al tema.
+5. CONTINUIDAD: si usa_protagonista=true y existe #protagonista-base, reutilizalo con <use href="#protagonista-base" transform="translate(X, Y) scale(S) rotate(R)"/> en vez de inventar un cuerpo o carroceria distinta. Si se requiere un cambio menor (ej. barba, disfraz o venda en ojo), dibuja SOLO ese accesorio encima.
+6. Puedes incluir animaciones CSS sutiles (<style> dentro del SVG con @keyframes para balanceo/respiracion/rotacion), siempre sin scripts.
 """
 
 
@@ -221,8 +244,31 @@ def _normalizar_token(texto: str) -> str:
     return re.sub(r"[^a-z0-9]", "", sin_tildes)
 
 
+def _compactar_digito(valor: str) -> str:
+    """Convierte numeros largos como '21 000 000' o '100,000,000' en '21M' / '100M' sin tocar anios."""
+    s = str(valor or "").strip()
+    m_suf = re.search(r"([+%])$", s)
+    suf = m_suf.group(1) if m_suf else ""
+    nucleo = s[:-1].strip() if suf else s
+
+    if re.fullmatch(r"\d{1,3}(?:[\s.,]\d{3})+|\d{5,}", nucleo):
+        limpio = re.sub(r"[\s.,]", "", nucleo)
+        if limpio.isdigit():
+            n = int(limpio)
+            if n >= 1_000_000_000:
+                val = n / 1_000_000_000
+                fmt = f"{int(val)}" if val.is_integer() else f"{val:.1f}".rstrip("0").rstrip(".")
+                return f"{fmt}B{suf}"
+            if n >= 1_000_000:
+                val = n / 1_000_000
+                fmt = f"{int(val)}" if val.is_integer() else f"{val:.1f}".rstrip("0").rstrip(".")
+                return f"{fmt}M{suf}"
+            if n >= 10_000 and n % 1_000 == 0:
+                return f"{n // 1_000}K{suf}"
+    return s
+
+
 def _sanitizar_json_strings(texto: str) -> str:
-    """Escapa saltos de linea/tabs crudos dentro de strings y limpia escapes invalidos."""
     out: list[str] = []
     in_str = False
     esc = False
@@ -234,7 +280,6 @@ def _sanitizar_json_strings(texto: str) -> str:
                 if ch in escapes_validos:
                     out.append("\\" + ch)
                 else:
-                    # Escape invalido (ej. \$ o \!) -> quitar barra invertida sobrante
                     out.append(ch)
                 esc = False
             elif ch == "\\":
@@ -261,7 +306,6 @@ def _sanitizar_json_strings(texto: str) -> str:
 
 
 def _arreglar_comas_json(texto: str) -> str:
-    """Corrige comas finales sobrantes y comas omitidas entre lineas en JSON."""
     s = re.sub(r",\s*([}\]])", r"\1", texto)
     s = re.sub(r"([}\]])(\s*\n\s*)([{\"])", r"\1,\2\3", s)
     s = re.sub(
@@ -396,7 +440,6 @@ def llamar_gemini(
                 cand0 = candidates[0]
                 finish_reason = cand0.get("finishReason", "")
                 parts = (cand0.get("content") or {}).get("parts") or []
-                # Omitir posibles bloques de pensamiento (thought=True) si la API los incluye
                 texto = "".join(
                     p.get("text", "")
                     for p in parts
@@ -437,12 +480,12 @@ def validar_y_normalizar_guion(data: dict[str, Any]) -> dict[str, Any]:
         for item in mapa_digitos_raw:
             if isinstance(item, dict):
                 k = str(item.get("escrito", "")).strip().lower()
-                v = str(item.get("digito", "")).strip()
+                v = _compactar_digito(str(item.get("digito", "")).strip())
                 if k and v:
                     mapa_digitos[k] = v
     elif isinstance(mapa_digitos_raw, dict):
         mapa_digitos = {
-            str(k).strip().lower(): str(v).strip()
+            str(k).strip().lower(): _compactar_digito(str(v).strip())
             for k, v in mapa_digitos_raw.items()
             if str(k).strip() and str(v).strip()
         }
@@ -466,14 +509,33 @@ def validar_y_normalizar_guion(data: dict[str, Any]) -> dict[str, Any]:
             tp = max(0, min(100, int(barra.get("to_pct", 100))))
             if fp == tp:
                 tp = 100 if fp < 50 else 0
-            barra = {"label": str(barra["label"])[:24], "from_pct": fp, "to_pct": tp}
+            unidad = str(barra.get("unidad") or "%").strip()[:8] or "%"
+            barra = {
+                "label": str(barra["label"])[:24],
+                "from_pct": fp,
+                "to_pct": tp,
+                "unidad": unidad,
+            }
             toggle, chips, alerta = None, [], None
         elif toggle and toggle.get("label"):
             toggle = {"label": str(toggle["label"])[:22], "state": bool(toggle.get("state", False))}
             barra, chips, alerta = None, [], None
         elif chips:
-            chips = chips[:4]
-            barra, toggle, alerta = None, [], None
+            chips_limpios = []
+            for ch in chips[:4]:
+                if isinstance(ch, dict):
+                    txt = str(ch.get("texto", "")).strip()[:22]
+                    estado = str(ch.get("estado", "")).strip().lower()
+                    if estado not in ("ok", "fail", "neutral"):
+                        estado = "ok" if ch.get("ok") else "fail"
+                    if txt:
+                        chips_limpios.append({"texto": txt, "ok": estado == "ok", "estado": estado})
+                else:
+                    txt = str(ch).strip()[:22]
+                    if txt:
+                        chips_limpios.append({"texto": txt, "ok": True, "estado": "neutral"})
+            chips = chips_limpios
+            barra, toggle, alerta = None, None, None
         elif alerta and alerta.get("texto"):
             tipo = str(alerta.get("tipo", "danger")).lower()
             if tipo not in ("danger", "success", "info"):
@@ -488,6 +550,7 @@ def validar_y_normalizar_guion(data: dict[str, Any]) -> dict[str, Any]:
             "frase_ancla": str(esc.get("frase_ancla", "")).strip(),
             "hud_titulo": " ".join(titulo_palabras).upper(),
             "bioma": bioma,
+            "usa_protagonista": bool(esc.get("usa_protagonista", True)),
             "alerta": alerta,
             "toggle": toggle,
             "barra": barra,
@@ -513,7 +576,7 @@ def validar_y_normalizar_guion(data: dict[str, Any]) -> dict[str, Any]:
 
 
 def generar_guion(tema: str, work_dir: Path | None = None) -> dict[str, Any]:
-    prompt_base = PROMPT_GUION_V2.format(tema=tema)
+    prompt_base = PROMPT_GUION_V3.format(tema=tema)
     prompt_fallback_base = prompt_base + "\n" + PLANTILLA_FALLBACK_SIN_SCHEMA
 
     ultimo_error: Exception | None = None
@@ -554,20 +617,56 @@ def generar_guion(tema: str, work_dir: Path | None = None) -> dict[str, Any]:
     raise RuntimeError(f"JSON de guion invalido tras 3 intentos: {ultimo_error}")
 
 
+def generar_asset_protagonista(biblia_visual: dict[str, Any]) -> str:
+    """Genera UNA sola vez el grupo vectorial del protagonista para mantener consistencia total."""
+    desc = str(biblia_visual.get("protagonista", "")).strip()
+    if not desc:
+        return ""
+    try:
+        raw = llamar_gemini(
+            PROMPT_PROTAGONISTA_SVG.format(protagonista=desc),
+            expect_json=False,
+            max_output_tokens=4096,
+        )
+        limpio = limpiar_fragmento_protagonista(raw)
+        if limpio:
+            print(f"      Asset protagonista generado ({len(limpio)} chars).")
+        return limpio
+    except Exception as e:
+        print(f"[AVISO] No se pudo generar asset base del protagonista: {e}")
+        return ""
+
+
 def generar_svg_escena(
     escena: dict[str, Any],
     biblia_visual: dict[str, Any],
     prev_resumen: str,
+    protagonista_def: str = "",
 ) -> str:
+    usa_protag = bool(escena.get("usa_protagonista", True)) and bool(protagonista_def)
+    if usa_protag:
+        instruccion_asset = (
+            'SI incluye al protagonista usando <use href="#protagonista-base" '
+            'transform="translate(X, Y) scale(S) rotate(R)"/> (puedes ajustar posicion, escala y rotacion; '
+            'no lo redibujes con otra silueta ni otro color). Escala recomendada S entre 0.8 y 1.5.'
+        )
+    else:
+        instruccion_asset = (
+            "Esta escena NO requiere el asset #protagonista-base; enfocate en los objetos/entorno descritos."
+        )
+
     escena_limpia = {
         "id": escena["id"],
         "hud_titulo": escena["hud_titulo"],
         "bioma": escena["bioma"],
+        "usa_protagonista": usa_protag,
         "toggle_activo": escena["toggle"],
         "descripcion_svg": escena["descripcion_svg"],
     }
-    prompt = PROMPT_ESCENA_SVG_V2.format(
+    prompt = PROMPT_ESCENA_SVG_V3.format(
         biblia_visual=json.dumps(biblia_visual, ensure_ascii=False),
+        tiene_asset_base="SI" if usa_protag else "NO",
+        instruccion_asset=instruccion_asset,
         prev_resumen=prev_resumen or "Primera escena.",
         escena_json=json.dumps(escena_limpia, ensure_ascii=False),
     )
@@ -603,6 +702,43 @@ def _fallback_word_boundaries(texto_tts: str, total_dur: float) -> list[dict[str
         dur = total_dur * (peso / suma)
         res.append({"word": tok, "start": round(cursor, 4), "end": round(cursor + dur, 4)})
         cursor += dur
+    return res
+
+
+def _restaurar_puntuacion(palabras: list[dict[str, Any]], texto_tts: str) -> list[dict[str, Any]]:
+    """
+    edge-tts suele omitir puntuacion en WordBoundary.
+    Alinea cada palabra con texto_tts para devolver sus signos finales (.,;:!?).
+    """
+    src_tokens = texto_tts.split()
+    if not src_tokens or not palabras:
+        return [dict(p) for p in palabras]
+
+    src_info: list[tuple[str, str]] = []
+    for st in src_tokens:
+        norm = _normalizar_token(st)
+        m = re.search(r"([.,;:!?…]+)$", st.strip())
+        punct = m.group(1) if m else ""
+        if norm:
+            src_info.append((norm, punct))
+
+    res: list[dict[str, Any]] = []
+    si = 0
+    n_src = len(src_info)
+    for p in palabras:
+        copia = dict(p)
+        w = str(copia.get("word", "")).strip()
+        if not re.search(r"[.,;:!?…]$", w):
+            wn = _normalizar_token(w)
+            if wn:
+                for off in range(0, min(6, n_src - si)):
+                    if src_info[si + off][0] == wn:
+                        punct = src_info[si + off][1]
+                        if punct:
+                            copia["word"] = f"{w}{punct}"
+                        si = si + off + 1
+                        break
+        res.append(copia)
     return res
 
 
@@ -646,7 +782,7 @@ async def sintetizar_edge_tts(
     if not palabras:
         dur_raw = _duracion_audio(audio_raw)
         palabras = _fallback_word_boundaries(texto_tts, dur_raw)
-    return palabras
+    return _restaurar_puntuacion(palabras, texto_tts)
 
 
 def _mapear_tiempo(t_orig: float, keep: list[tuple[float, float]], atempo: float) -> float:
@@ -752,14 +888,20 @@ def aplicar_digitos_y_agrupar(
     palabras: list[dict[str, Any]],
     mapa_digitos: dict[str, str] | None = None,
     max_palabras: int = 3,
+    max_chars_bloque: int = 22,
+    pausa_corte: float = 0.16,
 ) -> list[dict[str, Any]]:
+    """
+    Convierte numeros hablados a digitos compactos (21M / 100M / 2015)
+    y divide en bloques naturales por puntuacion, pausa real y ancho de linea.
+    """
     items = [dict(p) for p in palabras]
     if mapa_digitos:
         reglas = []
         for frase, digito in mapa_digitos.items():
             toks = [_normalizar_token(t) for t in frase.split() if _normalizar_token(t)]
             if toks:
-                reglas.append((toks, str(digito).strip()))
+                reglas.append((toks, _compactar_digito(str(digito).strip())))
         reglas.sort(key=lambda r: len(r[0]), reverse=True)
 
         norm: list[dict[str, Any]] = []
@@ -772,7 +914,7 @@ def aplicar_digitos_y_agrupar(
                     continue
                 tramo = [_normalizar_token(x["word"]) for x in items[i:i + n]]
                 if tramo == toks:
-                    m_punct = re.search(r"([.,;:!?]+)$", items[i + n - 1]["word"])
+                    m_punct = re.search(r"([.,;:!?…]+)$", items[i + n - 1]["word"])
                     suf = m_punct.group(1) if m_punct else ""
                     norm.append({
                         "word": f"{digito}{suf}",
@@ -787,16 +929,25 @@ def aplicar_digitos_y_agrupar(
                 i += 1
         items = norm
 
+    # Separar en segmentos por puntuacion fuerte (. ! ? ...), coma/punto y coma, o pausa de audio
     segmentos: list[list[dict[str, Any]]] = []
     actual: list[dict[str, Any]] = []
     for p in items:
+        if actual and (float(p["start"]) - float(actual[-1]["end"]) > pausa_corte):
+            segmentos.append(actual)
+            actual = []
         actual.append(p)
-        if re.search(r"[.!?]$", p["word"].strip()):
+        w = p["word"].strip()
+        if re.search(r"[.!?…]$", w):
+            segmentos.append(actual)
+            actual = []
+        elif re.search(r"[,;:]$", w) and len(actual) >= 2:
             segmentos.append(actual)
             actual = []
     if actual:
         segmentos.append(actual)
 
+    # Dividir respetando max_palabras y ancho maximo para evitar lineas apretadas o huerfanas
     bloques: list[dict[str, Any]] = []
     for seg in segmentos:
         k = 0
@@ -807,6 +958,14 @@ def aplicar_digitos_y_agrupar(
                 size = 2
             else:
                 size = min(max_palabras, restante)
+
+            while size > 1:
+                candidato = seg[k:k + size]
+                largo_txt = sum(len(x["word"]) for x in candidato) + (size - 1)
+                if largo_txt <= max_chars_bloque:
+                    break
+                size -= 1
+
             grupo = seg[k:k + size]
             bloques.append({
                 "start": grupo[0]["start"],
@@ -912,10 +1071,23 @@ def main() -> None:
     ppm = round(len(palabras_sync) / max(0.01, total_dur / 60.0))
     print(f"      Duracion final: {total_dur:.2f}s | {len(palabras_sync)} palabras (~{ppm} ppm) | {len(escenas_con_tiempo)} escenas")
 
-    print("[4/5] Generando escenas SVG...")
+    print("[4/5] Generando asset base del protagonista y escenas SVG...")
+    protagonista_def = generar_asset_protagonista(guion["biblia_visual"])
     prev_resumen = ""
     for esc in escenas_con_tiempo:
-        esc["svg_raw"] = generar_svg_escena(esc, guion["biblia_visual"], prev_resumen)
+        protag_para_esc = protagonista_def if esc.get("usa_protagonista", True) else ""
+        svg_esc = generar_svg_escena(
+            esc,
+            guion["biblia_visual"],
+            prev_resumen,
+            protagonista_def=protag_para_esc,
+        )
+        esc["svg_raw"] = svg_esc
+        esc["protagonista_def"] = (
+            protagonista_def
+            if (protag_para_esc or "#protagonista-base" in svg_esc)
+            else ""
+        )
         esc["biblia_visual"] = guion["biblia_visual"]
         prev_resumen = f"{esc['hud_titulo']} ({esc['bioma']}): {esc['descripcion_svg']}"
         print(f"      Escena {esc['id']:02d} [{esc['start']:.2f}-{esc['end']:.2f}s] {esc['hud_titulo']} ({esc['bioma']})")
