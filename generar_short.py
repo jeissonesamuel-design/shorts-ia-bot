@@ -1,5 +1,6 @@
 import asyncio
 import html
+import inspect
 import json
 import os
 import re
@@ -33,12 +34,12 @@ GEMINI_SVG_MODEL = os.getenv("GEMINI_SVG_MODEL", "").strip() or GEMINI_MODEL
 GEMINI_FALLBACK_MODEL = os.getenv("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite").strip()
 
 TTS_VOICE = os.getenv("TTS_VOICE", "es-MX-JorgeNeural").strip() or "es-MX-JorgeNeural"
-TTS_RATE = os.getenv("TTS_RATE", "+5%").strip() or "+5%"
+TTS_RATE = os.getenv("TTS_RATE", "+8%").strip() or "+8%"
 FPS = max(15, min(60, int(os.getenv("FPS", "30"))))
 WIDTH = int(os.getenv("WIDTH", "1080"))
 HEIGHT = int(os.getenv("HEIGHT", "1920"))
 CAPTURE_FORMAT = os.getenv("CAPTURE_FORMAT", "jpeg").strip().lower()
-SCENE_TAIL_SEC = float(os.getenv("SCENE_TAIL_SEC", "0.26"))
+SCENE_TAIL_SEC = float(os.getenv("SCENE_TAIL_SEC", "0.22"))
 MAX_SVG_WORKERS = max(1, min(3, int(os.getenv("MAX_SVG_WORKERS", "2"))))
 
 YT_CLIENT_ID = os.getenv("YT_CLIENT_ID", "").strip()
@@ -52,7 +53,7 @@ VIDEO_DIR = OUT_DIR / "video_scenes"
 
 
 # ---------------------------------------------------------------------------
-# Schema dinámico (8 a 9 escenas = ~48-55s, SIN límites fijos de escenarios u objetos)
+# Schema dinámico (sin minItems/maxItems para evitar HTTP 400 en algunos modelos)
 # ---------------------------------------------------------------------------
 PLAN_SCHEMA: Dict[str, Any] = {
     "type": "OBJECT",
@@ -85,7 +86,7 @@ PLAN_SCHEMA: Dict[str, Any] = {
         },
         "escenarios": {
             "type": "ARRAY",
-            "description": "Lista dinámica de escenarios únicos creados específicamente para ESTA historia.",
+            "description": "OBLIGATORIO: entre 3 y 5 escenarios únicos creados específicamente para ESTA historia.",
             "items": {
                 "type": "OBJECT",
                 "required": ["id", "nombre", "descripcion_visual", "iluminacion"],
@@ -99,7 +100,7 @@ PLAN_SCHEMA: Dict[str, Any] = {
         },
         "personajes": {
             "type": "ARRAY",
-            "description": "Lista dinámica de personajes específicos de ESTA historia.",
+            "description": "OBLIGATORIO: entre 2 y 3 personajes específicos de ESTA historia.",
             "items": {
                 "type": "OBJECT",
                 "required": ["id", "nombre", "tipo", "apariencia", "vestimenta", "colores_clave"],
@@ -115,7 +116,7 @@ PLAN_SCHEMA: Dict[str, Any] = {
         },
         "objetos": {
             "type": "ARRAY",
-            "description": "Lista dinámica de utilería exacta que pide la narración de ESTA historia.",
+            "description": "OBLIGATORIO: entre 6 y 12 objetos/utilería exactos que pide la narración de ESTA historia.",
             "items": {
                 "type": "OBJECT",
                 "required": ["id", "nombre", "descripcion_visual", "colores_clave"],
@@ -129,9 +130,7 @@ PLAN_SCHEMA: Dict[str, Any] = {
         },
         "escenas": {
             "type": "ARRAY",
-            "minItems": 8,
-            "maxItems": 9,
-            "description": "Exactamente 8 a 9 escenas para un Short completo de 48 a 55 segundos.",
+            "description": "Exactamente 8 escenas para un Short completo de 48 a 54 segundos.",
             "items": {
                 "type": "OBJECT",
                 "required": [
@@ -154,8 +153,8 @@ PLAN_SCHEMA: Dict[str, Any] = {
                     "escenario_id": {"type": "STRING"},
                     "narracion": {"type": "STRING"},
                     "texto_clave": {"type": "STRING"},
-                    "dato_valor": {"type": "STRING", "description": "Dato o cifra corta para tarjeta HUD (ej. '476 d.C.', '900+', '2 MITADES') o ''."},
-                    "dato_etiqueta": {"type": "STRING", "description": "Subtítulo corto bajo dato_valor (max 22 chars) o ''."},
+                    "dato_valor": {"type": "STRING"},
+                    "dato_etiqueta": {"type": "STRING"},
                     "ambiente": {
                         "type": "STRING",
                         "enum": ["dia", "noche", "atardecer", "interior", "dramatico", "neon", "estadio"],
@@ -248,9 +247,19 @@ PLAN_SCHEMA: Dict[str, Any] = {
     },
 }
 
+ASSETS_ONLY_SCHEMA: Dict[str, Any] = {
+    "type": "OBJECT",
+    "required": ["escenarios", "personajes", "objetos"],
+    "properties": {
+        "escenarios": PLAN_SCHEMA["properties"]["escenarios"],
+        "personajes": PLAN_SCHEMA["properties"]["personajes"],
+        "objetos": PLAN_SCHEMA["properties"]["objetos"],
+    },
+}
+
 
 # ---------------------------------------------------------------------------
-# Utilidad de estilo (evita polígonos rotos/escombros cuando el bot envía low_poly)
+# Utilidad de estilo
 # ---------------------------------------------------------------------------
 def enhance_style_prompt(raw_style: str) -> str:
     low = (raw_style or "").strip().lower()
@@ -305,6 +314,21 @@ def tg_send_video(video_path: Path, caption: str, duration: float) -> None:
         )
     if not resp.ok:
         raise RuntimeError(f"Error enviando video a Telegram ({resp.status_code}): {resp.text[:500]}")
+
+
+# ---------------------------------------------------------------------------
+# Verificación temprana de compatibilidad con render_html.py
+# ---------------------------------------------------------------------------
+def verify_render_html_signature() -> None:
+    sig = inspect.signature(build_scene_html)
+    required_kw = ("scene_index", "scene_count")
+    missing = [k for k in required_kw if k not in sig.parameters]
+    if missing:
+        raise RuntimeError(
+            "Tu archivo render_html.py en GitHub sigue siendo la versión vieja "
+            f"(faltan los parámetros {', '.join(missing)} en build_scene_html). "
+            "Actualiza render_html.py en tu repo antes de volver a correr."
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -376,7 +400,7 @@ def call_gemini(
                     last_err = RuntimeError(f"HTTP {resp.status_code}: {resp.text[:350]}")
                     continue
                 if resp.status_code == 400 and local_schema and attempt == 1:
-                    print(f"[WARN] responseSchema rechazado por {model}, reintentando solo con JSON mode...")
+                    print(f"[WARN] responseSchema rechazado por {model} ({resp.text[:220]}), reintentando solo con JSON mode...")
                     gen_cfg.pop("responseSchema", None)
                     body["generationConfig"] = gen_cfg
                     local_schema = None
@@ -467,24 +491,55 @@ def sanitize_id(raw_id: str, fallback: str) -> str:
     return slug[:40] or fallback
 
 
-def _normalize_plan_refs(plan: Dict[str, Any]) -> Dict[str, Any]:
+def _extract_asset_lists(plan: Dict[str, Any]) -> None:
+    """Rescata escenarios/personajes/objetos si el modelo los anidó en 'assets' o usó alias."""
+    nested = plan.get("assets") if isinstance(plan.get("assets"), dict) else {}
+
+    def pick(keys: List[str]) -> List[Dict[str, Any]]:
+        for k in keys:
+            val = plan.get(k)
+            if isinstance(val, list) and val:
+                return val
+        for k in keys:
+            val = nested.get(k)
+            if isinstance(val, list) and val:
+                return val
+        return []
+
+    if not (isinstance(plan.get("escenarios"), list) and plan["escenarios"]):
+        plan["escenarios"] = pick(["escenarios", "fondos", "backgrounds", "scenes_bg"])
+    if not (isinstance(plan.get("personajes"), list) and plan["personajes"]):
+        plan["personajes"] = pick(["personajes", "characters"])
+    if not (isinstance(plan.get("objetos"), list) and plan["objetos"]):
+        plan["objetos"] = pick(["objetos", "utileria", "props", "objects"])
+
+
+def _normalize_plan_refs(plan: Dict[str, Any], filter_orphans: bool = True) -> Dict[str, Any]:
+    _extract_asset_lists(plan)
+
     esc_map: Dict[str, Dict[str, Any]] = {}
     for i, e in enumerate(plan.get("escenarios") or []):
-        eid = sanitize_id(e.get("id"), f"esc_{i+1}")
+        if not isinstance(e, dict):
+            continue
+        eid = sanitize_id(e.get("id") or e.get("nombre"), f"esc_{i+1}")
         e["id"] = eid
         esc_map[eid] = e
     plan["escenarios"] = list(esc_map.values())
 
     char_map: Dict[str, Dict[str, Any]] = {}
     for i, c in enumerate(plan.get("personajes") or []):
-        cid = sanitize_id(c.get("id"), f"char_{i+1}")
+        if not isinstance(c, dict):
+            continue
+        cid = sanitize_id(c.get("id") or c.get("nombre"), f"char_{i+1}")
         c["id"] = cid
         char_map[cid] = c
     plan["personajes"] = list(char_map.values())
 
     obj_map: Dict[str, Dict[str, Any]] = {}
     for i, o in enumerate(plan.get("objetos") or []):
-        oid = sanitize_id(o.get("id"), f"obj_{i+1}")
+        if not isinstance(o, dict):
+            continue
+        oid = sanitize_id(o.get("id") or o.get("nombre"), f"obj_{i+1}")
         o["id"] = oid
         obj_map[oid] = o
     plan["objetos"] = list(obj_map.values())
@@ -492,55 +547,171 @@ def _normalize_plan_refs(plan: Dict[str, Any]) -> Dict[str, Any]:
     first_esc = next(iter(esc_map.keys()), "")
     for idx, sc in enumerate(plan.get("escenas") or []):
         sc["id"] = sanitize_id(sc.get("id"), f"escena_{idx+1}")
-        eid = sanitize_id(sc.get("escenario_id"), first_esc)
-        sc["escenario_id"] = eid if eid in esc_map else first_esc
-        sc["personajes_en_escena"] = [
-            {**p, "id": sanitize_id(p.get("id"), "")}
-            for p in (sc.get("personajes_en_escena") or [])
-            if sanitize_id(p.get("id"), "") in char_map
-        ]
-        sc["objetos_en_escena"] = [
-            {**o, "id": sanitize_id(o.get("id"), "")}
-            for o in (sc.get("objetos_en_escena") or [])
-            if sanitize_id(o.get("id"), "") in obj_map
-        ]
+        raw_eid = sanitize_id(sc.get("escenario_id"), first_esc)
+        if filter_orphans:
+            sc["escenario_id"] = raw_eid if raw_eid in esc_map else first_esc
+            sc["personajes_en_escena"] = [
+                {**p, "id": sanitize_id(p.get("id"), "")}
+                for p in (sc.get("personajes_en_escena") or [])
+                if isinstance(p, dict) and sanitize_id(p.get("id"), "") in char_map
+            ]
+            sc["objetos_en_escena"] = [
+                {**o, "id": sanitize_id(o.get("id"), "")}
+                for o in (sc.get("objetos_en_escena") or [])
+                if isinstance(o, dict) and sanitize_id(o.get("id"), "") in obj_map
+            ]
+        else:
+            sc["escenario_id"] = raw_eid
+            sc["personajes_en_escena"] = [
+                {**p, "id": sanitize_id(p.get("id"), "")}
+                for p in (sc.get("personajes_en_escena") or [])
+                if isinstance(p, dict) and sanitize_id(p.get("id"), "")
+            ]
+            sc["objetos_en_escena"] = [
+                {**o, "id": sanitize_id(o.get("id"), "")}
+                for o in (sc.get("objetos_en_escena") or [])
+                if isinstance(o, dict) and sanitize_id(o.get("id"), "")
+            ]
     return plan
 
 
 # ---------------------------------------------------------------------------
-# Fase 1: Guion documental (8-9 escenas = ~48-55s) + assets 100% dinámicos
+# Fase 1: Guion documental (8 escenas = ~48-54s) + assets garantizados
 # ---------------------------------------------------------------------------
+def _backfill_missing_assets(plan: Dict[str, Any], tema: str, estilo_desc: str, system_prompt: str) -> Dict[str, Any]:
+    """Si Gemini dejó vacíos escenarios/personajes/objetos, los genera con una llamada dedicada."""
+    escenas = plan.get("escenas") or []
+    esc_ids = sorted({str(sc.get("escenario_id") or "") for sc in escenas if sc.get("escenario_id")})
+    char_ids = sorted({str(p.get("id") or "") for sc in escenas for p in (sc.get("personajes_en_escena") or []) if p.get("id")})
+    obj_ids = sorted({str(o.get("id") or "") for sc in escenas for o in (sc.get("objetos_en_escena") or []) if o.get("id")})
+
+    resumen_escenas = [
+        {
+            "id": sc.get("id"),
+            "titulo": sc.get("titulo_escena"),
+            "escenario_id": sc.get("escenario_id"),
+            "narracion": sc.get("narracion"),
+            "personajes_ids": [p.get("id") for p in (sc.get("personajes_en_escena") or [])],
+            "objetos_ids": [o.get("id") for o in (sc.get("objetos_en_escena") or [])],
+        }
+        for sc in escenas
+    ]
+
+    prompt = f"""Devuelve SOLO un JSON con los catálogos visuales completos para estas escenas.
+
+TEMA: {tema}
+ESTILO: {estilo_desc}
+
+IDS YA REFERENCIADOS EN ESCENAS (INCLÚYELOS TODOS; si alguna lista está vacía, INVENTA los adecuados para el tema):
+- escenario_ids: {esc_ids}
+- personaje_ids: {char_ids}
+- objeto_ids: {obj_ids}
+
+ESCENAS:
+{json.dumps(resumen_escenas, ensure_ascii=False)}
+
+REQUISITOS OBLIGATORIOS:
+- "escenarios": mínimo 3 elementos (con id, nombre, descripcion_visual, iluminacion).
+- "personajes": mínimo 2 elementos (con id, nombre, tipo ["humanoide"|"no_humanoide"], apariencia, vestimenta, colores_clave).
+- "objetos": mínimo 6 elementos (con id, nombre, descripcion_visual, colores_clave) — incluye TODO objeto concreto que mencione cada narración (ej. monedas, mapa dividido, corona, espada, balón, trofeo, etc.).
+- Devuelve SOLO JSON válido."""
+
+    raw = call_gemini(
+        prompt=prompt,
+        system_instruction=system_prompt,
+        json_mode=True,
+        schema=ASSETS_ONLY_SCHEMA,
+        temperature=0.55,
+        max_tokens=4096,
+    )
+    assets_data = parse_json_with_repair(raw)
+    if not plan.get("escenarios") and assets_data.get("escenarios"):
+        plan["escenarios"] = assets_data["escenarios"]
+    if not plan.get("personajes") and assets_data.get("personajes"):
+        plan["personajes"] = assets_data["personajes"]
+    if not plan.get("objetos") and assets_data.get("objetos"):
+        plan["objetos"] = assets_data["objetos"]
+
+    char_list = [sanitize_id(c.get("id") or c.get("nombre"), f"char_{i+1}") for i, c in enumerate(plan.get("personajes") or []) if isinstance(c, dict)]
+    obj_list = [sanitize_id(o.get("id") or o.get("nombre"), f"obj_{i+1}") for i, o in enumerate(plan.get("objetos") or []) if isinstance(o, dict)]
+    esc_list = [sanitize_id(e.get("id") or e.get("nombre"), f"esc_{i+1}") for i, e in enumerate(plan.get("escenarios") or []) if isinstance(e, dict)]
+
+    for idx, sc in enumerate(escenas):
+        if not sc.get("escenario_id") and esc_list:
+            sc["escenario_id"] = esc_list[idx % len(esc_list)]
+        if not sc.get("personajes_en_escena") and char_list:
+            sc["personajes_en_escena"] = [{
+                "id": char_list[idx % len(char_list)],
+                "x": 34 if idx % 2 == 0 else 66,
+                "y": 80,
+                "escala": 1.0,
+                "voltear": False,
+                "accion": "solemne" if idx >= len(escenas) - 2 else "explicar",
+                "z_capa": "medio",
+            }]
+        if not sc.get("objetos_en_escena") and obj_list:
+            sc["objetos_en_escena"] = [{
+                "id": obj_list[idx % len(obj_list)],
+                "x": 68 if idx % 2 == 0 else 32,
+                "y": 46,
+                "escala": 1.05,
+                "rotacion": 0,
+                "animacion": "pop_in",
+                "z_capa": "medio",
+                "etiqueta": "",
+            }]
+
+    return _normalize_plan_refs(plan, filter_orphans=True)
+
+
 def generate_plan(tema: str, estilo_desc: str) -> Dict[str, Any]:
     system_prompt = (
         "Eres director creativo y guionista de YouTube Shorts documentales en español impecable. "
         "ORTOGRAFÍA OBLIGATORIA: usa siempre TODAS las tildes y la letra 'ñ' en cada campo "
         "(titulo, titulo_corto, narracion, texto_clave, dato_valor, dato_etiqueta, etiqueta). "
         "Ejemplos: 'año' (NUNCA 'ano'), 'caída', 'corrupción', 'economía', 'colapsó', 'más', 'invasión', 'presión'. "
-        "VARIEDAD DINÁMICA TOTAL: jamás uses plantillas fijas; inventa exactamente los escenarios, personajes y objetos "
-        "reales que exige la historia (ej. Cristiano Ronaldo -> estadio, camiseta #7, balón, Champions, botas; "
-        "Imperio Romano -> Foro, Senado, monedas de plata/denarios, mapa del imperio dividido, corona de laurel, espada gladius, muralla)."
+        "VARIEDAD DINÁMICA TOTAL: jamás uses plantillas fijas ni dejes listas vacías; SIEMPRE llena "
+        "'escenarios', 'personajes', 'objetos' y 'escenas' con elementos reales de ESTA historia."
     )
-    prompt = f"""Crea el plan completo en JSON para un YouTube Short documental vertical (1080x1920) de **48 a 55 segundos**.
+    prompt = f"""Crea el plan completo en JSON para un YouTube Short documental vertical (1080x1920) de **48 a 54 segundos**.
 
 TEMA: {tema}
 ESTILO VISUAL: {estilo_desc}
 
+ESTRUCTURA EXACTA OBLIGATORIA (NINGUNA LISTA PUEDE IR VACÍA):
+{{
+  "titulo": "...",
+  "titulo_corto": "2-4 PALABRAS",
+  "descripcion": "...",
+  "tags": ["..."],
+  "paleta": {{"fondo_oscuro": "#...", "fondo_claro": "#...", "primario": "#...", "secundario": "#...", "acento": "#..."}},
+  "escenarios": [{{"id": "...", "nombre": "...", "descripcion_visual": "...", "iluminacion": "..."}}],
+  "personajes": [{{"id": "...", "nombre": "...", "tipo": "humanoide", "apariencia": "...", "vestimenta": "...", "colores_clave": ["#..."]}}],
+  "objetos": [{{"id": "...", "nombre": "...", "descripcion_visual": "...", "colores_clave": ["#..."]}}],
+  "escenas": [{{
+    "id": "escena_1", "titulo_escena": "...", "escenario_id": "...", "narracion": "...",
+    "texto_clave": "2-4 PALABRAS", "dato_valor": "...", "dato_etiqueta": "...",
+    "ambiente": "dia|noche|atardecer|interior|dramatico|neon|estadio", "transicion": "corte|fade|flash|zoom",
+    "camara": {{"zoom_inicio": 1.0, "zoom_fin": 1.07, "pan_x_inicio": -8, "pan_x_fin": 8, "pan_y_inicio": 0, "pan_y_fin": -10, "sacudida": 0}},
+    "personajes_en_escena": [{{"id": "...", "x": 34, "y": 80, "escala": 1.0, "voltear": false, "accion": "hablar", "z_capa": "medio"}}],
+    "objetos_en_escena": [{{"id": "...", "x": 70, "y": 46, "escala": 1.05, "rotacion": 0, "animacion": "pop_in", "z_capa": "medio", "etiqueta": ""}}]
+  }}]
+}}
+
 REGLAS OBLIGATORIAS:
-1. **CANTIDAD Y DURACIÓN**: Genera EXACTAMENTE **8 o 9 escenas**. Cada escena lleva entre **17 y 23 palabras** en "narracion" (total ~155 a 185 palabras para llegar a 48–55 segundos reales de voz).
-2. **ASSETS DINÁMICOS SIN LÍMITE ARTIFICIAL**: Crea los escenarios (3 a 6), personajes (1 a 4) y objetos (6 a 14) específicos de ESTA historia.
-3. **COHERENCIA VISUAL ESTRICTA**: Cada elemento concreto mencionado en la narración de una escena debe verse en pantalla (ej. si dice "monedas", incluye el objeto moneda en esa escena; si dice "el imperio se dividió en dos", incluye mapa dividido o dos mitades; si dice "Cristiano chutó el balón", incluye el balón y CR7 con camiseta #7).
-4. **COHERENCIA EMOCIONAL**: En escenas tristes, de crisis, caída, derrota o cierre solemne, PROHIBIDO usar "celebrar" o "saltar". Usa "solemne", "triste", "pensar", "tension", "hablar", "explicar" o "senalar".
-5. **COMPOSICIÓN LIMPIA (SIN AMONTONAR)**:
-   - Personajes: x entre 22 y 78, y entre 75 y 83 (pies apoyados en el suelo), escala 0.85 a 1.15.
-   - Objetos: x entre 18 y 82, y entre 34 y 60 (en el área media/superior, NUNCA tapando la entrepierna/pies de un personaje), escala 0.80 a 1.35, rotación entre -12 y 12.
-   - Si usas "animacion": "girar" o "lanzar_arco", deja "etiqueta": "".
-   - Máximo 1 o 2 personajes y 1 a 3 objetos por escena para que se vea limpio y cinematográfico.
-6. **HUD DOCUMENTAL**:
-   - "titulo_corto": 2 a 4 palabras para la esquina superior izquierda.
-   - "texto_clave": título breve de la etapa (2 a 4 palabras) para el banner superior amarillo.
-   - "dato_valor" y "dato_etiqueta": incluye dato real/clave en al menos 5 de las 8-9 escenas (ej. "476 d.C." / "CAÍDA DE OCCIDENTE", "2 MITADES" / "IMPERIO DIVIDIDO", "500+" / "AÑOS DE IMPERIO"). En las demás deja "".
-7. **PALETA**: Fondo oscuro/claro contrastado y colores ricos acordes al tema (el amarillo #FFD60A lo gestiona el HUD automáticamente).
-8. Devuelve SOLO JSON válido."""
+1. **CANTIDAD Y DURACIÓN**: EXACTAMENTE **8 escenas**, con **14 a 18 palabras** en "narracion" cada una (total **115 a 145 palabras** -> ~48–54 segundos reales con voz).
+2. **ASSETS DINÁMICOS OBLIGATORIOS**:
+   - "escenarios": entre **3 y 5** lugares únicos del tema.
+   - "personajes": entre **2 y 3** personajes específicos del tema.
+   - "objetos": entre **6 y 12** objetos concretos que menciona la narración (NO dejes esta lista vacía).
+3. **COHERENCIA VISUAL ESTRICTA**: Cada elemento mencionado en la narración debe aparecer en esa escena (ej. si dice "monedas", pon la moneda en `objetos_en_escena`; si dice "balón", pon el balón).
+4. **COHERENCIA EMOCIONAL**: En escenas tristes, de crisis, caída o cierre solemne, PROHIBIDO usar "celebrar" o "saltar". Usa "solemne", "triste", "pensar", "tension", "hablar", "explicar" o "senalar".
+5. **COMPOSICIÓN LIMPIA**:
+   - Personajes: x entre 22 y 78, y entre 75 y 83, escala 0.85 a 1.15.
+   - Objetos: x entre 18 y 82, y entre 34 y 58, escala 0.80 a 1.30, rotación entre -12 y 12.
+   - Si "animacion" es "girar" o "lanzar_arco", deja "etiqueta": "".
+6. **HUD DOCUMENTAL**: Incluye `dato_valor` y `dato_etiqueta` en al menos 5 escenas (ej. "476 d.C." / "CAÍDA DE OCCIDENTE").
+7. Devuelve SOLO JSON válido."""
 
     raw = call_gemini(
         prompt=prompt,
@@ -550,17 +721,17 @@ REGLAS OBLIGATORIAS:
         temperature=0.72,
         max_tokens=8192,
     )
-    plan = _normalize_plan_refs(parse_json_with_repair(raw))
+    plan = _normalize_plan_refs(parse_json_with_repair(raw), filter_orphans=False)
 
     escenas = plan.get("escenas") or []
     total_words = sum(len(str(sc.get("narracion") or "").split()) for sc in escenas)
-    if len(escenas) < 8 or total_words < 130:
-        print(f"[WARN] Plan corto ({len(escenas)} escenas, {total_words} palabras). Solicitando expansión a 8-9 escenas...")
+    if len(escenas) < 8 or total_words < 105:
+        print(f"[WARN] Plan corto ({len(escenas)} escenas, {total_words} palabras). Expandiendo a 8 escenas...")
         expand_prompt = (
-            f"Este plan quedó demasiado corto ({len(escenas)} escenas, {total_words} palabras). "
-            f"Expándelo para que tenga EXACTAMENTE **9 escenas** y **160 a 185 palabras** totales en narración "
-            f"(17 a 22 palabras por escena) manteniendo todos los assets, añadiendo los objetos faltantes que mencione la narración, "
-            f"respetando tildes y 'ñ' ('año', nunca 'ano'), y añadiendo dato_valor/dato_etiqueta donde sume valor documental.\n\n"
+            f"Este plan quedó corto ({len(escenas)} escenas, {total_words} palabras). "
+            f"Devuelve el plan completo con EXACTAMENTE **8 escenas** y **120 a 145 palabras** totales en narración "
+            f"(15 a 18 palabras por escena), manteniendo y completando 'escenarios' (3-5), 'personajes' (2-3) y 'objetos' (6-12), "
+            f"y respetando todas las tildes y 'ñ' ('año', nunca 'ano').\n\n"
             f"PLAN ACTUAL:\n{json.dumps(plan, ensure_ascii=False)}"
         )
         raw2 = call_gemini(
@@ -568,15 +739,27 @@ REGLAS OBLIGATORIAS:
             system_instruction=system_prompt,
             json_mode=True,
             schema=PLAN_SCHEMA,
-            temperature=0.65,
+            temperature=0.62,
             max_tokens=8192,
         )
-        plan2 = _normalize_plan_refs(parse_json_with_repair(raw2))
+        plan2 = _normalize_plan_refs(parse_json_with_repair(raw2), filter_orphans=False)
         if len(plan2.get("escenas") or []) >= len(escenas):
             plan = plan2
 
+    # Si los catálogos vinieron vacíos (bug de 0/0/0), rescatarlos con llamada dedicada
+    if not plan.get("escenarios") or not plan.get("personajes") or not plan.get("objetos"):
+        print(
+            f"[WARN] Assets incompletos ({len(plan.get('escenarios') or [])} esc, "
+            f"{len(plan.get('personajes') or [])} chr, {len(plan.get('objetos') or [])} obj). Generando catálogos..."
+        )
+        plan = _backfill_missing_assets(plan, tema, estilo_desc, system_prompt)
+    else:
+        plan = _normalize_plan_refs(plan, filter_orphans=True)
+
     if not plan.get("escenas"):
         raise RuntimeError("El plan generado no contiene escenas.")
+    if not plan.get("escenarios"):
+        raise RuntimeError("El plan no devolvió ningún escenario ni siquiera tras reintento de catálogo.")
     return plan
 
 
@@ -628,7 +811,6 @@ def sanitize_and_scope_svg(
 
     svg = _normalize_root_svg(svg, viewbox=viewbox, preserve_aspect=preserve_aspect, allow_overflow=allow_overflow)
 
-    # Prefijar ids y referencias url(#...) / href="#..."
     raw_ids = sorted(set(re.findall(r'\bid\s*=\s*["\']([^"\']+)["\']', svg)), key=len, reverse=True)
     id_map = {old: f"{prefix}__{old}" for old in raw_ids if not old.startswith(f"{prefix}__")}
 
@@ -647,7 +829,6 @@ def sanitize_and_scope_svg(
     except ET.ParseError as exc:
         return None, f"XML inválido: {exc}"
 
-    # Chequeo mínimo de riqueza visual (evita SVGs vacíos o pobres)
     shape_tags = {"path", "rect", "circle", "ellipse", "polygon", "polyline", "line"}
     shape_count = sum(1 for el in root.iter() if el.tag.split("}")[-1].lower() in shape_tags)
     min_shapes = 8 if kind in ("escenario", "personaje") else 5
@@ -825,10 +1006,7 @@ def generate_all_assets_svg(plan: Dict[str, Any], estilo_desc: str) -> Dict[str,
             f"REQUISITOS:\n"
             f"- viewBox=\"0 0 260 260\", centrado en (130, 130) ocupando ~76% del lienzo.\n"
             f"- Fondo 100% transparente (NO dibujes fondo cuadrado).\n"
-            f"- Contornos limpios (#111827, stroke-width 5 a 7), sombreado y brillos. "
-            f"Detalles reales y fieles (ej. moneda: canto dorado/plateado, perfil/grabado central, brillo; "
-            f"balón: pentágonos negros bien trazados; camiseta #7: cuello, mangas y número '7' nítido; "
-            f"corona de laurel: hojas ordenadas en arco simétrico)."
+            f"- Contornos limpios (#111827, stroke-width 5 a 7), sombreado y brillos."
         )
         tasks.append(("objetos", oid, prompt, obj.get("nombre", oid), colores, "0 0 260 260", "xMidYMid meet", True))
 
@@ -908,7 +1086,6 @@ def _align_word_timings(orig_text: str, raw_events: List[Dict[str, Any]], speech
         return []
     if not raw_events:
         return _distribute_words_fallback(orig_text, speech_duration)
-    # Si coincide en cantidad, conservamos ortografía/tildes exactas de orig_words
     if len(raw_events) == len(orig_words):
         return [
             {"word": orig_words[i], "start": raw_events[i]["start"], "end": raw_events[i]["end"]}
@@ -957,7 +1134,7 @@ def synthesize_scene_audio(text: str, idx: int) -> Tuple[Path, float, List[Dict[
 
 
 # ---------------------------------------------------------------------------
-# Fase 4: Concatenación maestra (video copy + WAV -> un solo AAC + loudnorm)
+# Fase 4: Concatenación maestra
 # ---------------------------------------------------------------------------
 def build_final_mp4(scene_mp4s: List[Path], scene_wavs: List[Path], out_mp4: Path) -> None:
     vid_list = OUT_DIR / "concat_video.txt"
@@ -1087,6 +1264,9 @@ def main() -> None:
     if not TEMA:
         raise RuntimeError("La variable TEMA es obligatoria.")
 
+    # Verificación instantánea antes de gastar llamadas a Gemini
+    verify_render_html_signature()
+
     for d in (OUT_DIR, DEBUG_DIR, AUDIO_DIR, VIDEO_DIR):
         d.mkdir(parents=True, exist_ok=True)
 
@@ -1094,7 +1274,7 @@ def main() -> None:
     tg_notify(
         f"🎬 Generando Short sobre:\n{TEMA}\nEstilo solicitado: {ESTILO}\n"
         f"Modelo plan: {GEMINI_MODEL} | SVG: {GEMINI_SVG_MODEL}\n\n"
-        f"Fase 1/4: Guion (8-9 escenas) y assets dinámicos..."
+        f"Fase 1/4: Guion (8 escenas) y assets dinámicos..."
     )
     plan = generate_plan(TEMA, estilo_desc)
     (DEBUG_DIR / "plan.json").write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding="utf-8")
