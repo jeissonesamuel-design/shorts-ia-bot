@@ -1,57 +1,98 @@
-name: render
+name: Renderizar Short IA
 
 on:
   workflow_dispatch:
     inputs:
       chat_id:
-        description: "Chat ID de Telegram"
-        required: false
-        default: ""
+        description: "ID del chat de Telegram destino"
+        required: true
+        type: string
       tema:
-        description: "Tema del Short"
-        required: false
-        default: ""
+        description: "Tema o historia del Short"
+        required: true
+        type: string
       estilo:
-        description: "Estilo del Short"
+        description: "Estilo visual"
         required: false
-        default: ""
+        default: "2D vectorial cinematografico"
+        type: string
       subir_yt:
-        description: "Subir a YouTube (true/false)"
+        description: "Subir tambien a YouTube (true/false)"
         required: false
         default: "false"
+        type: string
+
+concurrency:
+  group: short-render-${{ github.run_id }}
+  cancel-in-progress: false
 
 jobs:
-  build:
+  build_short:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
+
     steps:
-      - name: Descargar repositorio
+      - name: Clonar repositorio
         uses: actions/checkout@v4
 
-      - name: Instalar Python 3.11
+      - name: Configurar Python 3.11
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+          cache: "pip"
 
-      - name: Instalar FFmpeg y dependencias
+      - name: Instalar FFmpeg y fuentes del sistema
         run: |
           sudo apt-get update
-          sudo apt-get install -y ffmpeg
+          sudo apt-get install -y --no-install-recommends ffmpeg fonts-noto-core fonts-liberation fonts-dejavu-core
+
+      - name: Instalar dependencias Python
+        run: |
           pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Instalar Chromium para Playwright
-        run: playwright install chromium --with-deps
+      - name: Instalar Chromium de Playwright
+        run: |
+          playwright install chromium
+          playwright install-deps chromium
 
-      - name: Generar y enviar Short Full HD
+      - name: Generar y enviar Short
         env:
+          CHAT_ID: ${{ github.event.inputs.chat_id }}
+          TEMA: ${{ github.event.inputs.tema }}
+          ESTILO: ${{ github.event.inputs.estilo }}
+          SUBIR_YT: ${{ github.event.inputs.subir_yt }}
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          WATERMARK_TEXT: ${{ secrets.WATERMARK_TEXT }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-2.5-flash' }}
+          GEMINI_FALLBACK_MODEL: ${{ vars.GEMINI_FALLBACK_MODEL || '' }}
+          TTS_VOICE: ${{ vars.TTS_VOICE || 'es-MX-JorgeNeural' }}
+          TTS_RATE: ${{ vars.TTS_RATE || '+8%' }}
+          FPS: ${{ vars.FPS || '30' }}
+          CAPTURE_FORMAT: ${{ vars.CAPTURE_FORMAT || 'jpeg' }}
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
           YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
-          INPUT_CHAT_ID: ${{ inputs.chat_id }}
-          INPUT_TEMA: ${{ inputs.tema }}
-          INPUT_ESTILO: ${{ inputs.estilo }}
-          INPUT_SUBIR_YT: ${{ inputs.subir_yt }}
-        run: python -u generar_short.py
+        run: python generar_short.py
+
+      - name: Subir video y debug (SVGs / HTMLs / plan.json)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: short-${{ github.run_number }}
+          path: |
+            salida/short_final.mp4
+            salida/debug/
+          retention-days: 5
+          if-no-files-found: ignore
+
+      - name: Avisar a Telegram si fallo el workflow antes de Python
+        if: failure()
+        env:
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          CHAT_ID: ${{ github.event.inputs.chat_id }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          curl -sS -X POST "https://api.telegram.org/bot${BOT_TOKEN}/sendMessage" \
+            -d chat_id="${CHAT_ID}" \
+            -d text="⚠️ El workflow fallo. Revisa el log aqui: ${RUN_URL}" || true
