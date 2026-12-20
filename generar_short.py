@@ -1,1112 +1,1092 @@
-"""
-generar_short.py
-Orquestador completo v3 para GitHub Actions + Telegram:
-1) Genera guion variable con bucle, nombre explicito del tema y biblia visual (responseSchema + reparacion JSON).
-2) Sintetiza TODO el guion en una sola llamada con edge-tts + WordBoundary.
-3) Elimina aire muerto con silencedetect + concat + atempo + EQ + compresion + loudnorm y remapea timestamps.
-4) Restaura puntuacion desde texto_tts, compacta cifras grandes (21M / 100M) y corta subtitulos por frase/pausa.
-5) Genera UN asset base reutilizable del protagonista (<g id="protagonista-base">) y lo inyecta en cada escena SVG.
-6) Renderiza 1080x1920 con Playwright (render_html.py) y envia el MP4 a Telegram.
-"""
-
-from __future__ import annotations
-
 import asyncio
+import html
 import json
 import os
 import re
 import subprocess
 import sys
-import tempfile
 import time
-import unicodedata
+import xml.etree.ElementTree as ET
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
-from typing import Any
+from typing import Any, Dict, List, Optional, Tuple
 
 import edge_tts
 import requests
+from playwright.sync_api import sync_playwright
 
-from render_html import (
-    BIOMAS_VALIDOS,
-    grabar_escenas_batch,
-    limpiar_fragmento_protagonista,
-)
+from render_html import build_scene_html, render_scene_video
 
-GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
-BOT_TOKEN = os.environ.get("BOT_TOKEN", "").strip()
-CHAT_ID = (os.environ.get("INPUT_CHAT_ID") or os.environ.get("CHAT_ID") or "").strip()
 
-MODELOS_GEMINI = [
-    m.strip()
-    for m in os.environ.get("GEMINI_MODELS", "gemini-3.8-flash,gemini-3.5-flash-lite").split(",")
-    if m.strip()
-]
-GEMINI_ENDPOINT_TMPL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+# ---------------------------------------------------------------------------
+# Configuracion por variables de entorno / GitHub Secrets
+# ---------------------------------------------------------------------------
+TEMA = os.getenv("TEMA", "").strip()
+ESTILO = os.getenv("ESTILO", "2D vectorial cinematografico").strip()
+CHAT_ID = os.getenv("CHAT_ID", "").strip()
+SUBIR_YT = os.getenv("SUBIR_YT", "false").strip().lower() in ("1", "true", "yes", "si")
 
-VOZ_TTS = os.environ.get("VOZ_TTS", "es-MX-JorgeNeural").strip()
-RATE_TTS = os.environ.get("RATE_TTS", "+18%").strip()
-PITCH_TTS = os.environ.get("PITCH_TTS", "+0Hz").strip()
-ATEMPO_TTS = float(os.environ.get("ATEMPO_TTS", "1.10"))
-FPS = int(os.environ.get("VIDEO_FPS", "30"))
-MIN_SILENCIO_CORTE = float(os.environ.get("MIN_SILENCIO_CORTE", "0.22"))
-UMBRAL_SILENCIO_DB = os.environ.get("UMBRAL_SILENCIO_DB", "-38dB").strip()
+BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
+GEMINI_FALLBACK_MODEL = os.getenv("GEMINI_FALLBACK_MODEL", "").strip()
 
-# Esquema OpenAPI 3.0 para structured output en Gemini (evita JSON roto).
-ESQUEMA_GUION_JSON: dict[str, Any] = {
+TTS_VOICE = os.getenv("TTS_VOICE", "es-MX-JorgeNeural").strip() or "es-MX-JorgeNeural"
+TTS_RATE = os.getenv("TTS_RATE", "+8%").strip() or "+8%"
+FPS = max(15, min(60, int(os.getenv("FPS", "30"))))
+WIDTH = int(os.getenv("WIDTH", "1080"))
+HEIGHT = int(os.getenv("HEIGHT", "1920"))
+CAPTURE_FORMAT = os.getenv("CAPTURE_FORMAT", "jpeg").strip().lower()
+SCENE_TAIL_SEC = float(os.getenv("SCENE_TAIL_SEC", "0.22"))
+MAX_SVG_WORKERS = max(1, min(3, int(os.getenv("MAX_SVG_WORKERS", "2"))))
+
+YT_CLIENT_ID = os.getenv("YT_CLIENT_ID", "").strip()
+YT_CLIENT_SECRET = os.getenv("YT_CLIENT_SECRET", "").strip()
+YT_REFRESH_TOKEN = os.getenv("YT_REFRESH_TOKEN", "").strip()
+
+OUT_DIR = Path("salida")
+DEBUG_DIR = OUT_DIR / "debug"
+AUDIO_DIR = OUT_DIR / "audio"
+VIDEO_DIR = OUT_DIR / "video_scenes"
+
+
+# ---------------------------------------------------------------------------
+# Schema dinamico (sin limites hardcodeados de escenarios u objetos)
+# ---------------------------------------------------------------------------
+PLAN_SCHEMA: Dict[str, Any] = {
     "type": "OBJECT",
+    "required": [
+        "titulo",
+        "descripcion",
+        "tags",
+        "paleta",
+        "escenarios",
+        "personajes",
+        "objetos",
+        "escenas",
+    ],
     "properties": {
-        "titulo_video": {"type": "STRING"},
-        "descripcion_redes": {"type": "STRING"},
-        "texto_tts": {"type": "STRING"},
-        "mapa_digitos": {
-            "type": "ARRAY",
-            "items": {
-                "type": "OBJECT",
-                "properties": {
-                    "escrito": {"type": "STRING"},
-                    "digito": {"type": "STRING"},
-                },
-                "required": ["escrito", "digito"],
+        "titulo": {"type": "STRING", "description": "Titulo viral para YouTube Shorts (max 90 chars)."},
+        "descripcion": {"type": "STRING", "description": "Descripcion breve en espanol con hashtags."},
+        "tags": {"type": "ARRAY", "items": {"type": "STRING"}},
+        "paleta": {
+            "type": "OBJECT",
+            "required": ["fondo_oscuro", "fondo_claro", "primario", "secundario", "acento", "texto"],
+            "properties": {
+                "fondo_oscuro": {"type": "STRING"},
+                "fondo_claro": {"type": "STRING"},
+                "primario": {"type": "STRING"},
+                "secundario": {"type": "STRING"},
+                "acento": {"type": "STRING"},
+                "texto": {"type": "STRING"},
             },
         },
-        "biblia_visual": {
-            "type": "OBJECT",
-            "properties": {
-                "protagonista": {"type": "STRING"},
-                "heridas_persistentes": {"type": "STRING"},
-                "epoca": {"type": "STRING", "enum": ["antigua", "moderna"]},
+        "escenarios": {
+            "type": "ARRAY",
+            "description": "Lista dinamica de escenarios unicos disenados especificamente para ESTA historia.",
+            "items": {
+                "type": "OBJECT",
+                "required": ["id", "nombre", "descripcion_visual", "iluminacion"],
+                "properties": {
+                    "id": {"type": "STRING"},
+                    "nombre": {"type": "STRING"},
+                    "descripcion_visual": {"type": "STRING"},
+                    "iluminacion": {"type": "STRING"},
+                },
             },
-            "required": ["protagonista", "heridas_persistentes", "epoca"],
+        },
+        "personajes": {
+            "type": "ARRAY",
+            "description": "Lista dinamica de personajes o criaturas especificas de ESTA historia.",
+            "items": {
+                "type": "OBJECT",
+                "required": ["id", "nombre", "tipo", "apariencia", "vestimenta", "colores_clave"],
+                "properties": {
+                    "id": {"type": "STRING"},
+                    "nombre": {"type": "STRING"},
+                    "tipo": {"type": "STRING", "enum": ["humanoide", "no_humanoide"]},
+                    "apariencia": {"type": "STRING"},
+                    "vestimenta": {"type": "STRING"},
+                    "colores_clave": {"type": "ARRAY", "items": {"type": "STRING"}},
+                },
+            },
+        },
+        "objetos": {
+            "type": "ARRAY",
+            "description": "Lista dinamica de objetos y utileria exactos que necesita ESTA historia.",
+            "items": {
+                "type": "OBJECT",
+                "required": ["id", "nombre", "descripcion_visual", "colores_clave"],
+                "properties": {
+                    "id": {"type": "STRING"},
+                    "nombre": {"type": "STRING"},
+                    "descripcion_visual": {"type": "STRING"},
+                    "colores_clave": {"type": "ARRAY", "items": {"type": "STRING"}},
+                },
+            },
         },
         "escenas": {
             "type": "ARRAY",
+            "description": "Secuencia de escenas (normalmente 6 a 9) que narran un Short de 35 a 55 segundos.",
             "items": {
                 "type": "OBJECT",
+                "required": [
+                    "id",
+                    "escenario_id",
+                    "narracion",
+                    "texto_clave",
+                    "ambiente",
+                    "transicion",
+                    "camara",
+                    "personajes_en_escena",
+                    "objetos_en_escena",
+                ],
                 "properties": {
-                    "id": {"type": "INTEGER"},
-                    "frase_ancla": {"type": "STRING"},
-                    "hud_titulo": {"type": "STRING"},
-                    "bioma": {
+                    "id": {"type": "STRING"},
+                    "escenario_id": {"type": "STRING"},
+                    "narracion": {"type": "STRING"},
+                    "texto_clave": {"type": "STRING"},
+                    "ambiente": {
                         "type": "STRING",
-                        "enum": sorted(BIOMAS_VALIDOS),
+                        "enum": ["dia", "noche", "atardecer", "interior", "dramatico", "neon", "estadio"],
                     },
-                    "usa_protagonista": {"type": "BOOLEAN"},
-                    "alerta": {
+                    "transicion": {"type": "STRING", "enum": ["corte", "fade", "flash", "zoom"]},
+                    "camara": {
                         "type": "OBJECT",
-                        "nullable": True,
+                        "required": ["zoom_inicio", "zoom_fin", "pan_x_inicio", "pan_x_fin", "pan_y_inicio", "pan_y_fin", "sacudida"],
                         "properties": {
-                            "tipo": {"type": "STRING", "enum": ["danger", "success", "info"]},
-                            "texto": {"type": "STRING"},
+                            "zoom_inicio": {"type": "NUMBER"},
+                            "zoom_fin": {"type": "NUMBER"},
+                            "pan_x_inicio": {"type": "NUMBER"},
+                            "pan_x_fin": {"type": "NUMBER"},
+                            "pan_y_inicio": {"type": "NUMBER"},
+                            "pan_y_fin": {"type": "NUMBER"},
+                            "sacudida": {"type": "NUMBER"},
                         },
-                        "required": ["tipo", "texto"],
                     },
-                    "toggle": {
-                        "type": "OBJECT",
-                        "nullable": True,
-                        "properties": {
-                            "label": {"type": "STRING"},
-                            "state": {"type": "BOOLEAN"},
-                        },
-                        "required": ["label", "state"],
-                    },
-                    "barra": {
-                        "type": "OBJECT",
-                        "nullable": True,
-                        "properties": {
-                            "label": {"type": "STRING"},
-                            "from_pct": {"type": "INTEGER"},
-                            "to_pct": {"type": "INTEGER"},
-                            "unidad": {"type": "STRING"},
-                        },
-                        "required": ["label", "from_pct", "to_pct"],
-                    },
-                    "chips": {
+                    "personajes_en_escena": {
                         "type": "ARRAY",
                         "items": {
                             "type": "OBJECT",
+                            "required": ["id", "x", "y", "escala", "voltear", "accion", "z_capa"],
                             "properties": {
-                                "texto": {"type": "STRING"},
-                                "ok": {"type": "BOOLEAN"},
-                                "estado": {"type": "STRING", "enum": ["ok", "fail", "neutral"]},
+                                "id": {"type": "STRING"},
+                                "x": {"type": "NUMBER"},
+                                "y": {"type": "NUMBER"},
+                                "escala": {"type": "NUMBER"},
+                                "voltear": {"type": "BOOLEAN"},
+                                "accion": {
+                                    "type": "STRING",
+                                    "enum": [
+                                        "idle",
+                                        "hablar",
+                                        "explicar",
+                                        "caminar",
+                                        "correr",
+                                        "celebrar",
+                                        "saltar",
+                                        "patear",
+                                        "senalar",
+                                        "pensar",
+                                        "triste",
+                                        "sorpresa",
+                                        "heroico",
+                                    ],
+                                },
+                                "z_capa": {"type": "STRING", "enum": ["detras", "medio", "frente"]},
                             },
-                            "required": ["texto", "ok"],
                         },
                     },
-                    "descripcion_svg": {"type": "STRING"},
+                    "objetos_en_escena": {
+                        "type": "ARRAY",
+                        "items": {
+                            "type": "OBJECT",
+                            "required": ["id", "x", "y", "escala", "rotacion", "animacion", "z_capa", "etiqueta"],
+                            "properties": {
+                                "id": {"type": "STRING"},
+                                "x": {"type": "NUMBER"},
+                                "y": {"type": "NUMBER"},
+                                "escala": {"type": "NUMBER"},
+                                "rotacion": {"type": "NUMBER"},
+                                "animacion": {
+                                    "type": "STRING",
+                                    "enum": [
+                                        "estatico",
+                                        "pop_in",
+                                        "flotar",
+                                        "girar",
+                                        "rebotar",
+                                        "pulsar",
+                                        "sacudir",
+                                        "entrar_izq",
+                                        "entrar_der",
+                                        "subir",
+                                        "lanzar_arco",
+                                        "caer",
+                                    ],
+                                },
+                                "z_capa": {"type": "STRING", "enum": ["detras", "medio", "frente"]},
+                                "etiqueta": {"type": "STRING"},
+                            },
+                        },
+                    },
                 },
-                "required": [
-                    "id",
-                    "frase_ancla",
-                    "hud_titulo",
-                    "bioma",
-                    "usa_protagonista",
-                    "alerta",
-                    "toggle",
-                    "barra",
-                    "chips",
-                    "descripcion_svg",
-                ],
             },
         },
     },
-    "required": [
-        "titulo_video",
-        "descripcion_redes",
-        "texto_tts",
-        "mapa_digitos",
-        "biblia_visual",
-        "escenas",
-    ],
 }
 
-PROMPT_GUION_V3 = """Eres guionista experto en Shorts/Reels/TikTok de storytelling rapido (~215 palabras por minuto) en espanol latino neutro.
-Tema: {tema}
 
-REGLAS OBLIGATORIAS DE GUION:
-1. PROHIBIDO escribir todas las frases del mismo largo. Alterna golpes secos de 4-6 palabras con frases medias o largas de 10-16 palabras.
-2. Prohibido repetir el mismo nombre o sustantivo fuerte en dos oraciones seguidas.
-3. Nombra EXPLICITAMENTE el tema ("{tema}") al menos una vez en la primera mitad del guion (y su nombre anterior o dato clave si aplica). Nunca cuentes toda la historia en clave sin decir de que o quien hablas.
-4. PRECISION DE DATOS: prohibido inventar o mezclar estadisticas (por ejemplo, no atribuyas descargas acumuladas a un solo mes de lanzamiento). Si no estas seguro de una cifra exacta, usa lenguaje preciso sin inventar numeros.
-5. El cierre DEBE conectar en bucle natural con la primera palabra de la primera frase.
-6. En texto_tts escribe TODOS los numeros en letra (ej. "dos mil quince", "diez", "veintiun millones"). En mapa_digitos mapea cada numero a formato CORTO para subtitulos: anios en 4 digitos ("2015"), millones/miles compactos ("21M", "100M", "500K").
-7. Incluye entre 10 y 14 escenas bien distribuidas a lo largo de texto_tts (aprox 140-165 palabras totales).
-8. Nunca uses comillas dobles internas en los textos (usa comillas angulares o simples).
-9. Manten cada descripcion_svg concreta (1 o 2 frases directas, sin inventar UI ni particulas, describiendo objetos literales e inconfundibles).
-
-CAMPOS:
-- biblia_visual.protagonista: Descripcion fija y exacta del protagonista/vehiculo/objeto principal (silueta, colores hex exactos, accesorios unidos al cuerpo, edad si es persona).
-- biblia_visual.heridas_persistentes: Cambios fisicos que se mantienen (o "ninguna").
-- biblia_visual.epoca: "antigua" o "moderna".
-- escenas[].usa_protagonista: true si el protagonista aparece en esa escena; false si solo hay planos, servidores, logos, mapas o graficas.
-- escenas[].frase_ancla: Primeras 4 palabras exactas de esa escena tal como aparecen en texto_tts.
-- escenas[].hud_titulo: UNA sola capsula (max 3 palabras).
-- escenas[].bioma: mar, tormenta, magia, hades, triunfo, traicion, ciudad_antigua, potrero o estadio.
-
-REGLAS DE WIDGETS (usa SOLO si aporta a la escena, MAXIMO UNO por escena; los demas en null o []):
-- SINCRONIA ESTRICTA: cada widget DEBE reflejar UNICAMENTE lo que dice ESA misma escena (prohibido adelantar datos de escenas futuras).
-- alerta: tipo "danger" (colapsos, caidas, crisis, riesgos), "success" (logros, records, victorias) o "info" (datos neutros). NUNCA uses "info" en colapsos ni "danger" en victorias. Max 3 palabras.
-- toggle: SOLO para interruptores conceptuales reales ON/OFF (ej. "ARMAS EXTRAS": false, "AYUDA LOCAL": false, "DISFRAZ": true). NUNCA metas duraciones ni cifras en un toggle (nada de "CINCO MINUTOS: ON").
-- barra: SOLO para magnitudes reales 0-100 (por defecto unidad="%"). Prohibido from_pct == to_pct ni fijarlo en 60. No uses "%" para velocidades en km/h ni millones de jugadores (usa alerta o chips con "120+ KM/H" o "100M+ JUGADORES").
-- chips: maximo 4 chips. Usa estado="neutral" para datos informativos (ej. "5 MIN", "100M+", "0:00"), "ok" solo para aciertos/si, "fail" solo para derrotas/no.
-"""
-
-PLANTILLA_FALLBACK_SIN_SCHEMA = """
-Devuelve UNICAMENTE un objeto JSON valido (sin markdown ni texto extra) con claves:
-titulo_video, descripcion_redes, texto_tts, mapa_digitos (lista de {escrito, digito}),
-biblia_visual ({protagonista, heridas_persistentes, epoca}),
-escenas (lista de {id, frase_ancla, hud_titulo, bioma, usa_protagonista, alerta, toggle, barra, chips, descripcion_svg}).
-"""
-
-PROMPT_PROTAGONISTA_SVG = """Disena UNICO asset vectorial base del protagonista en estilo caricatura plana limpia (trazos oscuros gruesos stroke="#0f172a" stroke-width="8", rellenos solidos sin gradientes ni <image> ni scripts).
-
-Descripcion obligatoria:
-{protagonista}
-
-REGLAS:
-1. Devuelve UNICAMENTE <g id="protagonista-base">...</g> (sin <svg>, sin markdown, sin texto fuera de la etiqueta).
-2. Centra el diseno alrededor del origen (0, 0), ocupando aproximadamente de x=-170 a x=170 y de y=-130 a y=130.
-3. UNION FISICA OBLIGATORIA: todas las piezas (alerones, ruedas, cabina, cabeza, extremidades, casco, capa) deben solaparse o tocarse firmemente al cuerpo/chasis principal. PROHIBIDO dejar piezas flotando separadas.
-4. Usa los colores exactos de la descripcion (no cambies el color principal ni agregues adornos ajenos).
-5. Sin fondos, sin rectangulos contenedores, sin texto.
-"""
-
-PROMPT_ESCENA_SVG_V3 = """Genera UNICAMENTE el elemento <svg viewBox="0 0 1000 880" xmlns="http://www.w3.org/2000/svg">...</svg> en estilo caricatura plana limpia (trazos oscuros gruesos stroke="#0f172a" stroke-width="8", formas nitidas, alto contraste).
-
-IMPORTANTE: Este SVG se monta DIRECTAMENTE dentro de la franja central segura (ancho 1000, alto 880).
-- Ocupa bien el centro (x entre 70 y 930, y entre 60 y 820) con buen tamano y composicion clara.
-- NO dibujes titulo, capsula, alertas, toggles, barras, chips, subtitulos, lluvia, burbujas ni fondo opaco que tape el bioma.
-
-Biblia visual obligatoria:
-{biblia_visual}
-
-Asset reutilizable disponible en <defs>: {tiene_asset_base}
-{instruccion_asset}
-
-Resumen escena anterior (para continuidad):
-{prev_resumen}
-
-Escena actual:
-{escena_json}
-
-REGLAS ANTI-FALLOS VISUALES:
-1. SIN CAJAS: prohibido encerrar personajes, vehiculos, animales, trofeos o armas dentro de rectangulos/tarjetas con borde. Todo va recortado con fondo transparente.
-2. SIN UI NI ZzZ INVENTADOS: prohibido dibujar botones, barras extra o "ZzZ" salvo que la escena sea literalmente dormir.
-3. COHERENCIA DE EPOCA: si epoca="antigua", PROHIBIDO rascacielos o edificios modernos con ventanas iluminadas.
-4. UTILERIA LITERAL E INCONFUNDIBLE: si pide un reloj en cero dibuja un marcador "0:00"; si pide un balon de futbol dibuja un balon blanco y negro (no flechas ni iconos raros); si pide un choque o servidores caidos dibuja racks con humo/rayos; nada de visores VR ni escenas ajenas al tema.
-5. CONTINUIDAD: si usa_protagonista=true y existe #protagonista-base, reutilizalo con <use href="#protagonista-base" transform="translate(X, Y) scale(S) rotate(R)"/> en vez de inventar un cuerpo o carroceria distinta. Si se requiere un cambio menor (ej. barba, disfraz o venda en ojo), dibuja SOLO ese accesorio encima.
-6. Puedes incluir animaciones CSS sutiles (<style> dentro del SVG con @keyframes para balanceo/respiracion/rotacion), siempre sin scripts.
-"""
-
-
-def _normalizar_token(texto: str) -> str:
-    nfkd = unicodedata.normalize("NFKD", texto.lower())
-    sin_tildes = "".join(c for c in nfkd if not unicodedata.combining(c))
-    return re.sub(r"[^a-z0-9]", "", sin_tildes)
-
-
-def _compactar_digito(valor: str) -> str:
-    """Convierte numeros largos como '21 000 000' o '100,000,000' en '21M' / '100M' sin tocar anios."""
-    s = str(valor or "").strip()
-    m_suf = re.search(r"([+%])$", s)
-    suf = m_suf.group(1) if m_suf else ""
-    nucleo = s[:-1].strip() if suf else s
-
-    if re.fullmatch(r"\d{1,3}(?:[\s.,]\d{3})+|\d{5,}", nucleo):
-        limpio = re.sub(r"[\s.,]", "", nucleo)
-        if limpio.isdigit():
-            n = int(limpio)
-            if n >= 1_000_000_000:
-                val = n / 1_000_000_000
-                fmt = f"{int(val)}" if val.is_integer() else f"{val:.1f}".rstrip("0").rstrip(".")
-                return f"{fmt}B{suf}"
-            if n >= 1_000_000:
-                val = n / 1_000_000
-                fmt = f"{int(val)}" if val.is_integer() else f"{val:.1f}".rstrip("0").rstrip(".")
-                return f"{fmt}M{suf}"
-            if n >= 10_000 and n % 1_000 == 0:
-                return f"{n // 1_000}K{suf}"
-    return s
-
-
-def _sanitizar_json_strings(texto: str) -> str:
-    out: list[str] = []
-    in_str = False
-    esc = False
-    escapes_validos = {'"', "\\", "/", "b", "f", "n", "r", "t", "u"}
-
-    for ch in texto:
-        if in_str:
-            if esc:
-                if ch in escapes_validos:
-                    out.append("\\" + ch)
-                else:
-                    out.append(ch)
-                esc = False
-            elif ch == "\\":
-                esc = True
-            elif ch == '"':
-                out.append(ch)
-                in_str = False
-            elif ch == "\n":
-                out.append("\\n")
-            elif ch == "\r":
-                continue
-            elif ch == "\t":
-                out.append("\\t")
-            else:
-                out.append(ch)
-        else:
-            if ch == '"':
-                in_str = True
-            out.append(ch)
-
-    if esc:
-        out.append("\\\\")
-    return "".join(out)
-
-
-def _arreglar_comas_json(texto: str) -> str:
-    s = re.sub(r",\s*([}\]])", r"\1", texto)
-    s = re.sub(r"([}\]])(\s*\n\s*)([{\"])", r"\1,\2\3", s)
-    s = re.sub(
-        r'("(?:\\.|[^"\\])*"|\btrue\b|\bfalse\b|\bnull\b|-?\d+(?:\.\d+)?)'
-        r'(\s*\n\s*)"([a-zA-Z_][\w]*)"\s*:',
-        r'\1,\2"\3":',
-        s,
-    )
-    return s
-
-
-def _extraer_json(texto: str) -> dict[str, Any]:
-    s = (texto or "").lstrip("\ufeff").strip()
-    s = re.sub(r"^```(?:json)?\s*", "", s, flags=re.IGNORECASE)
-    s = re.sub(r"\s*```$", "", s)
-    inicio = s.find("{")
-    fin = s.rfind("}")
-    if inicio != -1 and fin > inicio:
-        s = s[inicio:fin + 1]
-
-    ultimo_error: Exception | None = None
-    candidatos = [
-        ("directo", s),
-        ("strict_false", s),
-        ("sanitizado", _arreglar_comas_json(_sanitizar_json_strings(s))),
-        ("solo_comas", _arreglar_comas_json(s)),
-    ]
-    for modo, cand in candidatos:
-        try:
-            data = json.loads(cand, strict=(modo != "strict_false"))
-            if isinstance(data, dict):
-                if modo != "directo":
-                    print(f"[INFO] JSON reparado automaticamente en modo '{modo}'.")
-                return data
-        except json.JSONDecodeError as e:
-            ultimo_error = e
-
-    raise ultimo_error if ultimo_error else ValueError("No se pudo parsear JSON de Gemini.")
-
-
-def _notificar_telegram(texto: str) -> None:
+# ---------------------------------------------------------------------------
+# Telegram helper
+# ---------------------------------------------------------------------------
+def tg_notify(text: str) -> None:
     if not BOT_TOKEN or not CHAT_ID:
+        print(f"[INFO] {text}")
         return
     try:
         requests.post(
             f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage",
-            json={"chat_id": CHAT_ID, "text": texto},
+            json={"chat_id": CHAT_ID, "text": text[:4000], "disable_web_page_preview": True},
             timeout=20,
         )
-    except Exception as e:
-        print(f"[AVISO] No se pudo enviar mensaje a Telegram: {e}")
+    except Exception as exc:
+        print(f"[WARN] No se pudo enviar mensaje a Telegram: {exc}")
 
 
-def _enviar_video_telegram(video_path: Path, caption: str) -> None:
+def tg_send_video(video_path: Path, caption: str, duration: float) -> None:
     if not BOT_TOKEN or not CHAT_ID:
-        print("[INFO] BOT_TOKEN o CHAT_ID no definidos; se omite envio a Telegram.")
+        print(f"[INFO] Video listo en {video_path} (sin BOT_TOKEN/CHAT_ID).")
         return
-    url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendVideo"
-    with open(video_path, "rb") as vf:
+    with video_path.open("rb") as fh:
         resp = requests.post(
-            url,
+            f"https://api.telegram.org/bot{BOT_TOKEN}/sendVideo",
             data={
                 "chat_id": CHAT_ID,
-                "caption": caption[:1024],
+                "caption": caption[:1000],
                 "supports_streaming": "true",
+                "duration": str(int(round(duration))),
+                "width": str(WIDTH),
+                "height": str(HEIGHT),
             },
-            files={"video": (video_path.name, vf, "video/mp4")},
-            timeout=180,
+            files={"video": (video_path.name, fh, "video/mp4")},
+            timeout=240,
         )
     if not resp.ok:
-        raise RuntimeError(f"Telegram sendVideo fallo ({resp.status_code}): {resp.text[:400]}")
+        raise RuntimeError(f"Error enviando video a Telegram ({resp.status_code}): {resp.text[:500]}")
 
 
-def llamar_gemini(
+# ---------------------------------------------------------------------------
+# Gemini REST + reparacion automatica de JSON
+# ---------------------------------------------------------------------------
+def _extract_gemini_text(payload: Dict[str, Any]) -> str:
+    candidates = payload.get("candidates") or []
+    if not candidates:
+        feedback = payload.get("promptFeedback") or {}
+        raise RuntimeError(f"Gemini no devolvio candidatos. feedback={feedback}")
+    content = candidates[0].get("content") or {}
+    parts = content.get("parts") or []
+    texts = [str(p.get("text", "")) for p in parts if isinstance(p, dict) and p.get("text")]
+    out = "".join(texts).strip()
+    if not out:
+        raise RuntimeError(f"Respuesta vacia de Gemini. finishReason={candidates[0].get('finishReason')}")
+    return out
+
+
+def call_gemini(
     prompt: str,
-    expect_json: bool = False,
-    max_output_tokens: int = 8192,
-    response_schema: dict[str, Any] | None = None,
-    prompt_fallback_sin_schema: str | None = None,
+    system_instruction: str = "",
+    json_mode: bool = False,
+    schema: Optional[Dict[str, Any]] = None,
+    temperature: float = 0.7,
+    max_tokens: int = 8192,
 ) -> str:
     if not GEMINI_API_KEY:
-        raise RuntimeError("Falta la variable de entorno GEMINI_API_KEY.")
+        raise RuntimeError("Falta GEMINI_API_KEY en las variables de entorno.")
 
-    ultimo_error: Exception | None = None
-    for modelo in MODELOS_GEMINI:
-        url = GEMINI_ENDPOINT_TMPL.format(model=modelo)
-        usar_schema = bool(expect_json and response_schema)
-        limite_tokens = max_output_tokens
+    models = [GEMINI_MODEL]
+    if GEMINI_FALLBACK_MODEL and GEMINI_FALLBACK_MODEL not in models:
+        models.append(GEMINI_FALLBACK_MODEL)
 
-        for intento in range(3):
-            prompt_actual = prompt if (usar_schema or not prompt_fallback_sin_schema) else prompt_fallback_sin_schema
-            gen_cfg: dict[str, Any] = {"maxOutputTokens": limite_tokens}
-            if expect_json:
-                gen_cfg["responseMimeType"] = "application/json"
-                if usar_schema and response_schema:
-                    gen_cfg["responseSchema"] = response_schema
+    last_err: Optional[Exception] = None
+    for model in models:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+        gen_cfg: Dict[str, Any] = {
+            "temperature": temperature,
+            "maxOutputTokens": max_tokens,
+        }
+        if json_mode:
+            gen_cfg["responseMimeType"] = "application/json"
+            if schema:
+                gen_cfg["responseSchema"] = schema
 
-            payload = {
-                "contents": [{"role": "user", "parts": [{"text": prompt_actual}]}],
-                "generationConfig": gen_cfg,
-            }
+        body: Dict[str, Any] = {
+            "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+            "generationConfig": gen_cfg,
+        }
+        if system_instruction:
+            body["systemInstruction"] = {"parts": [{"text": system_instruction}]}
 
+        for attempt in range(1, 4):
             try:
                 resp = requests.post(
                     url,
-                    params={"key": GEMINI_API_KEY},
-                    json=payload,
+                    headers={"x-goog-api-key": GEMINI_API_KEY, "Content-Type": "application/json"},
+                    json=body,
                     timeout=120,
                 )
                 if resp.status_code in (429, 500, 502, 503, 504):
-                    espera = 2.5 * (intento + 1)
-                    print(f"[AVISO] {modelo} respondio {resp.status_code}; reintentando en {espera:.1f}s...")
-                    time.sleep(espera)
+                    wait_s = 2.5 * attempt
+                    print(f"[WARN] Gemini {model} HTTP {resp.status_code}, reintentando en {wait_s:.1f}s...")
+                    time.sleep(wait_s)
+                    last_err = RuntimeError(f"HTTP {resp.status_code}: {resp.text[:350]}")
                     continue
-
-                if resp.status_code == 400 and usar_schema:
-                    print(f"[AVISO] {modelo} rechazo responseSchema (HTTP 400); reintentando sin schema...")
-                    ultimo_error = RuntimeError(f"{modelo} HTTP 400 schema: {resp.text[:300]}")
-                    usar_schema = False
+                if resp.status_code == 400 and schema and attempt == 1:
+                    # Algunos modelos/cuotas rechazan responseSchema estricto: reintentar solo con json_mode
+                    print(f"[WARN] responseSchema rechazado por {model}, reintentando sin schema...")
+                    gen_cfg.pop("responseSchema", None)
+                    body["generationConfig"] = gen_cfg
+                    schema = None
                     continue
-
                 if not resp.ok:
-                    ultimo_error = RuntimeError(f"{modelo} HTTP {resp.status_code}: {resp.text[:300]}")
-                    break
-
-                data = resp.json()
-                candidates = data.get("candidates") or []
-                if not candidates:
-                    ultimo_error = RuntimeError(f"{modelo} sin candidates: {str(data)[:300]}")
-                    break
-
-                cand0 = candidates[0]
-                finish_reason = cand0.get("finishReason", "")
-                parts = (cand0.get("content") or {}).get("parts") or []
-                texto = "".join(
-                    p.get("text", "")
-                    for p in parts
-                    if isinstance(p, dict) and not p.get("thought")
-                ).strip()
-
-                if finish_reason == "MAX_TOKENS" and intento < 2:
-                    limite_tokens = min(32768, limite_tokens * 2)
-                    print(f"[AVISO] {modelo} alcanzo MAX_TOKENS; reintentando con {limite_tokens}...")
-                    continue
-
-                if finish_reason in ("SAFETY", "RECITATION", "PROHIBITED_CONTENT"):
-                    ultimo_error = RuntimeError(f"{modelo} detuvo salida por {finish_reason}.")
-                    break
-
-                if texto:
-                    return texto
-                ultimo_error = RuntimeError(f"{modelo} devolvio texto vacio (finishReason={finish_reason}).")
-            except Exception as e:
-                ultimo_error = e
-                time.sleep(2.0 * (intento + 1))
-
-    raise RuntimeError(f"Todos los modelos Gemini fallaron ({MODELOS_GEMINI}): {ultimo_error}")
+                    raise RuntimeError(f"Gemini {model} HTTP {resp.status_code}: {resp.text[:500]}")
+                return _extract_gemini_text(resp.json())
+            except Exception as exc:
+                last_err = exc
+                if attempt < 3:
+                    time.sleep(2.0 * attempt)
+        print(f"[WARN] Agotados reintentos con modelo {model}.")
+    raise RuntimeError(f"Todas las llamadas a Gemini fallaron: {last_err}")
 
 
-def validar_y_normalizar_guion(data: dict[str, Any]) -> dict[str, Any]:
-    texto_tts = str(data.get("texto_tts", "")).strip()
-    if not texto_tts:
-        raise RuntimeError("El guion devuelto por Gemini no contiene texto_tts.")
-
-    biblia = data.get("biblia_visual") if isinstance(data.get("biblia_visual"), dict) else {}
-    epoca = str(biblia.get("epoca", "moderna")).strip().lower()
-    bioma_defecto = "ciudad_antigua" if "antig" in epoca else "estadio"
-
-    mapa_digitos_raw = data.get("mapa_digitos")
-    mapa_digitos: dict[str, str] = {}
-    if isinstance(mapa_digitos_raw, list):
-        for item in mapa_digitos_raw:
-            if isinstance(item, dict):
-                k = str(item.get("escrito", "")).strip().lower()
-                v = _compactar_digito(str(item.get("digito", "")).strip())
-                if k and v:
-                    mapa_digitos[k] = v
-    elif isinstance(mapa_digitos_raw, dict):
-        mapa_digitos = {
-            str(k).strip().lower(): _compactar_digito(str(v).strip())
-            for k, v in mapa_digitos_raw.items()
-            if str(k).strip() and str(v).strip()
-        }
-
-    escenas_out: list[dict[str, Any]] = []
-    for i, esc in enumerate(data.get("escenas") or [], start=1):
-        if not isinstance(esc, dict):
+def _escape_control_chars_in_strings(raw: str) -> str:
+    out: List[str] = []
+    in_str = False
+    escaped = False
+    for ch in raw:
+        if escaped:
+            out.append(ch)
+            escaped = False
             continue
-        titulo_palabras = str(esc.get("hud_titulo", "")).strip().split()[:3]
-        bioma = str(esc.get("bioma", bioma_defecto)).strip().lower()
-        if bioma not in BIOMAS_VALIDOS:
-            bioma = bioma_defecto
-
-        barra = esc.get("barra") if isinstance(esc.get("barra"), dict) else None
-        toggle = esc.get("toggle") if isinstance(esc.get("toggle"), dict) else None
-        chips = esc.get("chips") if isinstance(esc.get("chips"), list) else []
-        alerta = esc.get("alerta") if isinstance(esc.get("alerta"), dict) else None
-
-        if barra and barra.get("label"):
-            fp = max(0, min(100, int(barra.get("from_pct", 0))))
-            tp = max(0, min(100, int(barra.get("to_pct", 100))))
-            if fp == tp:
-                tp = 100 if fp < 50 else 0
-            unidad = str(barra.get("unidad") or "%").strip()[:8] or "%"
-            barra = {
-                "label": str(barra["label"])[:24],
-                "from_pct": fp,
-                "to_pct": tp,
-                "unidad": unidad,
-            }
-            toggle, chips, alerta = None, [], None
-        elif toggle and toggle.get("label"):
-            toggle = {"label": str(toggle["label"])[:22], "state": bool(toggle.get("state", False))}
-            barra, chips, alerta = None, [], None
-        elif chips:
-            chips_limpios = []
-            for ch in chips[:4]:
-                if isinstance(ch, dict):
-                    txt = str(ch.get("texto", "")).strip()[:22]
-                    estado = str(ch.get("estado", "")).strip().lower()
-                    if estado not in ("ok", "fail", "neutral"):
-                        estado = "ok" if ch.get("ok") else "fail"
-                    if txt:
-                        chips_limpios.append({"texto": txt, "ok": estado == "ok", "estado": estado})
-                else:
-                    txt = str(ch).strip()[:22]
-                    if txt:
-                        chips_limpios.append({"texto": txt, "ok": True, "estado": "neutral"})
-            chips = chips_limpios
-            barra, toggle, alerta = None, None, None
-        elif alerta and alerta.get("texto"):
-            tipo = str(alerta.get("tipo", "danger")).lower()
-            if tipo not in ("danger", "success", "info"):
-                tipo = "danger"
-            alerta = {"tipo": tipo, "texto": str(alerta["texto"])[:24]}
-            barra, toggle, chips = None, None, []
-        else:
-            barra, toggle, chips, alerta = None, None, [], None
-
-        escenas_out.append({
-            "id": int(esc.get("id", i)),
-            "frase_ancla": str(esc.get("frase_ancla", "")).strip(),
-            "hud_titulo": " ".join(titulo_palabras).upper(),
-            "bioma": bioma,
-            "usa_protagonista": bool(esc.get("usa_protagonista", True)),
-            "alerta": alerta,
-            "toggle": toggle,
-            "barra": barra,
-            "chips": chips,
-            "descripcion_svg": str(esc.get("descripcion_svg", "")).strip(),
-        })
-
-    if not escenas_out:
-        raise RuntimeError("El guion no contiene escenas validas.")
-
-    return {
-        "titulo_video": str(data.get("titulo_video", "Short")).strip(),
-        "descripcion_redes": str(data.get("descripcion_redes", "")).strip(),
-        "texto_tts": texto_tts,
-        "mapa_digitos": mapa_digitos,
-        "biblia_visual": {
-            "protagonista": str(biblia.get("protagonista", "")),
-            "heridas_persistentes": str(biblia.get("heridas_persistentes", "")),
-            "epoca": "antigua" if "antig" in epoca else "moderna",
-        },
-        "escenas": escenas_out,
-    }
+        if ch == "\\" and in_str:
+            out.append(ch)
+            escaped = True
+            continue
+        if ch == '"':
+            out.append(ch)
+            in_str = not in_str
+            continue
+        if in_str:
+            if ch == "\n":
+                out.append("\\n")
+                continue
+            if ch == "\r":
+                out.append("\\r")
+                continue
+            if ch == "\t":
+                out.append("\\t")
+                continue
+        out.append(ch)
+    return "".join(out)
 
 
-def generar_guion(tema: str, work_dir: Path | None = None) -> dict[str, Any]:
-    prompt_base = PROMPT_GUION_V3.format(tema=tema)
-    prompt_fallback_base = prompt_base + "\n" + PLANTILLA_FALLBACK_SIN_SCHEMA
+def parse_json_with_repair(raw_text: str) -> Dict[str, Any]:
+    cleaned = raw_text.strip()
+    cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\s*```$", "", cleaned)
+    start = cleaned.find("{")
+    end = cleaned.rfind("}")
+    if start != -1 and end > start:
+        cleaned = cleaned[start : end + 1]
 
-    ultimo_error: Exception | None = None
-    ultimo_raw = ""
-
-    for intento in range(3):
-        sufijo_correccion = ""
-        if intento > 0 and ultimo_error is not None:
-            sufijo_correccion = (
-                f"\n\nATENCION (reintento {intento + 1}/3): tu respuesta anterior produjo JSON invalido ({ultimo_error}). "
-                "Asegura comas entre todos los campos y objetos, cero comillas dobles sin escapar dentro de textos "
-                "y descripciones breves."
-            )
-
-        raw = llamar_gemini(
-            prompt_base + sufijo_correccion,
-            expect_json=True,
-            max_output_tokens=16384,
-            response_schema=ESQUEMA_GUION_JSON,
-            prompt_fallback_sin_schema=prompt_fallback_base + sufijo_correccion,
-        )
-        ultimo_raw = raw
-
+    candidates = [
+        cleaned,
+        re.sub(r",\s*([}\]])", r"\1", _escape_control_chars_in_strings(cleaned)),
+    ]
+    last_err: Optional[Exception] = None
+    for cand in candidates:
         try:
-            return validar_y_normalizar_guion(_extraer_json(raw))
-        except Exception as e:
-            ultimo_error = e
-            print(f"[AVISO] Guion invalido en intento {intento + 1}/3: {e}")
-            if intento < 2:
-                time.sleep(1.5)
+            data = json.loads(cand)
+            if isinstance(data, dict):
+                return data
+        except json.JSONDecodeError as exc:
+            last_err = exc
 
-    if work_dir is not None and ultimo_raw:
-        work_dir.mkdir(parents=True, exist_ok=True)
-        err_file = work_dir / "guion_raw_error.txt"
-        err_file.write_text(ultimo_raw, encoding="utf-8")
-        print(f"[DEBUG] Respuesta cruda guardada en: {err_file.resolve()}")
-
-    raise RuntimeError(f"JSON de guion invalido tras 3 intentos: {ultimo_error}")
-
-
-def generar_asset_protagonista(biblia_visual: dict[str, Any]) -> str:
-    """Genera UNA sola vez el grupo vectorial del protagonista para mantener consistencia total."""
-    desc = str(biblia_visual.get("protagonista", "")).strip()
-    if not desc:
-        return ""
-    try:
-        raw = llamar_gemini(
-            PROMPT_PROTAGONISTA_SVG.format(protagonista=desc),
-            expect_json=False,
-            max_output_tokens=4096,
-        )
-        limpio = limpiar_fragmento_protagonista(raw)
-        if limpio:
-            print(f"      Asset protagonista generado ({len(limpio)} chars).")
-        return limpio
-    except Exception as e:
-        print(f"[AVISO] No se pudo generar asset base del protagonista: {e}")
-        return ""
-
-
-def generar_svg_escena(
-    escena: dict[str, Any],
-    biblia_visual: dict[str, Any],
-    prev_resumen: str,
-    protagonista_def: str = "",
-) -> str:
-    usa_protag = bool(escena.get("usa_protagonista", True)) and bool(protagonista_def)
-    if usa_protag:
-        instruccion_asset = (
-            'SI incluye al protagonista usando <use href="#protagonista-base" '
-            'transform="translate(X, Y) scale(S) rotate(R)"/> (puedes ajustar posicion, escala y rotacion; '
-            'no lo redibujes con otra silueta ni otro color). Escala recomendada S entre 0.8 y 1.5.'
-        )
-    else:
-        instruccion_asset = (
-            "Esta escena NO requiere el asset #protagonista-base; enfocate en los objetos/entorno descritos."
-        )
-
-    escena_limpia = {
-        "id": escena["id"],
-        "hud_titulo": escena["hud_titulo"],
-        "bioma": escena["bioma"],
-        "usa_protagonista": usa_protag,
-        "toggle_activo": escena["toggle"],
-        "descripcion_svg": escena["descripcion_svg"],
-    }
-    prompt = PROMPT_ESCENA_SVG_V3.format(
-        biblia_visual=json.dumps(biblia_visual, ensure_ascii=False),
-        tiene_asset_base="SI" if usa_protag else "NO",
-        instruccion_asset=instruccion_asset,
-        prev_resumen=prev_resumen or "Primera escena.",
-        escena_json=json.dumps(escena_limpia, ensure_ascii=False),
+    # Ultimo intento: pedirle a Gemini que repare su propio JSON
+    repair_prompt = (
+        f"Repara este JSON invalido (error: {last_err}). Devuelve SOLO el JSON valido sin explicaciones:\n\n"
+        f"{cleaned[:14000]}"
     )
-    try:
-        return llamar_gemini(prompt, expect_json=False, max_output_tokens=8192)
-    except Exception as e:
-        print(f"[AVISO] Fallo SVG escena {escena['id']}: {e}; se usara respaldo minimalista.")
+    repaired_raw = call_gemini(repair_prompt, json_mode=True, schema=None, temperature=0.1, max_tokens=8192)
+    rep = re.sub(r"^```(?:json)?\s*|\s*```$", "", repaired_raw.strip(), flags=re.IGNORECASE)
+    s, e = rep.find("{"), rep.rfind("}")
+    if s != -1 and e > s:
+        rep = rep[s : e + 1]
+    rep = re.sub(r",\s*([}\]])", r"\1", _escape_control_chars_in_strings(rep))
+    return json.loads(rep)
+
+
+def sanitize_id(raw_id: str, fallback: str) -> str:
+    slug = re.sub(r"[^a-zA-Z0-9_]+", "_", str(raw_id or "")).strip("_").lower()
+    return slug[:40] or fallback
+
+
+# ---------------------------------------------------------------------------
+# Fase 1: Generacion de plan y biblia visual 100% dinamica por historia
+# ---------------------------------------------------------------------------
+def generate_plan(tema: str, estilo: str) -> Dict[str, Any]:
+    system_prompt = (
+        "Eres director creativo y guionista de YouTube Shorts en espanol neutro/dinamico. "
+        "NUNCA uses escenarios ni objetos genericos ni plantillas repetidas: inventa exactamente los escenarios, "
+        "personajes y objetos especificos que exige la historia. "
+        "Si el tema es Cristiano Ronaldo, incluye estadio real, balon de futbol, camiseta con el numero 7, trofeos, botas, porteria, etc. "
+        "Si es medicina, incluye organos, celulas, estetoscopio, monitor, etc. "
+        "Si es historia, incluye arquitectura, mapas, armas o reliquias de esa epoca."
+    )
+    prompt = f"""Crea el plan completo en JSON para un Short vertical (1080x1920) de 35 a 55 segundos.
+
+TEMA: {tema}
+ESTILO VISUAL: {estilo}
+
+REGLAS OBLIGATORIAS:
+1. Sin limites artificiales de assets: crea TODOS los escenarios, personajes y objetos unicos que la historia necesite para verse autentica y especifica (tipicamente 3 a 6 escenarios, 1 a 5 personajes, 4 a 14 objetos).
+2. Usa IDs cortos en minusculas con guion bajo (ej. "estadio_noche", "cr7_prime", "balon_futbol", "camiseta_7", "trofeo_champions").
+3. Cada escena (de 6 a 9 escenas en total):
+   - "narracion": texto hablado natural, con gancho fuerte en la escena 1 y cierre memorable al final (12 a 24 palabras por escena).
+   - "texto_clave": rotulo corto de impacto (2 a 5 palabras) o "" si no aplica.
+   - "escenario_id": debe coincidir con un id de "escenarios".
+   - "personajes_en_escena": coordenadas x (18..82), y (70..84 = linea de suelo de los pies), escala (0.75..1.25).
+   - "objetos_en_escena": coordenadas x (16..84), y (28..68), escala (0.65..1.45), rotacion (-25..25), etiqueta corta opcional o "".
+   - Asegurate de NO amontonar personajes encima de objetos importantes: separa los x o pon los objetos detras/arriba.
+   - "camara": zoom_inicio/fin entre 1.0 y 1.16, pan_x/pan_y entre -28 y 28, sacudida entre 0 y 14 (usa >0 solo en momentos de impacto/gol/revelacion).
+4. Todos los IDs usados en "escenas" deben existir en las listas maestras "escenarios", "personajes" u "objetos".
+5. No incluyas texto fuera del JSON."""
+
+    raw = call_gemini(
+        prompt=prompt,
+        system_instruction=system_prompt,
+        json_mode=True,
+        schema=PLAN_SCHEMA,
+        temperature=0.75,
+        max_tokens=8192,
+    )
+    plan = parse_json_with_repair(raw)
+
+    # Normalizar IDs y validar referencias
+    esc_map: Dict[str, Dict[str, Any]] = {}
+    for i, e in enumerate(plan.get("escenarios") or []):
+        eid = sanitize_id(e.get("id"), f"esc_{i+1}")
+        e["id"] = eid
+        esc_map[eid] = e
+    plan["escenarios"] = list(esc_map.values())
+
+    char_map: Dict[str, Dict[str, Any]] = {}
+    for i, c in enumerate(plan.get("personajes") or []):
+        cid = sanitize_id(c.get("id"), f"char_{i+1}")
+        c["id"] = cid
+        char_map[cid] = c
+    plan["personajes"] = list(char_map.values())
+
+    obj_map: Dict[str, Dict[str, Any]] = {}
+    for i, o in enumerate(plan.get("objetos") or []):
+        oid = sanitize_id(o.get("id"), f"obj_{i+1}")
+        o["id"] = oid
+        obj_map[oid] = o
+    plan["objetos"] = list(obj_map.values())
+
+    first_esc = next(iter(esc_map.keys()), "")
+    for idx, sc in enumerate(plan.get("escenas") or []):
+        sc["id"] = sanitize_id(sc.get("id"), f"escena_{idx+1}")
+        eid = sanitize_id(sc.get("escenario_id"), first_esc)
+        sc["escenario_id"] = eid if eid in esc_map else first_esc
+        sc["personajes_en_escena"] = [
+            {**p, "id": sanitize_id(p.get("id"), "")}
+            for p in (sc.get("personajes_en_escena") or [])
+            if sanitize_id(p.get("id"), "") in char_map
+        ]
+        sc["objetos_en_escena"] = [
+            {**o, "id": sanitize_id(o.get("id"), "")}
+            for o in (sc.get("objetos_en_escena") or [])
+            if sanitize_id(o.get("id"), "") in obj_map
+        ]
+
+    if not plan.get("escenas"):
+        raise RuntimeError("El plan generado no contiene escenas.")
+    return plan
+
+
+# ---------------------------------------------------------------------------
+# Fase 2: Fabrica SVG dinamica + validacion XML + namespace de IDs
+# ---------------------------------------------------------------------------
+def _extract_svg(raw: str) -> str:
+    txt = re.sub(r"```(?:svg|xml|html)?", "", raw, flags=re.IGNORECASE).replace("```", "")
+    start = txt.lower().find("<svg")
+    end = txt.lower().rfind("</svg>")
+    if start == -1 or end == -1 or end <= start:
         return ""
+    return txt[start : end + 6].strip()
 
 
-def _duracion_audio(path: Path) -> float:
+def _normalize_root_svg(svg: str, viewbox: str, preserve_aspect: str, allow_overflow: bool) -> str:
+    def repl(match: re.Match[str]) -> str:
+        attrs = match.group(1)
+        # Remover atributos conflictivos de tamano
+        attrs = re.sub(r'\s+(?:width|height|preserveAspectRatio|overflow)\s*=\s*(["\']).*?\1', "", attrs, flags=re.IGNORECASE)
+        extra = f' width="100%" height="100%" preserveAspectRatio="{preserve_aspect}"'
+        if allow_overflow:
+            extra += ' overflow="visible"'
+        if "xmlns=" not in attrs.lower():
+            extra += ' xmlns="http://www.w3.org/2000/svg"'
+        if "viewbox=" not in attrs.lower():
+            extra += f' viewBox="{viewbox}"'
+        return f"<svg{attrs}{extra}>"
+
+    return re.sub(r"<svg\b([^>]*)>", repl, svg, count=1, flags=re.IGNORECASE)
+
+
+def sanitize_and_scope_svg(
+    raw: str,
+    prefix: str,
+    viewbox: str,
+    preserve_aspect: str = "xMidYMid meet",
+    allow_overflow: bool = False,
+) -> Tuple[Optional[str], str]:
+    svg = _extract_svg(raw)
+    if not svg:
+        return None, "No se encontro etiqueta <svg>...</svg>."
+
+    # Quitar elementos inseguros o externos que bloqueen Playwright
+    svg = re.sub(r"<script\b[^>]*>.*?</script>", "", svg, flags=re.IGNORECASE | re.DOTALL)
+    svg = re.sub(r"<foreignObject\b[^>]*>.*?</foreignObject>", "", svg, flags=re.IGNORECASE | re.DOTALL)
+    svg = re.sub(r'\s+on[a-z]+\s*=\s*(["\']).*?\1', "", svg, flags=re.IGNORECASE)
+    svg = re.sub(r'<image\b[^>]*href\s*=\s*["\']https?://[^>]*>', "", svg, flags=re.IGNORECASE)
+    svg = re.sub(r"&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)", "&amp;", svg)
+
+    svg = _normalize_root_svg(svg, viewbox=viewbox, preserve_aspect=preserve_aspect, allow_overflow=allow_overflow)
+
+    # Prefijar todos los ids y referencias url(#...) / href="#..." para evitar colisiones
+    raw_ids = sorted(set(re.findall(r'\bid\s*=\s*["\']([^"\']+)["\']', svg)), key=len, reverse=True)
+    id_map = {old: f"{prefix}__{old}" for old in raw_ids if not old.startswith(f"{prefix}__")}
+
+    if id_map:
+        id_regex = re.compile(r'\bid\s*=\s*(["\'])([^"\']+)\1')
+        svg = id_regex.sub(lambda m: f'id={m.group(1)}{id_map.get(m.group(2), m.group(2))}{m.group(1)}', svg)
+
+        url_regex = re.compile(r'url\(\s*#\s*([^)\s"\']+)\s*\)')
+        svg = url_regex.sub(lambda m: f'url(#{id_map.get(m.group(1), m.group(1))})', svg)
+
+        href_regex = re.compile(r'((?:xlink:)?href\s*=\s*["\'])#([^"\']+)(["\'])', flags=re.IGNORECASE)
+        svg = href_regex.sub(lambda m: f'{m.group(1)}#{id_map.get(m.group(2), m.group(2))}{m.group(3)}', svg)
+
+    # Validacion estricta XML (no se usa tostring para no romper namespaces)
+    try:
+        ET.fromstring(svg)
+    except ET.ParseError as exc:
+        return None, f"XML invalido: {exc}"
+
+    return svg, ""
+
+
+def _fallback_svg(kind: str, label: str, colors: List[str], paleta: Dict[str, str]) -> str:
+    c1 = (colors[0] if len(colors) > 0 else paleta.get("primario")) or "#2563EB"
+    c2 = (colors[1] if len(colors) > 1 else paleta.get("acento")) or "#FACC15"
+    bg_d = paleta.get("fondo_oscuro") or "#0E1629"
+    bg_l = paleta.get("fondo_claro") or "#1F355E"
+    txt = html.escape(label[:18])
+
+    if kind == "escenario":
+        return (
+            f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1920" width="100%" height="100%" preserveAspectRatio="xMidYMid slice">'
+            f'<defs><linearGradient id="fb_sky" x1="0" y1="0" x2="0" y2="1">'
+            f'<stop offset="0%" stop-color="{bg_d}"/><stop offset="100%" stop-color="{bg_l}"/></linearGradient></defs>'
+            f'<g data-part="layer_sky"><rect width="1080" height="1920" fill="url(#fb_sky)"/></g>'
+            f'<g data-part="layer_mid"><rect x="0" y="1380" width="1080" height="540" fill="{c1}" opacity="0.28"/></g>'
+            f'</svg>'
+        )
+    if kind == "personaje":
+        return (
+            f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 560" width="100%" height="100%" overflow="visible">'
+            f'<g data-part="left_leg"><rect x="132" y="340" width="40" height="165" rx="18" fill="#1E293B"/></g>'
+            f'<g data-part="right_leg"><rect x="188" y="340" width="40" height="165" rx="18" fill="#1E293B"/></g>'
+            f'<g data-part="left_arm"><rect x="86" y="195" width="36" height="140" rx="16" fill="{c1}"/></g>'
+            f'<g data-part="right_arm"><rect x="238" y="195" width="36" height="140" rx="16" fill="{c1}"/></g>'
+            f'<g data-part="torso"><rect x="116" y="180" width="128" height="175" rx="34" fill="{c1}"/></g>'
+            f'<g data-part="head"><circle cx="180" cy="112" r="58" fill="#E8BE9E"/>'
+            f'<circle cx="160" cy="108" r="7" fill="#111"/><circle cx="200" cy="108" r="7" fill="#111"/>'
+            f'<ellipse data-part="mouth" cx="180" cy="134" rx="14" ry="7" fill="#7F1D1D"/></g>'
+            f'</svg>'
+        )
+    return (
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 260" width="100%" height="100%" overflow="visible">'
+        f'<circle cx="130" cy="130" r="102" fill="{c1}" stroke="{c2}" stroke-width="10"/>'
+        f'<text x="130" y="142" text-anchor="middle" font-size="28" font-weight="bold" fill="#FFFFFF">{txt}</text>'
+        f'</svg>'
+    )
+
+
+def _generate_svg_with_retry(
+    prompt: str,
+    prefix: str,
+    kind: str,
+    label: str,
+    colors: List[str],
+    paleta: Dict[str, str],
+    viewbox: str,
+    preserve_aspect: str,
+    allow_overflow: bool,
+) -> str:
+    sys_msg = (
+        "Eres un ilustrador profesional de motion graphics 2D vectorial en SVG puro. "
+        "Devuelve UNICAMENTE el codigo <svg>...</svg> valido y cerrado. "
+        "Prohibido Markdown, prohibido <script>, prohibido <foreignObject>, prohibido imagenes externas. "
+        "Usa degradados lineales/radiales, luces, sombras y detalles reales del objeto o escenario pedido."
+    )
+    raw = call_gemini(prompt, system_instruction=sys_msg, temperature=0.55, max_tokens=8192)
+    svg, err = sanitize_and_scope_svg(raw, prefix, viewbox, preserve_aspect, allow_overflow)
+    if svg:
+        return svg
+
+    print(f"[WARN] SVG {prefix} invalido ({err}), intentando reparacion...")
+    fix_prompt = (
+        f"Este SVG fallo al validarse ({err}). Corrigelo y devuelve SOLO el bloque <svg>...</svg> completo y valido:\n\n"
+        f"{raw[:12000]}"
+    )
+    raw2 = call_gemini(fix_prompt, system_instruction=sys_msg, temperature=0.2, max_tokens=8192)
+    svg2, err2 = sanitize_and_scope_svg(raw2, prefix, viewbox, preserve_aspect, allow_overflow)
+    if svg2:
+        return svg2
+
+    print(f"[WARN] Usando fallback geometrico para {prefix} ({err2}).")
+    return _fallback_svg(kind, label, colors, paleta)
+
+
+def generate_all_assets_svg(plan: Dict[str, Any], estilo: str) -> Dict[str, Dict[str, str]]:
+    paleta = plan.get("paleta") or {}
+    paleta_str = json.dumps(paleta, ensure_ascii=False)
+    result: Dict[str, Dict[str, str]] = {"escenarios": {}, "personajes": {}, "objetos": {}}
+
+    tasks: List[Tuple[str, str, str, str, List[str], str, str, bool]] = []
+
+    for esc in plan.get("escenarios") or []:
+        eid = esc["id"]
+        prompt = (
+            f"Dibuja un escenario vectorial 2D/2.5D arquitectonico y cinematografico en SVG.\n"
+            f"TEMA DEL VIDEO: {TEMA}\n"
+            f"ESTILO: {estilo}\n"
+            f"PALETA BASE: {paleta_str}\n"
+            f"ESCENARIO: {esc.get('nombre')} — {esc.get('descripcion_visual')}\n"
+            f"ILUMINACION: {esc.get('iluminacion')}\n\n"
+            f"REQUISITOS TECNICO-VISUALES:\n"
+            f"- viewBox=\"0 0 1080 1920\" exacto.\n"
+            f"- Organiza en grupos semanticos de profundidad en este orden exacto: "
+            f"<g id=\"layer_sky\">, <g id=\"layer_far\">, <g id=\"layer_mid\">, <g id=\"layer_ground\">, <g id=\"layer_fg\">.\n"
+            f"- El suelo donde pisan los personajes debe verse claro entre y=1320 y y=1920.\n"
+            f"- Sin texto aleatorio ni particulas genericas flotando sin motivo; dibuja elementos reales (ej. gradas, reflectores, cesped y lineas de cancha si es estadio; columnas, fachadas o nubes reales segun el tema)."
+        )
+        tasks.append(("escenarios", eid, prompt, esc.get("nombre", eid), [], "0 0 1080 1920", "xMidYMid slice", False))
+
+    for ch in plan.get("personajes") or []:
+        cid = ch["id"]
+        es_humano = ch.get("tipo", "humanoide") == "humanoide"
+        colores = [str(c) for c in (ch.get("colores_clave") or [])]
+        if es_humano:
+            rig_req = (
+                "- Agrupa las articulaciones EXACTAMENTE con estos ids y data-part:\n"
+                "  <g id=\"left_leg\" data-part=\"left_leg\">, <g id=\"right_leg\" data-part=\"right_leg\">,\n"
+                "  <g id=\"torso\" data-part=\"torso\"> (incluye ropa, escudo, numero de camiseta si aplica),\n"
+                "  <g id=\"left_arm\" data-part=\"left_arm\">, <g id=\"right_arm\" data-part=\"right_arm\">,\n"
+                "  <g id=\"head\" data-part=\"head\"> (incluye cabello, orejas, cejas, ojos y dentro <g id=\"mouth\" data-part=\"mouth\">).\n"
+                "- Asegura que las extremidades queden limpiamente conectadas al torso para poder rotar desde hombro/cadera.\n"
+                "- Los pies deben terminar cerca de y=535 dentro del viewBox=\"0 0 360 560\"."
+            )
+        else:
+            rig_req = (
+                "- Como no es humanoide, agrupa el cuerpo principal en <g id=\"torso\" data-part=\"torso\"> "
+                "y si tiene boca/frente usa <g id=\"head\" data-part=\"head\"> dentro del viewBox=\"0 0 360 560\"."
+            )
+        prompt = (
+            f"Dibuja un personaje 2D vectorial estilizado y bien proporcionado, de frente, cuerpo completo.\n"
+            f"TEMA DEL VIDEO: {TEMA}\n"
+            f"ESTILO: {estilo}\n"
+            f"PERSONAJE: {ch.get('nombre')}\n"
+            f"APARIENCIA: {ch.get('apariencia')}\n"
+            f"VESTIMENTA / DETALLES: {ch.get('vestimenta')}\n"
+            f"COLORES CLAVE: {', '.join(colores)}\n\n"
+            f"REQUISITOS TECNICO-VISUALES:\n"
+            f"- viewBox=\"0 0 360 560\", fondo 100% transparente (NO dibujes rectangulo de fondo).\n"
+            f"{rig_req}\n"
+            f"- Usa bordes limpios, sombreado con degradados o capas de luz/sombra y rasgos muy reconocibles del personaje."
+        )
+        tasks.append(("personajes", cid, prompt, ch.get("nombre", cid), colores, "0 0 360 560", "xMidYMid meet", True))
+
+    for obj in plan.get("objetos") or []:
+        oid = obj["id"]
+        colores = [str(c) for c in (obj.get("colores_clave") or [])]
+        prompt = (
+            f"Dibuja un objeto/utileria 2D vectorial iconico y muy detallado, centrado.\n"
+            f"TEMA DEL VIDEO: {TEMA}\n"
+            f"ESTILO: {estilo}\n"
+            f"OBJETO: {obj.get('nombre')}\n"
+            f"DESCRIPCION: {obj.get('descripcion_visual')}\n"
+            f"COLORES CLAVE: {', '.join(colores)}\n\n"
+            f"REQUISITOS TECNICO-VISUALES:\n"
+            f"- viewBox=\"0 0 260 260\", objeto centrado alrededor de (130, 130) ocupando ~78% del lienzo.\n"
+            f"- Fondo 100% transparente (NO dibujes fondo cuadrado).\n"
+            f"- Detalles fieles y reconocibles al instante (ej. si es balon de futbol, paneles pentagonales; si es camiseta #7, cuello, mangas y numero '7' nitido; si es trofeo, brillos metalicos y asas)."
+        )
+        tasks.append(("objetos", oid, prompt, obj.get("nombre", oid), colores, "0 0 260 260", "xMidYMid meet", True))
+
+    print(f"[INFO] Generando {len(tasks)} SVGs dinamicos ({len(plan['escenarios'])} escenarios, {len(plan['personajes'])} personajes, {len(plan['objetos'])} objetos)...")
+
+    def _run_task(task: Tuple[str, str, str, str, List[str], str, str, bool]) -> Tuple[str, str, str]:
+        bucket, asset_id, prompt, label, colors, vb, par, ov = task
+        kind = bucket[:-1] if bucket.endswith("s") else bucket
+        prefix = f"{kind[:3]}_{asset_id}"
+        svg = _generate_svg_with_retry(prompt, prefix, kind, label, colors, paleta, vb, par, ov)
+        return bucket, asset_id, svg
+
+    with ThreadPoolExecutor(max_workers=MAX_SVG_WORKERS) as pool:
+        futures = [pool.submit(_run_task, t) for t in tasks]
+        for fut in as_completed(futures):
+            bucket, asset_id, svg = fut.result()
+            result[bucket][asset_id] = svg
+            (DEBUG_DIR / f"{bucket}_{asset_id}.svg").write_text(svg, encoding="utf-8")
+
+    return result
+
+
+# ---------------------------------------------------------------------------
+# Fase 3: Voz edge-tts + timestamps por palabra + duracion exacta WAV
+# ---------------------------------------------------------------------------
+def _probe_duration(path: Path) -> float:
     out = subprocess.check_output(
         [
-            "ffprobe", "-v", "error",
-            "-show_entries", "format=duration",
-            "-of", "default=noprint_wrappers=1:nokey=1",
+            "ffprobe",
+            "-v",
+            "error",
+            "-show_entries",
+            "format=duration",
+            "-of",
+            "default=noprint_wrappers=1:nokey=1",
             str(path),
         ],
         text=True,
-    )
-    return float(out.strip())
+    ).strip()
+    return max(0.0, float(out))
 
 
-def _fallback_word_boundaries(texto_tts: str, total_dur: float) -> list[dict[str, Any]]:
-    tokens = texto_tts.split()
-    if not tokens:
-        return []
-    pesos = [max(2, len(t)) for t in tokens]
-    suma = float(sum(pesos))
-    cursor = 0.0
-    res: list[dict[str, Any]] = []
-    for tok, peso in zip(tokens, pesos):
-        dur = total_dur * (peso / suma)
-        res.append({"word": tok, "start": round(cursor, 4), "end": round(cursor + dur, 4)})
-        cursor += dur
-    return res
-
-
-def _restaurar_puntuacion(palabras: list[dict[str, Any]], texto_tts: str) -> list[dict[str, Any]]:
-    """
-    edge-tts suele omitir puntuacion en WordBoundary.
-    Alinea cada palabra con texto_tts para devolver sus signos finales (.,;:!?).
-    """
-    src_tokens = texto_tts.split()
-    if not src_tokens or not palabras:
-        return [dict(p) for p in palabras]
-
-    src_info: list[tuple[str, str]] = []
-    for st in src_tokens:
-        norm = _normalizar_token(st)
-        m = re.search(r"([.,;:!?…]+)$", st.strip())
-        punct = m.group(1) if m else ""
-        if norm:
-            src_info.append((norm, punct))
-
-    res: list[dict[str, Any]] = []
-    si = 0
-    n_src = len(src_info)
-    for p in palabras:
-        copia = dict(p)
-        w = str(copia.get("word", "")).strip()
-        if not re.search(r"[.,;:!?…]$", w):
-            wn = _normalizar_token(w)
-            if wn:
-                for off in range(0, min(6, n_src - si)):
-                    if src_info[si + off][0] == wn:
-                        punct = src_info[si + off][1]
-                        if punct:
-                            copia["word"] = f"{w}{punct}"
-                        si = si + off + 1
-                        break
-        res.append(copia)
-    return res
-
-
-async def sintetizar_edge_tts(
-    texto_tts: str,
-    audio_raw: Path,
-    voice: str = VOZ_TTS,
-    rate: str = RATE_TTS,
-    pitch: str = PITCH_TTS,
-) -> list[dict[str, Any]]:
+async def _synth_edge_tts(text: str, out_mp3: Path, voice: str, rate: str) -> List[Dict[str, Any]]:
     try:
-        comm = edge_tts.Communicate(
-            texto_tts,
-            voice=voice,
-            rate=rate,
-            pitch=pitch,
-            boundary="WordBoundary",
-        )
+        comm = edge_tts.Communicate(text=text, voice=voice, rate=rate, boundary="WordBoundary")
     except TypeError:
-        comm = edge_tts.Communicate(
-            texto_tts,
-            voice=voice,
-            rate=rate,
-            pitch=pitch,
-        )
+        comm = edge_tts.Communicate(text=text, voice=voice, rate=rate)
 
-    palabras: list[dict[str, Any]] = []
-    with open(audio_raw, "wb") as f:
+    word_events: List[Dict[str, Any]] = []
+    with out_mp3.open("wb") as audio_file:
         async for chunk in comm.stream():
-            if chunk["type"] == "audio":
-                f.write(chunk["data"])
-            elif chunk["type"] == "WordBoundary":
-                inicio = chunk["offset"] / 10_000_000.0
-                dur = chunk["duration"] / 10_000_000.0
-                palabras.append({
-                    "word": chunk["text"],
-                    "start": inicio,
-                    "end": inicio + max(0.03, dur),
-                })
-
-    if not palabras:
-        dur_raw = _duracion_audio(audio_raw)
-        palabras = _fallback_word_boundaries(texto_tts, dur_raw)
-    return _restaurar_puntuacion(palabras, texto_tts)
+            ctype = chunk.get("type")
+            if ctype == "audio":
+                audio_file.write(chunk["data"])
+            elif ctype == "WordBoundary":
+                start = float(chunk.get("offset", 0)) / 10_000_000.0
+                dur = float(chunk.get("duration", 0)) / 10_000_000.0
+                word_txt = str(chunk.get("text", "")).strip()
+                if word_txt:
+                    word_events.append({"word": word_txt, "start": round(start, 4), "end": round(start + max(0.05, dur), 4)})
+    return word_events
 
 
-def _mapear_tiempo(t_orig: float, keep: list[tuple[float, float]], atempo: float) -> float:
-    acc = 0.0
-    for k0, k1 in keep:
-        if t_orig < k0:
-            break
-        if t_orig <= k1:
-            acc += t_orig - k0
-            break
-        acc += k1 - k0
-    return round(acc / atempo, 4)
+def _distribute_words_fallback(text: str, speech_duration: float) -> List[Dict[str, Any]]:
+    words = [w for w in text.split() if w.strip()]
+    if not words:
+        return []
+    total_chars = max(1, sum(len(w) for w in words))
+    cur = 0.0
+    out: List[Dict[str, Any]] = []
+    for w in words:
+        wd = speech_duration * (len(w) / float(total_chars))
+        out.append({"word": w, "start": round(cur, 4), "end": round(cur + max(0.06, wd), 4)})
+        cur += wd
+    return out
 
 
-def procesar_voz_estilo_rapido(
-    audio_raw: Path,
-    audio_out: Path,
-    palabras: list[dict[str, Any]],
-    umbral_db: str = UMBRAL_SILENCIO_DB,
-    min_silencio: float = MIN_SILENCIO_CORTE,
-    pad_post: float = 0.06,
-    pad_pre: float = 0.06,
-    atempo: float = ATEMPO_TTS,
-) -> list[dict[str, Any]]:
-    total_dur = _duracion_audio(audio_raw)
-    det = subprocess.run(
-        [
-            "ffmpeg", "-i", str(audio_raw),
-            "-af", f"silencedetect=noise={umbral_db}:d={min_silencio}",
-            "-f", "null", "-",
-        ],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    starts = [float(m.group(1)) for m in re.finditer(r"silence_start:\s*(-?[0-9]+(?:\.[0-9]+)?)", det.stderr)]
-    ends = [float(m.group(1)) for m in re.finditer(r"silence_end:\s*(-?[0-9]+(?:\.[0-9]+)?)", det.stderr)]
-    if len(ends) < len(starts):
-        ends.append(total_dur)
+def synthesize_scene_audio(text: str, idx: int) -> Tuple[Path, float, List[Dict[str, Any]]]:
+    mp3_path = AUDIO_DIR / f"scene_{idx:02d}.mp3"
+    wav_path = AUDIO_DIR / f"scene_{idx:02d}.wav"
+    clean_text = text.strip()
 
-    keep: list[tuple[float, float]] = []
-    cursor = 0.0
-    for s0, s1 in zip(starts, ends):
-        s0 = max(0.0, min(total_dur, s0))
-        s1 = max(s0, min(total_dur, s1))
-        seg_end = min(total_dur, s0 + pad_post)
-        if seg_end > cursor + 0.015:
-            keep.append((cursor, seg_end))
-        cursor = max(cursor, s1 - pad_pre)
-    if cursor < total_dur - 0.015:
-        keep.append((cursor, total_dur))
-    if not keep:
-        keep = [(0.0, total_dur)]
-
-    partes: list[str] = []
-    labels: list[str] = []
-    for i, (k0, k1) in enumerate(keep):
-        partes.append(f"[0:a]atrim=start={k0:.3f}:end={k1:.3f},asetpts=PTS-STARTPTS[a{i}]")
-        labels.append(f"[a{i}]")
-
-    atempo = max(0.5, min(2.0, atempo))
-    filtro = (
-        ";".join(partes)
-        + f";{''.join(labels)}concat=n={len(keep)}:v=0:a=1[cat];"
-        + f"[cat]atempo={atempo:.3f},"
-        + "highpass=f=85,"
-        + "equalizer=f=3200:t=q:w=1.2:g=2.5,"
-        + "acompressor=threshold=-18dB:ratio=3:attack=5:release=60:makeup=1.5,"
-        + "loudnorm=I=-14:TP=-1.5:LRA=11[out]"
-    )
-
-    with tempfile.NamedTemporaryFile("w", suffix=".ff", delete=False, encoding="utf-8") as tf:
-        tf.write(filtro)
-        script_path = Path(tf.name)
-
-    try:
+    if not clean_text:
+        exact_dur = 2.0
         subprocess.run(
             [
-                "ffmpeg", "-y", "-i", str(audio_raw),
-                "-filter_complex_script", str(script_path),
-                "-map", "[out]",
-                "-c:a", "libmp3lame", "-b:a", "192k", "-ar", "44100",
-                str(audio_out),
+                "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+                "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo",
+                "-t", f"{exact_dur:.6f}", "-c:a", "pcm_s16le", str(wav_path),
             ],
             check=True,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE,
         )
-    finally:
-        script_path.unlink(missing_ok=True)
+        return wav_path, exact_dur, []
 
-    return [
-        {
-            "word": p["word"],
-            "start": _mapear_tiempo(p["start"], keep, atempo),
-            "end": _mapear_tiempo(p["end"], keep, atempo),
-        }
-        for p in palabras
-    ]
+    word_events = asyncio.run(_synth_edge_tts(clean_text, mp3_path, TTS_VOICE, TTS_RATE))
+    speech_dur = _probe_duration(mp3_path)
+    if not word_events:
+        word_events = _distribute_words_fallback(clean_text, speech_dur)
 
+    # Alinear duracion exacta al frame multiple para cero desfase
+    raw_total = max(1.2, speech_dur + SCENE_TAIL_SEC)
+    num_frames = max(1, int(round(raw_total * FPS)))
+    exact_dur = num_frames / float(FPS)
 
-def aplicar_digitos_y_agrupar(
-    palabras: list[dict[str, Any]],
-    mapa_digitos: dict[str, str] | None = None,
-    max_palabras: int = 3,
-    max_chars_bloque: int = 22,
-    pausa_corte: float = 0.16,
-) -> list[dict[str, Any]]:
-    """
-    Convierte numeros hablados a digitos compactos (21M / 100M / 2015)
-    y divide en bloques naturales por puntuacion, pausa real y ancho de linea.
-    """
-    items = [dict(p) for p in palabras]
-    if mapa_digitos:
-        reglas = []
-        for frase, digito in mapa_digitos.items():
-            toks = [_normalizar_token(t) for t in frase.split() if _normalizar_token(t)]
-            if toks:
-                reglas.append((toks, _compactar_digito(str(digito).strip())))
-        reglas.sort(key=lambda r: len(r[0]), reverse=True)
-
-        norm: list[dict[str, Any]] = []
-        i = 0
-        while i < len(items):
-            matched = False
-            for toks, digito in reglas:
-                n = len(toks)
-                if i + n > len(items):
-                    continue
-                tramo = [_normalizar_token(x["word"]) for x in items[i:i + n]]
-                if tramo == toks:
-                    m_punct = re.search(r"([.,;:!?…]+)$", items[i + n - 1]["word"])
-                    suf = m_punct.group(1) if m_punct else ""
-                    norm.append({
-                        "word": f"{digito}{suf}",
-                        "start": items[i]["start"],
-                        "end": items[i + n - 1]["end"],
-                    })
-                    i += n
-                    matched = True
-                    break
-            if not matched:
-                norm.append(items[i])
-                i += 1
-        items = norm
-
-    # Separar en segmentos por puntuacion fuerte (. ! ? ...), coma/punto y coma, o pausa de audio
-    segmentos: list[list[dict[str, Any]]] = []
-    actual: list[dict[str, Any]] = []
-    for p in items:
-        if actual and (float(p["start"]) - float(actual[-1]["end"]) > pausa_corte):
-            segmentos.append(actual)
-            actual = []
-        actual.append(p)
-        w = p["word"].strip()
-        if re.search(r"[.!?…]$", w):
-            segmentos.append(actual)
-            actual = []
-        elif re.search(r"[,;:]$", w) and len(actual) >= 2:
-            segmentos.append(actual)
-            actual = []
-    if actual:
-        segmentos.append(actual)
-
-    # Dividir respetando max_palabras y ancho maximo para evitar lineas apretadas o huerfanas
-    bloques: list[dict[str, Any]] = []
-    for seg in segmentos:
-        k = 0
-        n = len(seg)
-        while k < n:
-            restante = n - k
-            if restante == max_palabras + 1 and max_palabras >= 3:
-                size = 2
-            else:
-                size = min(max_palabras, restante)
-
-            while size > 1:
-                candidato = seg[k:k + size]
-                largo_txt = sum(len(x["word"]) for x in candidato) + (size - 1)
-                if largo_txt <= max_chars_bloque:
-                    break
-                size -= 1
-
-            grupo = seg[k:k + size]
-            bloques.append({
-                "start": grupo[0]["start"],
-                "end": grupo[-1]["end"],
-                "words": grupo,
-            })
-            k += size
-    return bloques
+    subprocess.run(
+        [
+            "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+            "-i", str(mp3_path),
+            "-af", f"apad=whole_dur={exact_dur:.6f}",
+            "-t", f"{exact_dur:.6f}",
+            "-ar", "44100", "-ac", "2", "-c:a", "pcm_s16le",
+            str(wav_path),
+        ],
+        check=True,
+    )
+    return wav_path, exact_dur, word_events
 
 
-def asignar_tiempos_escenas(
-    escenas: list[dict[str, Any]],
-    palabras: list[dict[str, Any]],
-    total_dur: float,
-) -> list[dict[str, Any]]:
-    tokens_audio = [_normalizar_token(p["word"]) for p in palabras]
-    n_tok = len(tokens_audio)
-    n_esc = len(escenas)
-    if n_esc == 0:
-        return []
+# ---------------------------------------------------------------------------
+# Fase 4: Concatenacion maestra (video copy + WAV -> un solo AAC + loudnorm)
+# ---------------------------------------------------------------------------
+def build_final_mp4(scene_mp4s: List[Path], scene_wavs: List[Path], out_mp4: Path) -> None:
+    vid_list = OUT_DIR / "concat_video.txt"
+    aud_list = OUT_DIR / "concat_audio.txt"
+    merged_vid = OUT_DIR / "merged_video.mp4"
+    merged_wav = OUT_DIR / "merged_audio.wav"
 
-    inicios_idx: list[int] = [0]
-    cursor = 0
-    for esc_i in range(1, n_esc):
-        ancla_toks = [_normalizar_token(t) for t in escenas[esc_i].get("frase_ancla", "").split()]
-        ancla_toks = [t for t in ancla_toks if t]
-        encontrado: int | None = None
+    vid_list.write_text("\n".join(f"file '{p.resolve().as_posix()}'" for p in scene_mp4s), encoding="utf-8")
+    aud_list.write_text("\n".join(f"file '{p.resolve().as_posix()}'" for p in scene_wavs), encoding="utf-8")
 
-        for ancho in (4, 3, 2, 1):
-            if len(ancla_toks) < ancho:
-                continue
-            patron = ancla_toks[:ancho]
-            for pos in range(cursor + 1, n_tok - ancho + 1):
-                if tokens_audio[pos:pos + ancho] == patron:
-                    encontrado = pos
-                    break
-            if encontrado is not None:
-                break
+    subprocess.run(
+        [
+            "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+            "-f", "concat", "-safe", "0", "-i", str(vid_list),
+            "-c:v", "copy", str(merged_vid),
+        ],
+        check=True,
+    )
+    subprocess.run(
+        [
+            "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+            "-f", "concat", "-safe", "0", "-i", str(aud_list),
+            "-c:a", "pcm_s16le", str(merged_wav),
+        ],
+        check=True,
+    )
+    subprocess.run(
+        [
+            "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+            "-i", str(merged_vid),
+            "-i", str(merged_wav),
+            "-af", "loudnorm=I=-15:TP=-1.5:LRA=11",
+            "-c:v", "copy",
+            "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-ac", "2",
+            "-shortest",
+            "-movflags", "+faststart",
+            str(out_mp4),
+        ],
+        check=True,
+    )
 
-        if encontrado is None:
-            encontrado = min(n_tok - 1, max(cursor + 1, int(round(esc_i * n_tok / n_esc))))
-        inicios_idx.append(encontrado)
-        cursor = encontrado
-
-    resultado: list[dict[str, Any]] = []
-    for i, esc in enumerate(escenas):
-        t0 = 0.0 if i == 0 else float(palabras[inicios_idx[i]]["start"])
-        t1 = total_dur if i == n_esc - 1 else float(palabras[inicios_idx[i + 1]]["start"])
-        if t1 <= t0:
-            t1 = min(total_dur, t0 + 0.5)
-        copia = dict(esc)
-        copia["start"] = round(t0, 4)
-        copia["end"] = round(t1, 4)
-        resultado.append(copia)
-    return resultado
-
-
-def mezclar_audio_video(video_mudo: Path, audio_path: Path, out_final: Path, total_dur: float) -> Path:
-    cmd = [
-        "ffmpeg", "-y",
-        "-i", str(video_mudo),
-        "-i", str(audio_path),
-        "-map", "0:v:0",
-        "-map", "1:a:0",
-        "-c:v", "copy",
-        "-c:a", "aac", "-b:a", "192k", "-ar", "44100",
-        "-t", f"{total_dur:.3f}",
-        "-movflags", "+faststart",
-        str(out_final),
-    ]
-    subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-    return out_final
+    # Si supera el limite de 50 MB de Telegram Bot API, recomprimir automaticamente
+    size_mb = out_mp4.stat().st_size / (1024 * 1024)
+    if size_mb > 47.0:
+        print(f"[WARN] MP4 pesa {size_mb:.1f} MB; recomprimiendo para limite Telegram...")
+        compact = OUT_DIR / "short_compact.mp4"
+        subprocess.run(
+            [
+                "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+                "-i", str(out_mp4),
+                "-c:v", "libx264", "-preset", "fast", "-crf", "26", "-pix_fmt", "yuv420p",
+                "-c:a", "aac", "-b:a", "96k",
+                "-movflags", "+faststart",
+                str(compact),
+            ],
+            check=True,
+        )
+        compact.replace(out_mp4)
 
 
+# ---------------------------------------------------------------------------
+# Subida opcional a YouTube via OAuth2 refresh token (resumable upload)
+# ---------------------------------------------------------------------------
+def upload_to_youtube(video_path: Path, plan: Dict[str, Any]) -> Optional[str]:
+    if not (YT_CLIENT_ID and YT_CLIENT_SECRET and YT_REFRESH_TOKEN):
+        print("[INFO] Sin credenciales de YouTube configuradas; omitiendo subida.")
+        return None
+
+    token_resp = requests.post(
+        "https://oauth2.googleapis.com/token",
+        data={
+            "client_id": YT_CLIENT_ID,
+            "client_secret": YT_CLIENT_SECRET,
+            "refresh_token": YT_REFRESH_TOKEN,
+            "grant_type": "refresh_token",
+        },
+        timeout=30,
+    )
+    if not token_resp.ok:
+        raise RuntimeError(f"No se pudo renovar token OAuth de YouTube: {token_resp.text[:300]}")
+    access_token = token_resp.json()["access_token"]
+
+    title = str(plan.get("titulo") or TEMA)[:95]
+    if "#shorts" not in title.lower():
+        title = f"{title} #Shorts"[:100]
+    description = str(plan.get("descripcion") or TEMA)[:4500]
+    tags = [str(t)[:30] for t in (plan.get("tags") or [])][:12]
+
+    init_resp = requests.post(
+        "https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status",
+        headers={
+            "Authorization": f"Bearer {access_token}",
+            "Content-Type": "application/json; charset=UTF-8",
+            "X-Upload-Content-Length": str(video_path.stat().st_size),
+            "X-Upload-Content-Type": "video/mp4",
+        },
+        json={
+            "snippet": {
+                "title": title,
+                "description": description,
+                "tags": tags,
+                "categoryId": "24",
+                "defaultLanguage": "es",
+            },
+            "status": {
+                "privacyStatus": "public",
+                "selfDeclaredMadeForKids": False,
+            },
+        },
+        timeout=30,
+    )
+    if not init_resp.ok:
+        raise RuntimeError(f"Fallo inicio de subida a YouTube: {init_resp.text[:400]}")
+
+    upload_url = init_resp.headers.get("Location")
+    if not upload_url:
+        raise RuntimeError("YouTube no devolvio Location para resumable upload.")
+
+    with video_path.open("rb") as fh:
+        put_resp = requests.put(
+            upload_url,
+            headers={"Content-Type": "video/mp4"},
+            data=fh,
+            timeout=300,
+        )
+    if not put_resp.ok:
+        raise RuntimeError(f"Fallo subida de video a YouTube: {put_resp.text[:400]}")
+    vid_id = put_resp.json().get("id")
+    return f"https://youtube.com/shorts/{vid_id}" if vid_id else None
+
+
+# ---------------------------------------------------------------------------
+# Flujo principal
+# ---------------------------------------------------------------------------
 def main() -> None:
-    tema = (
-        os.environ.get("INPUT_TEMA")
-        or os.environ.get("TEMA")
-        or (" ".join(sys.argv[1:]) if len(sys.argv) > 1 else "")
-    ).strip()
-    if not tema:
-        raise RuntimeError("Falta el tema (env INPUT_TEMA o argumento CLI).")
+    if not TEMA:
+        raise RuntimeError("La variable TEMA es obligatoria.")
 
-    work_dir = Path("salida_short")
-    work_dir.mkdir(parents=True, exist_ok=True)
+    for d in (OUT_DIR, DEBUG_DIR, AUDIO_DIR, VIDEO_DIR):
+        d.mkdir(parents=True, exist_ok=True)
 
-    print(f"[1/5] Generando guion para: {tema}")
-    _notificar_telegram(f"🎬 Generando guion y plan visual para: {tema}")
-    guion = generar_guion(tema, work_dir=work_dir)
-    (work_dir / "guion.json").write_text(json.dumps(guion, ensure_ascii=False, indent=2), encoding="utf-8")
+    tg_notify(f"🎬 Generando Short sobre:\n{TEMA}\nEstilo: {ESTILO}\n\nFase 1/4: Guion y lista dinamica de escenarios/objetos...")
+    plan = generate_plan(TEMA, ESTILO)
+    (DEBUG_DIR / "plan.json").write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding="utf-8")
 
-    print(f"[2/5] Sintetizando voz ({VOZ_TTS} @ {RATE_TTS}) en una sola llamada...")
-    raw_mp3 = work_dir / "voz_raw.mp3"
-    final_mp3 = work_dir / "voz_final.mp3"
-    palabras_raw = asyncio.run(sintetizar_edge_tts(guion["texto_tts"], raw_mp3))
+    n_esc = len(plan.get("escenarios") or [])
+    n_chr = len(plan.get("personajes") or [])
+    n_obj = len(plan.get("objetos") or [])
+    tg_notify(f"🎨 Fase 2/4: Dibujando assets SVG a medida ({n_esc} escenarios, {n_chr} personajes, {n_obj} objetos)...")
+    assets_svg = generate_all_assets_svg(plan, ESTILO)
 
-    print(f"[3/5] Recortando aire muerto, aplicando EQ/compresion y atempo={ATEMPO_TTS}...")
-    palabras_sync = procesar_voz_estilo_rapido(raw_mp3, final_mp3, palabras_raw)
-    total_dur = _duracion_audio(final_mp3)
-    bloques_sub = aplicar_digitos_y_agrupar(palabras_sync, guion["mapa_digitos"], max_palabras=3)
-    escenas_con_tiempo = asignar_tiempos_escenas(guion["escenas"], palabras_sync, total_dur)
+    tg_notify("🔊 Fase 3/4: Sintetizando voz y marcas de tiempo por palabra...")
+    escenas = plan["escenas"]
+    scene_audio_info: List[Tuple[Path, float, List[Dict[str, Any]]]] = []
+    total_duration = 0.0
+    for i, sc in enumerate(escenas, start=1):
+        wav_path, dur, words = synthesize_scene_audio(str(sc.get("narracion") or ""), i)
+        scene_audio_info.append((wav_path, dur, words))
+        total_duration += dur
 
-    ppm = round(len(palabras_sync) / max(0.01, total_dur / 60.0))
-    print(f"      Duracion final: {total_dur:.2f}s | {len(palabras_sync)} palabras (~{ppm} ppm) | {len(escenas_con_tiempo)} escenas")
+    tg_notify(f"🖥️ Fase 4/4: Renderizando {len(escenas)} escenas ({total_duration:.1f}s @ {FPS} FPS)...")
+    scene_mp4s: List[Path] = []
+    scene_wavs: List[Path] = []
+    elapsed = 0.0
 
-    print("[4/5] Generando asset base del protagonista y escenas SVG...")
-    protagonista_def = generar_asset_protagonista(guion["biblia_visual"])
-    prev_resumen = ""
-    for esc in escenas_con_tiempo:
-        protag_para_esc = protagonista_def if esc.get("usa_protagonista", True) else ""
-        svg_esc = generar_svg_escena(
-            esc,
-            guion["biblia_visual"],
-            prev_resumen,
-            protagonista_def=protag_para_esc,
+    with sync_playwright() as p:
+        browser = p.chromium.launch(
+            args=[
+                "--no-sandbox",
+                "--disable-setuid-sandbox",
+                "--disable-dev-shm-usage",
+                "--disable-gpu-sandbox",
+            ]
         )
-        esc["svg_raw"] = svg_esc
-        esc["protagonista_def"] = (
-            protagonista_def
-            if (protag_para_esc or "#protagonista-base" in svg_esc)
-            else ""
-        )
-        esc["biblia_visual"] = guion["biblia_visual"]
-        prev_resumen = f"{esc['hud_titulo']} ({esc['bioma']}): {esc['descripcion_svg']}"
-        print(f"      Escena {esc['id']:02d} [{esc['start']:.2f}-{esc['end']:.2f}s] {esc['hud_titulo']} ({esc['bioma']})")
+        context = browser.new_context(viewport={"width": WIDTH, "height": HEIGHT}, device_scale_factor=1)
+        page = context.new_page()
 
-    print("[5/5] Renderizando HTML/SVG con Playwright y mezclando audio...")
-    video_mudo = work_dir / "video_sin_audio.mp4"
-    video_final = work_dir / "short_final.mp4"
-    grabar_escenas_batch(escenas_con_tiempo, bloques_sub, total_dur, out_video=video_mudo, fps=FPS)
-    mezclar_audio_video(video_mudo, final_mp3, video_final, total_dur)
+        try:
+            for i, (sc, (wav_path, dur, words)) in enumerate(zip(escenas, scene_audio_info), start=1):
+                html_str = build_scene_html(
+                    scene=sc,
+                    plan=plan,
+                    assets_svg=assets_svg,
+                    word_timings=words,
+                    scene_duration=dur,
+                    total_duration=total_duration,
+                    elapsed_before=elapsed,
+                    width=WIDTH,
+                    height=HEIGHT,
+                )
+                html_path = DEBUG_DIR / f"scene_{i:02d}.html"
+                html_path.write_text(html_str, encoding="utf-8")
 
-    caption = f"{guion['titulo_video']}\n\n{guion['descripcion_redes']}"
-    _enviar_video_telegram(video_final, caption)
-    print(f"[LISTO] Video generado en: {video_final.resolve()}")
+                out_mp4 = VIDEO_DIR / f"scene_{i:02d}.mp4"
+                print(f"[INFO] Renderizando escena {i}/{len(escenas)} ({dur:.2f}s)...")
+                render_scene_video(
+                    page=page,
+                    html_path=html_path,
+                    out_mp4=out_mp4,
+                    duration=dur,
+                    fps=FPS,
+                    width=WIDTH,
+                    height=HEIGHT,
+                    capture_format=CAPTURE_FORMAT,
+                )
+                scene_mp4s.append(out_mp4)
+                scene_wavs.append(wav_path)
+                elapsed += dur
+        finally:
+            context.close()
+            browser.close()
+
+    final_mp4 = OUT_DIR / "short_final.mp4"
+    build_final_mp4(scene_mp4s, scene_wavs, final_mp4)
+
+    caption = f"🔥 {plan.get('titulo', TEMA)}\n\n{plan.get('descripcion', '')}"
+    yt_url: Optional[str] = None
+    if SUBIR_YT:
+        try:
+            yt_url = upload_to_youtube(final_mp4, plan)
+            if yt_url:
+                caption += f"\n\n📺 YouTube: {yt_url}"
+        except Exception as exc:
+            caption += f"\n\n⚠️ No se pudo subir a YouTube: {str(exc)[:220]}"
+
+    tg_send_video(final_mp4, caption, total_duration)
+    print(f"[OK] Short completado: {final_mp4} ({final_mp4.stat().st_size / (1024*1024):.2f} MB)")
 
 
 if __name__ == "__main__":
     try:
         main()
     except Exception as exc:
-        print(f"[ERROR] {exc}", file=sys.stderr)
-        _notificar_telegram(f"❌ Error generando Short: {str(exc)[:600]}")
+        err_txt = f"❌ Error generando el Short:\n{type(exc).__name__}: {str(exc)[:800]}"
+        print(err_txt, file=sys.stderr)
+        tg_notify(err_txt)
         sys.exit(1)
