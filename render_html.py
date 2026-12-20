@@ -1,796 +1,933 @@
-"""
-render_html.py
-Motor determinista HTML/CSS/SVG + Playwright para Shorts 9:16 (1080x1920).
-Correcciones v3:
-- Capa SVG fisicamente encerrada en la franja central segura (imposible tapar HUD o subtitulos).
-- Subtitulos con Flexbox + gap real (nunca se pegan palabras al escalar la activa).
-- Asset reutilizable del protagonista inyectado en <defs> (<use href="#protagonista-base">).
-- HUD estricto (1 capsula + maximo 1 widget; barras con unidad opcional y chips neutrales).
-- Particulas deterministas por bioma y contraste oscuro fijo inferior.
-"""
-
-from __future__ import annotations
-
 import html
-import re
-import shutil
+import json
+import math
 import subprocess
-import tempfile
 from pathlib import Path
-from typing import Any
-
-from playwright.sync_api import sync_playwright
-
-WIDTH = 1080
-HEIGHT = 1920
-
-SVG_VIEWBOX_DEFAULT = "0 0 1000 880"
-
-BIOMAS_VALIDOS = {
-    "mar",
-    "tormenta",
-    "magia",
-    "hades",
-    "triunfo",
-    "traicion",
-    "ciudad_antigua",
-    "potrero",
-    "estadio",
-}
-
-BIOMA_FONDOS = {
-    "mar": "radial-gradient(circle at 50% 38%, #0ea5e9 0%, #0369a1 52%, #082f49 100%)",
-    "tormenta": "radial-gradient(circle at 50% 30%, #334155 0%, #0f172a 60%, #020617 100%)",
-    "magia": "radial-gradient(circle at 50% 40%, #9333ea 0%, #581c87 55%, #1e1b4b 100%)",
-    "hades": "radial-gradient(circle at 50% 35%, #312e81 0%, #0f172a 55%, #020617 100%)",
-    "triunfo": "radial-gradient(circle at 50% 40%, #f59e0b 0%, #b45309 55%, #451a03 100%)",
-    "traicion": "radial-gradient(circle at 50% 40%, #dc2626 0%, #7f1d1d 58%, #1f0a0a 100%)",
-    "ciudad_antigua": "radial-gradient(circle at 50% 40%, #f97316 0%, #9a3412 58%, #29130a 100%)",
-    "potrero": "radial-gradient(circle at 50% 35%, #38bdf8 0%, #0284c7 45%, #14532d 100%)",
-    "estadio": "radial-gradient(circle at 50% 35%, #1d4ed8 0%, #1e3a8a 52%, #0b1120 100%)",
-}
-
-BIOMA_PARTICULAS = {
-    "mar": ("pt-bubble", 14),
-    "tormenta": ("pt-rain", 26),
-    "magia": ("pt-magic", 16),
-    "hades": ("pt-ember", 18),
-    "triunfo": ("pt-spark", 14),
-    "traicion": ("pt-ember", 10),
-    "ciudad_antigua": ("pt-spark", 8),
-    "potrero": ("pt-spark", 8),
-    "estadio": ("pt-spark", 10),
-}
-
-BASE_CSS = """
-* { box-sizing: border-box; margin: 0; padding: 0; }
-html, body {
-  width: 1080px;
-  height: 1920px;
-  overflow: hidden;
-  font-family: 'Montserrat', 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif;
-  background: #0f172a;
-}
-
-.stage {
-  position: relative;
-  width: 1080px;
-  height: 1920px;
-  overflow: hidden;
-}
-
-/* ZONA CENTRAL BLINDADA: fisicamente imposible tapar HUD (0-22.5%) o subtitulos (68.5-100%) */
-.scene-svg-layer {
-  position: absolute;
-  top: 22.5%;
-  bottom: 31.5%;
-  left: 4%;
-  right: 4%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-  z-index: 10;
-}
-.scene-svg-zoom {
-  width: 100%;
-  height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transform-origin: 50% 50%;
-  will-change: transform;
-}
-.scene-svg-zoom svg {
-  display: block;
-  width: 100%;
-  height: 100%;
-  max-width: 100%;
-  max-height: 100%;
-  background: transparent !important;
-  overflow: visible;
-}
-
-/* Gradiente inferior fijo para contraste estable en todos los biomas */
-.bottom-scrim {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 36%;
-  background: linear-gradient(
-    to top,
-    rgba(9, 13, 24, 0.90) 0%,
-    rgba(9, 13, 24, 0.50) 58%,
-    rgba(9, 13, 24, 0.0) 100%
-  );
-  z-index: 20;
-  pointer-events: none;
-}
-
-.particles-layer {
-  position: absolute;
-  inset: 0;
-  z-index: 15;
-  pointer-events: none;
-  overflow: hidden;
-}
-.pt {
-  position: absolute;
-  will-change: transform, opacity;
-}
-.pt-bubble {
-  border-radius: 999px;
-  border: 3px solid rgba(255, 255, 255, 0.45);
-  background: rgba(186, 230, 253, 0.16);
-}
-.pt-ember {
-  border-radius: 999px;
-  background: radial-gradient(circle, #fde047 0%, #f97316 55%, rgba(239, 68, 68, 0) 100%);
-}
-.pt-rain {
-  width: 3px;
-  height: 40px;
-  border-radius: 2px;
-  background: rgba(226, 232, 240, 0.52);
-  transform: rotate(12deg);
-}
-.pt-spark {
-  background: #fde047;
-  clip-path: polygon(50% 0%, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0% 50%, 38% 38%);
-}
-.pt-magic {
-  background: #e879f9;
-  clip-path: polygon(50% 0%, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0% 50%, 38% 38%);
-}
-
-/* HUD superior: exactamente una capsula + maximo un widget */
-.hud-top {
-  position: absolute;
-  top: 7.5%;
-  left: 6%;
-  right: 12%;
-  max-height: 14.2%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 16px;
-  z-index: 40;
-  pointer-events: none;
-}
-.hud-title {
-  background: #0f172a;
-  color: #ffffff;
-  border: 5px solid #ffffff;
-  border-radius: 999px;
-  padding: 13px 40px;
-  font-size: 44px;
-  font-weight: 900;
-  letter-spacing: 1px;
-  text-transform: uppercase;
-  text-align: center;
-  box-shadow: 0 10px 0 rgba(0, 0, 0, 0.28);
-}
-
-.hud-alert {
-  display: inline-flex;
-  align-items: center;
-  gap: 14px;
-  padding: 11px 28px;
-  border-radius: 16px;
-  font-size: 32px;
-  font-weight: 900;
-  color: #ffffff;
-  border: 4px solid #ffffff;
-  text-transform: uppercase;
-  box-shadow: 0 8px 0 rgba(0, 0, 0, 0.28);
-}
-.hud-alert.danger { background: #dc2626; }
-.hud-alert.success { background: #16a34a; }
-.hud-alert.info { background: #2563eb; }
-.alert-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.22);
-}
-
-.hud-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 18px;
-  background: rgba(15, 23, 42, 0.92);
-  border: 4px solid #ffffff;
-  border-radius: 999px;
-  padding: 9px 26px 9px 13px;
-  color: #ffffff;
-  font-size: 31px;
-  font-weight: 900;
-  text-transform: uppercase;
-  box-shadow: 0 8px 0 rgba(0, 0, 0, 0.28);
-}
-.toggle-track {
-  width: 92px;
-  height: 46px;
-  border-radius: 999px;
-  padding: 5px;
-  display: flex;
-  align-items: center;
-}
-.toggle-track.on { background: #22c55e; justify-content: flex-end; }
-.toggle-track.off { background: #ef4444; justify-content: flex-start; }
-.toggle-knob {
-  width: 36px;
-  height: 36px;
-  border-radius: 999px;
-  background: #ffffff;
-}
-
-.hud-progress {
-  width: 680px;
-  max-width: 100%;
-  background: #0f172a;
-  border: 5px solid #ffffff;
-  border-radius: 22px;
-  padding: 13px 20px;
-  color: #ffffff;
-  box-shadow: 0 10px 0 rgba(0, 0, 0, 0.28);
-}
-.progress-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-  font-size: 29px;
-  font-weight: 900;
-  text-transform: uppercase;
-  margin-bottom: 9px;
-}
-.progress-track {
-  width: 100%;
-  height: 32px;
-  background: rgba(255, 255, 255, 0.16);
-  border-radius: 999px;
-  overflow: hidden;
-}
-.progress-fill {
-  height: 100%;
-  width: 0%;
-  border-radius: 999px;
-  background: #22c55e;
-}
-
-.hud-chips {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 12px;
-  max-width: 860px;
-}
-.chip {
-  background: #0f172a;
-  color: #ffffff;
-  border: 4px solid #ef4444;
-  border-radius: 16px;
-  padding: 9px 20px;
-  font-size: 28px;
-  font-weight: 900;
-  opacity: 0;
-  transform: scale(0.75);
-  box-shadow: 0 6px 0 rgba(0, 0, 0, 0.25);
-}
-.chip.ok { border-color: #22c55e; }
-.chip.neutral { border-color: #38bdf8; }
-
-/* Subtitulos en zona segura (TikTok / Reels / Shorts) con gap real sin palabras pegadas */
-.subtitle-wrap {
-  position: absolute;
-  bottom: 21.5%;
-  left: 5%;
-  right: 14%;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  z-index: 50;
-  pointer-events: none;
-}
-.subtitle-pill {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  align-items: center;
-  gap: 6px 26px;
-  background: rgba(15, 20, 36, 0.90);
-  border: 3px solid rgba(255, 255, 255, 0.18);
-  border-radius: 22px;
-  padding: 16px 34px;
-  text-align: center;
-  max-width: 100%;
-  line-height: 1.16;
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.38);
-  opacity: 0;
-}
-.sub-word {
-  display: inline-block;
-  margin: 0;
-  white-space: nowrap;
-  font-size: 50px;
-  font-weight: 900;
-  color: #ffffff;
-  text-transform: uppercase;
-  text-shadow: 0 4px 0 rgba(0, 0, 0, 0.78);
-  transform-origin: center center;
-}
-.sub-word.active {
-  color: #ffd60a;
-  transform: scale(1.04);
-}
-"""
-
-FRAME_CONTROLLER_JS = """
-window._escapeHtml = function(str) {
-  return String(str)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-};
-
-window.setSceneState = function(tRel, dur) {
-  const safeDur = Math.max(0.2, Number(dur) || 1);
-
-  // 1) Sincronizar animaciones CSS/WAAPI internas del SVG con el reloj del frame
-  if (document.getAnimations) {
-    document.getAnimations().forEach(anim => {
-      try {
-        anim.pause();
-        anim.currentTime = Math.max(0, tRel * 1000);
-      } catch (e) {}
-    });
-  }
-
-  // 2) Micro zoom suave contenido dentro del marco recortado (1.00 -> 1.035)
-  const zoomBox = document.querySelector('.scene-svg-zoom');
-  if (zoomBox) {
-    const pCam = Math.max(0, Math.min(1, tRel / safeDur));
-    const scale = 1 + 0.035 * pCam;
-    zoomBox.style.transform = `scale(${scale.toFixed(4)})`;
-  }
-
-  // 3) Barra de progreso: ancho y texto siempre sincronizados con unidad real
-  document.querySelectorAll('.hud-progress').forEach(bar => {
-    const f = Number(bar.dataset.from || 0);
-    const to = Number(bar.dataset.to || 100);
-    const unit = String(bar.dataset.unit || '%');
-    const prog = Math.max(0, Math.min(1, (tRel - safeDur * 0.08) / (safeDur * 0.72)));
-    const eased = 1 - Math.pow(1 - prog, 3);
-    const val = Math.round(f + (to - f) * eased);
-    const pct = Math.max(0, Math.min(100, val));
-    const fill = bar.querySelector('.progress-fill');
-    const txt = bar.querySelector('.progress-value');
-    if (fill) {
-      fill.style.width = pct + '%';
-      fill.style.background = pct <= 35 ? '#ef4444' : (pct <= 65 ? '#f59e0b' : '#22c55e');
-    }
-    if (txt) {
-      txt.textContent = unit === '%' ? `${val}%` : `${val} ${unit}`;
-    }
-  });
-
-  // 4) Chips escalonados (0.16 s entre cada uno)
-  document.querySelectorAll('.chip').forEach(chip => {
-    const idx = Number(chip.dataset.chipIdx || 0);
-    const p = Math.max(0, Math.min(1, (tRel - (0.04 + idx * 0.16)) / 0.22));
-    chip.style.opacity = String(p.toFixed(3));
-    chip.style.transform = `scale(${(0.75 + 0.25 * p).toFixed(3)})`;
-  });
-
-  // 5) Particulas deterministas segun bioma
-  document.querySelectorAll('.pt').forEach(el => {
-    const bioma = el.dataset.bioma;
-    const i = Number(el.dataset.i || 0);
-    const speed = 115 + (i % 5) * 35;
-    if (bioma === 'tormenta') {
-      const dy = (tRel * 980 + i * 130) % 1920;
-      el.style.transform = `translate(${(-dy * 0.18).toFixed(1)}px, ${dy.toFixed(1)}px) rotate(12deg)`;
-      el.style.opacity = '0.62';
-    } else if (bioma === 'hades' || bioma === 'mar' || bioma === 'traicion') {
-      const dy = (tRel * speed + i * 95) % 1920;
-      const dx = Math.sin(tRel * 2.8 + i) * 18;
-      el.style.transform = `translate(${dx.toFixed(1)}px, ${(-dy).toFixed(1)}px)`;
-      el.style.opacity = String((0.28 + 0.5 * (0.5 + 0.5 * Math.sin(tRel * 4 + i))).toFixed(3));
-    } else {
-      const s = 0.65 + 0.45 * Math.abs(Math.sin(tRel * 3.4 + i));
-      const rot = tRel * 36 + i * 25;
-      el.style.transform = `scale(${s.toFixed(3)}) rotate(${rot.toFixed(1)}deg)`;
-      el.style.opacity = String((0.35 + 0.52 * Math.abs(Math.sin(tRel * 2.7 + i))).toFixed(3));
-    }
-  });
-};
-
-window.setSubtitleBlock = function(words, activeIdx) {
-  const pill = document.querySelector('.subtitle-pill');
-  if (!pill) return;
-  if (!words || !words.length) {
-    pill.style.opacity = '0';
-    pill.innerHTML = '';
-    return;
-  }
-  pill.style.opacity = '1';
-  pill.innerHTML = words.map((w, idx) =>
-    `<span class="sub-word ${idx === activeIdx ? 'active' : ''}">${window._escapeHtml(w)}</span>`
-  ).join('');
-};
-"""
+from typing import Any, Dict, List
 
 
-def _limpiar_inseguro_svg(fragmento: str) -> str:
-    """Elimina scripts, event handlers, imagenes externas y foreignObject de un fragmento SVG."""
-    s = re.sub(r"<script\b[^>]*>.*?</script>", "", fragmento, flags=re.IGNORECASE | re.DOTALL)
-    s = re.sub(r'\son[a-z]+\s*=\s*"[^"]*"', "", s, flags=re.IGNORECASE)
-    s = re.sub(r"\son[a-z]+\s*=\s*'[^']*'", "", s, flags=re.IGNORECASE)
-    s = re.sub(r"<image\b[^>]*>", "", s, flags=re.IGNORECASE)
-    s = re.sub(r"<foreignObject\b[^>]*>.*?</foreignObject>", "", s, flags=re.IGNORECASE | re.DOTALL)
-    return s
-
-
-def limpiar_fragmento_protagonista(svg_o_g: str) -> str:
-    """
-    Extrae un grupo limpio <g id="protagonista-base">...</g> centrado en (0,0)
-    para inyectarlo en <defs> y reutilizarlo sin redibujarlo en cada escena.
-    """
-    texto = (svg_o_g or "").strip()
-    if not texto:
-        return ""
-    texto = re.sub(r"^```(?:svg|xml|html)?\s*", "", texto, flags=re.IGNORECASE)
-    texto = re.sub(r"\s*```$", "", texto)
-    texto = _limpiar_inseguro_svg(texto)
-
-    m_g = re.search(r"<g\b[^>]*id=[\"']protagonista-base[\"'][^>]*>.*</g>", texto, flags=re.IGNORECASE | re.DOTALL)
-    if m_g:
-        return m_g.group(0)
-
-    m_svg = re.search(r"<svg\b[^>]*>(.*)</svg>", texto, flags=re.IGNORECASE | re.DOTALL)
-    if m_svg:
-        interior = m_svg.group(1).strip()
-        if interior:
-            return f'<g id="protagonista-base">{interior}</g>'
-
-    m_any_g = re.search(r"<g\b[^>]*>.*</g>", texto, flags=re.IGNORECASE | re.DOTALL)
-    if m_any_g:
-        bloque = m_any_g.group(0)
-        bloque = re.sub(r"\s+id=[\"'][^\"']*[\"']", "", bloque, count=1, flags=re.IGNORECASE)
-        return re.sub(r"^<g\b", '<g id="protagonista-base"', bloque, count=1, flags=re.IGNORECASE)
-
-    return ""
-
-
-def sanitizar_svg(svg_raw: str, protagonista_def: str = "") -> str:
-    """
-    Extrae un <svg> limpio, fuerza preserveAspectRatio='xMidYMid meet',
-    elimina scripts/imagenes externas e inyecta <defs><g id="protagonista-base"> si aplica.
-    """
-    texto = (svg_raw or "").strip()
-    texto = re.sub(r"^```(?:svg|html|xml)?\s*", "", texto, flags=re.IGNORECASE)
-    texto = re.sub(r"\s*```$", "", texto)
-
-    m = re.search(r"<svg\b[^>]*>.*?</svg>", texto, flags=re.IGNORECASE | re.DOTALL)
-    if not m:
-        return (
-            f'<svg viewBox="{SVG_VIEWBOX_DEFAULT}" preserveAspectRatio="xMidYMid meet" '
-            f'xmlns="http://www.w3.org/2000/svg">'
-            '<circle cx="500" cy="440" r="220" fill="rgba(255,255,255,0.12)" stroke="#ffffff" stroke-width="10"/>'
-            '<circle cx="500" cy="390" r="76" fill="#fde68a" stroke="#0f172a" stroke-width="8"/>'
-            '<path d="M365 620 C395 495, 605 495, 635 620 Z" fill="#f8fafc" stroke="#0f172a" stroke-width="8"/>'
-            '</svg>'
-        )
-
-    svg = _limpiar_inseguro_svg(m.group(0))
-
-    open_tag_match = re.match(r"<svg\b[^>]*>", svg, flags=re.IGNORECASE)
-    if open_tag_match:
-        open_tag = open_tag_match.group(0)
-        if not re.search(r'\bviewBox\s*=', open_tag, flags=re.IGNORECASE):
-            open_tag = open_tag[:-1] + f' viewBox="{SVG_VIEWBOX_DEFAULT}">'
-        if re.search(r'\bpreserveAspectRatio\s*=', open_tag, flags=re.IGNORECASE):
-            open_tag = re.sub(
-                r'\bpreserveAspectRatio\s*=\s*(?:"[^"]*"|\'[^\']*\')',
-                'preserveAspectRatio="xMidYMid meet"',
-                open_tag,
-                flags=re.IGNORECASE,
-            )
-        else:
-            open_tag = open_tag[:-1] + ' preserveAspectRatio="xMidYMid meet">'
-        if not re.search(r'\bxmlns\s*=', open_tag, flags=re.IGNORECASE):
-            open_tag = open_tag[:-1] + ' xmlns="http://www.w3.org/2000/svg">'
-
-        cuerpo = svg[open_tag_match.end():]
-        if protagonista_def and 'id="protagonista-base"' not in cuerpo and "id='protagonista-base'" not in cuerpo:
-            cuerpo = f"<defs>{protagonista_def}</defs>{cuerpo}"
-
-        svg = open_tag + cuerpo
-
-    return svg
-
-
-def render_particulas_bioma(bioma: str) -> str:
-    cls, count = BIOMA_PARTICULAS.get(bioma, ("pt-spark", 0))
-    if count <= 0:
-        return ""
-    nodos = []
-    for i in range(count):
-        x = (i * 197 + 43) % 960 + 60
-        y0 = (i * 313 + 71) % 1680 + 100
-        if cls == "pt-rain":
-            style = f"left:{x}px;top:{y0}px;width:3px;height:40px;"
-        else:
-            size = 14 + (i * 7) % 24
-            style = f"left:{x}px;top:{y0}px;width:{size}px;height:{size}px;"
-        nodos.append(
-            f'<div class="pt {cls}" data-bioma="{html.escape(bioma)}" '
-            f'data-i="{i}" style="{style}"></div>'
-        )
-    return f'<div class="particles-layer">{"".join(nodos)}</div>'
-
-
-def render_widgets_hud(escena: dict[str, Any]) -> str:
-    titulo = html.escape(str(escena.get("hud_titulo", "")).strip())
-    partes = [f'<div class="hud-title">{titulo}</div>'] if titulo else []
-
-    barra = escena.get("barra")
-    toggle = escena.get("toggle")
-    chips = escena.get("chips") or []
-    alerta = escena.get("alerta")
-
-    if isinstance(barra, dict) and barra.get("label"):
-        from_pct = max(0, min(100, int(barra.get("from_pct", 0))))
-        to_pct = max(0, min(100, int(barra.get("to_pct", 100))))
-        if from_pct == to_pct:
-            to_pct = 100 if from_pct < 50 else 0
-        unidad = str(barra.get("unidad", "%") or "%").strip()[:8]
-        label = html.escape(str(barra["label"]))
-        suf_ini = f"{from_pct}%" if unidad == "%" else f"{from_pct} {html.escape(unidad)}"
-        partes.append(
-            f'<div class="hud-progress" data-from="{from_pct}" data-to="{to_pct}" data-unit="{html.escape(unidad)}">'
-            f'<div class="progress-header">'
-            f'<span>{label}</span>'
-            f'<span class="progress-value">{suf_ini}</span>'
-            f'</div>'
-            f'<div class="progress-track"><div class="progress-fill"></div></div>'
-            f'</div>'
-        )
-    elif isinstance(toggle, dict) and toggle.get("label"):
-        on = bool(toggle.get("state", False))
-        cls = "on" if on else "off"
-        sufijo = "ON" if on else "OFF"
-        label = html.escape(str(toggle["label"]))
-        partes.append(
-            f'<div class="hud-toggle">'
-            f'<div class="toggle-track {cls}"><div class="toggle-knob"></div></div>'
-            f'<span>{label}: {sufijo}</span>'
-            f'</div>'
-        )
-    elif isinstance(chips, list) and chips:
-        chip_html = []
-        for idx, ch in enumerate(chips[:4]):
-            if isinstance(ch, dict):
-                txt = html.escape(str(ch.get("texto", "")).strip())
-                estado = str(ch.get("estado", "")).strip().lower()
-                if estado not in ("ok", "fail", "neutral"):
-                    estado = "ok" if ch.get("ok") else "fail"
-            else:
-                txt = html.escape(str(ch).strip())
-                estado = "neutral"
-            if not txt:
-                continue
-            cls = {"ok": "chip ok", "fail": "chip", "neutral": "chip neutral"}[estado]
-            suf = {"ok": " ✓", "fail": " ✕", "neutral": ""}[estado]
-            chip_html.append(f'<div class="{cls}" data-chip-idx="{idx}">{txt}{suf}</div>')
-        if chip_html:
-            partes.append(f'<div class="hud-chips">{"".join(chip_html)}</div>')
-    elif isinstance(alerta, dict) and alerta.get("texto"):
-        tipo = str(alerta.get("tipo", "danger")).lower()
-        if tipo not in ("danger", "success", "info"):
-            tipo = "danger"
-        icono = {"danger": "!", "success": "✓", "info": "i"}[tipo]
-        txt = html.escape(str(alerta["texto"]))
-        partes.append(
-            f'<div class="hud-alert {tipo}">'
-            f'<span class="alert-badge">{icono}</span>'
-            f'<span>{txt}</span>'
-            f'</div>'
-        )
-
-    return f'<div class="hud-top">{"".join(partes)}</div>'
-
-
-def generar_html_plano(
-    escena: dict[str, Any],
-    svg_raw: str,
-    biblia_visual: dict[str, Any] | None = None,
-    protagonista_def: str = "",
-) -> str:
-    """Construye el documento HTML completo de una escena 1080x1920."""
-    _ = biblia_visual
-    bioma = str(escena.get("bioma", "estadio")).strip().lower()
-    if bioma not in BIOMAS_VALIDOS:
-        bioma = "estadio"
-    fondo = BIOMA_FONDOS[bioma]
-    svg_limpio = sanitizar_svg(svg_raw, protagonista_def=protagonista_def)
-    particulas_html = render_particulas_bioma(bioma)
-    hud_html = render_widgets_hud(escena)
-
-    return f"""<!DOCTYPE html>
+HTML_TEMPLATE = """<!DOCTYPE html>
 <html lang="es">
 <head>
-  <meta charset="UTF-8" />
-  <style>{BASE_CSS}</style>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=__WIDTH__, height=__HEIGHT__, initial-scale=1.0" />
+<style>
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+  html, body {
+    width: __WIDTH__px;
+    height: __HEIGHT__px;
+    overflow: hidden;
+    background: var(--bg-dark);
+    font-family: "Noto Sans", "Liberation Sans", "DejaVu Sans", Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  :root {
+    --bg-dark: __BG_DARK__;
+    --bg-light: __BG_LIGHT__;
+    --primary: __PRIMARY__;
+    --secondary: __SECONDARY__;
+    --accent: __ACCENT__;
+    --ink: __TEXT_COLOR__;
+  }
+  #stage {
+    position: relative;
+    width: __WIDTH__px;
+    height: __HEIGHT__px;
+    overflow: hidden;
+    background: linear-gradient(180deg, var(--bg-dark) 0%, var(--bg-light) 100%);
+  }
+  #camera {
+    position: absolute;
+    inset: 0;
+    transform-origin: center center;
+    will-change: transform;
+  }
+  #bg-layer {
+    position: absolute;
+    inset: -4%;
+    width: 108%;
+    height: 108%;
+    pointer-events: none;
+  }
+  #bg-layer > svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+  #entities {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+  .entity-char {
+    position: absolute;
+    transform-origin: 50% 100%;
+    will-change: transform, opacity;
+  }
+  .entity-char-inner {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    transform-origin: 50% 100%;
+    filter: drop-shadow(0 18px 22px rgba(0, 0, 0, 0.42));
+  }
+  .entity-char-inner > svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+    overflow: visible;
+  }
+  .ground-shadow {
+    position: absolute;
+    left: 50%;
+    bottom: -14px;
+    width: 72%;
+    height: 36px;
+    transform: translateX(-50%);
+    background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.52) 0%, rgba(0, 0, 0, 0) 72%);
+    border-radius: 50%;
+    z-index: -1;
+  }
+  .entity-prop {
+    position: absolute;
+    transform-origin: 50% 50%;
+    will-change: transform, opacity;
+  }
+  .entity-prop-inner {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    transform-origin: 50% 50%;
+    filter: drop-shadow(0 14px 20px rgba(0, 0, 0, 0.45));
+  }
+  .entity-prop-inner > svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+    overflow: visible;
+  }
+  .prop-label {
+    position: absolute;
+    left: 50%;
+    bottom: -44px;
+    transform: translateX(-50%);
+    background: rgba(12, 16, 28, 0.86);
+    color: var(--ink);
+    border: 3px solid var(--accent);
+    padding: 6px 18px;
+    border-radius: 999px;
+    font-size: 28px;
+    font-weight: 800;
+    letter-spacing: 0.4px;
+    white-space: nowrap;
+    box-shadow: 0 8px 18px rgba(0, 0, 0, 0.4);
+  }
+  #atmosphere {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 40;
+  }
+  #vignette {
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(
+      ellipse at 50% 44%,
+      rgba(0, 0, 0, 0) 48%,
+      rgba(0, 0, 0, 0.34) 84%,
+      rgba(0, 0, 0, 0.62) 100%
+    );
+    pointer-events: none;
+    z-index: 45;
+  }
+  #grade-bottom {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 460px;
+    background: linear-gradient(180deg, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.58) 65%, rgba(0, 0, 0, 0.82) 100%);
+    pointer-events: none;
+    z-index: 46;
+  }
+  #callout-wrap {
+    position: absolute;
+    top: 120px;
+    left: 60px;
+    right: 60px;
+    display: flex;
+    justify-content: center;
+    z-index: 60;
+    pointer-events: none;
+  }
+  #callout {
+    display: inline-block;
+    max-width: 960px;
+    padding: 18px 34px;
+    background: rgba(10, 14, 24, 0.84);
+    border: 4px solid var(--accent);
+    border-radius: 24px;
+    color: var(--ink);
+    font-size: 46px;
+    font-weight: 900;
+    line-height: 1.15;
+    text-align: center;
+    text-transform: uppercase;
+    letter-spacing: 0.8px;
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.52);
+    transform-origin: center center;
+  }
+  #subtitles-wrap {
+    position: absolute;
+    left: 56px;
+    right: 56px;
+    bottom: 240px;
+    min-height: 180px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 70;
+    pointer-events: none;
+  }
+  #subtitles {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: 14px 18px;
+    max-width: 960px;
+    text-align: center;
+  }
+  .sub-word {
+    display: inline-block;
+    font-size: 62px;
+    font-weight: 900;
+    line-height: 1.12;
+    color: #FFFFFF;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    -webkit-text-stroke: 10px #090C14;
+    paint-order: stroke fill;
+    text-shadow: 0 8px 0 rgba(0, 0, 0, 0.65), 0 12px 24px rgba(0, 0, 0, 0.6);
+    transform-origin: center center;
+  }
+  .sub-word.active {
+    color: var(--accent);
+    -webkit-text-stroke: 11px #05070B;
+  }
+  .sub-word.spoken {
+    color: #EEF2FF;
+  }
+  #progress-bg {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 12px;
+    background: rgba(255, 255, 255, 0.2);
+    z-index: 80;
+  }
+  #progress-fill {
+    width: 0%;
+    height: 100%;
+    background: linear-gradient(90deg, var(--primary), var(--accent));
+    box-shadow: 0 0 16px var(--accent);
+  }
+  #transition-overlay {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 90;
+    opacity: 0;
+  }
+</style>
 </head>
 <body>
-  <div class="stage" style="background: {fondo};">
-    <div class="scene-svg-layer">
-      <div class="scene-svg-zoom">{svg_limpio}</div>
+  <div id="stage">
+    <div id="camera">
+      <div id="bg-layer">__BG_SVG__</div>
+      <div id="entities">__ENTITIES_HTML__</div>
     </div>
-    {particulas_html}
-    <div class="bottom-scrim"></div>
-    {hud_html}
-    <div class="subtitle-wrap">
-      <div class="subtitle-pill"></div>
+    <div id="atmosphere"></div>
+    <div id="vignette"></div>
+    <div id="grade-bottom"></div>
+    <div id="callout-wrap">__CALLOUT_HTML__</div>
+    <div id="subtitles-wrap">
+      <div id="subtitles"></div>
     </div>
+    <div id="progress-bg"><div id="progress-fill"></div></div>
+    <div id="transition-overlay"></div>
   </div>
-  <script>{FRAME_CONTROLLER_JS}</script>
+
+<script>
+const DATA = __SCENE_JSON__;
+
+function clamp(v, min, max) {
+  return Math.max(min, Math.min(max, v));
+}
+
+function lerp(a, b, t) {
+  return a + (b - a) * t;
+}
+
+function easeOutBack(x) {
+  const c1 = 1.70158;
+  const c3 = c1 + 1;
+  return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
+}
+
+function easeOutCubic(x) {
+  return 1 - Math.pow(1 - x, 3);
+}
+
+function easeInOutQuad(x) {
+  return x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2;
+}
+
+function easeOutBounce(x) {
+  const n1 = 7.5625;
+  const d1 = 2.75;
+  if (x < 1 / d1) return n1 * x * x;
+  if (x < 2 / d1) return n1 * (x -= 1.5 / d1) * x + 0.75;
+  if (x < 2.5 / d1) return n1 * (x -= 2.25 / d1) * x + 0.9375;
+  return n1 * (x -= 2.625 / d1) * x + 0.984375;
+}
+
+function findPart(root, names) {
+  for (const name of names) {
+    let el = root.querySelector(`[data-part="${name}"]`);
+    if (el) return el;
+    el = root.querySelector(`[id$="__${name}"]`);
+    if (el) return el;
+    el = root.querySelector(`[id="${name}"]`);
+    if (el) return el;
+  }
+  return null;
+}
+
+function computePivot(el, mode) {
+  if (!el) return null;
+  try {
+    const b = el.getBBox();
+    if (!b || (b.width === 0 && b.height === 0)) return null;
+    if (mode === "top") return { x: b.x + b.width * 0.5, y: b.y + Math.min(10, b.height * 0.14) };
+    if (mode === "bottom") return { x: b.x + b.width * 0.5, y: b.y + b.height - Math.min(8, b.height * 0.12) };
+    if (mode === "left") return { x: b.x + b.width * 0.15, y: b.y + b.height * 0.5 };
+    return { x: b.x + b.width * 0.5, y: b.y + b.height * 0.5 };
+  } catch (e) {
+    return null;
+  }
+}
+
+function setSvgRot(partInfo, deg, dx = 0, dy = 0, sx = 1, sy = 1) {
+  if (!partInfo || !partInfo.el) return;
+  if (partInfo.pivot) {
+    const px = partInfo.pivot.x;
+    const py = partInfo.pivot.y;
+    partInfo.el.setAttribute(
+      "transform",
+      `translate(${(px + dx).toFixed(2)} ${(py + dy).toFixed(2)}) rotate(${deg.toFixed(2)}) scale(${sx.toFixed(3)} ${sy.toFixed(3)}) translate(${(-px).toFixed(2)} ${(-py).toFixed(2)})`
+    );
+  } else {
+    partInfo.el.setAttribute(
+      "transform",
+      `translate(${dx.toFixed(2)} ${dy.toFixed(2)}) rotate(${deg.toFixed(2)}) scale(${sx.toFixed(3)} ${sy.toFixed(3)})`
+    );
+  }
+}
+
+const cameraEl = document.getElementById("camera");
+const calloutEl = document.getElementById("callout");
+const subsEl = document.getElementById("subtitles");
+const progressEl = document.getElementById("progress-fill");
+const transEl = document.getElementById("transition-overlay");
+const atmosphereEl = document.getElementById("atmosphere");
+
+const bgSvg = document.querySelector("#bg-layer svg");
+const bgLayers = bgSvg ? {
+  far: findPart(bgSvg, ["layer_far", "layer-far", "fondo_lejano", "far"]),
+  mid: findPart(bgSvg, ["layer_mid", "layer-mid", "plano_medio", "mid"]),
+  fg: findPart(bgSvg, ["layer_fg", "layer-fg", "primer_plano", "fg"]),
+} : { far: null, mid: null, fg: null };
+
+// Ambient lighting tint per scene mood
+const moodOverlays = {
+  noche: "linear-gradient(180deg, rgba(10,18,46,0.22) 0%, rgba(0,0,0,0) 60%)",
+  atardecer: "linear-gradient(180deg, rgba(255,112,48,0.16) 0%, rgba(120,25,65,0.12) 100%)",
+  dramatico: "linear-gradient(180deg, rgba(12,12,18,0.34) 0%, rgba(120,16,32,0.10) 100%)",
+  neon: "radial-gradient(circle at 20% 20%, rgba(0,220,255,0.14), rgba(0,0,0,0) 50%), radial-gradient(circle at 80% 75%, rgba(255,0,180,0.12), rgba(0,0,0,0) 45%)",
+  estadio: "radial-gradient(circle at 18% 12%, rgba(255,250,210,0.26), rgba(0,0,0,0) 42%), radial-gradient(circle at 82% 12%, rgba(255,250,210,0.26), rgba(0,0,0,0) 42%)",
+  dia: "linear-gradient(180deg, rgba(255,248,220,0.08) 0%, rgba(0,0,0,0) 50%)",
+  interior: "linear-gradient(180deg, rgba(255,230,190,0.09) 0%, rgba(0,0,0,0.12) 100%)"
+};
+atmosphereEl.style.background = moodOverlays[DATA.ambiente] || moodOverlays.dia;
+
+// Prepare articulated character rigs using exact SVG bounding boxes
+const charRigs = Array.from(document.querySelectorAll(".entity-char")).map((wrap, idx) => {
+  const inner = wrap.querySelector(".entity-char-inner");
+  const svg = inner.querySelector("svg");
+  const action = wrap.dataset.action || "idle";
+  const flip = wrap.dataset.flip === "1" ? -1 : 1;
+  const parts = svg ? {
+    head: { el: findPart(svg, ["head", "cabeza"]), pivot: null },
+    mouth: { el: findPart(svg, ["mouth", "boca"]), pivot: null },
+    torso: { el: findPart(svg, ["torso", "body", "cuerpo"]), pivot: null },
+    leftArm: { el: findPart(svg, ["left_arm", "left-arm", "brazo_izq", "arm_left"]), pivot: null },
+    rightArm: { el: findPart(svg, ["right_arm", "right-arm", "brazo_der", "arm_right"]), pivot: null },
+    leftLeg: { el: findPart(svg, ["left_leg", "left-leg", "pierna_izq", "leg_left"]), pivot: null },
+    rightLeg: { el: findPart(svg, ["right_leg", "right-leg", "pierna_der", "leg_right"]), pivot: null },
+  } : {};
+  if (parts.head) parts.head.pivot = computePivot(parts.head.el, "bottom");
+  if (parts.mouth) parts.mouth.pivot = computePivot(parts.mouth.el, "center");
+  if (parts.torso) parts.torso.pivot = computePivot(parts.torso.el, "bottom");
+  if (parts.leftArm) parts.leftArm.pivot = computePivot(parts.leftArm.el, "top");
+  if (parts.rightArm) parts.rightArm.pivot = computePivot(parts.rightArm.el, "top");
+  if (parts.leftLeg) parts.leftLeg.pivot = computePivot(parts.leftLeg.el, "top");
+  if (parts.rightLeg) parts.rightLeg.pivot = computePivot(parts.rightLeg.el, "top");
+  return { wrap, inner, action, flip, idx, parts };
+});
+
+// Prepare props
+const propItems = Array.from(document.querySelectorAll(".entity-prop")).map((wrap, idx) => {
+  return {
+    wrap,
+    inner: wrap.querySelector(".entity-prop-inner"),
+    anim: wrap.dataset.anim || "pop_in",
+    baseRot: parseFloat(wrap.dataset.rot || "0"),
+    idx
+  };
+});
+
+// Group word timings into crisp readable chunks (max 4 words or 24 chars)
+const chunks = [];
+(function buildChunks() {
+  const words = DATA.words || [];
+  let cur = [];
+  let charCount = 0;
+  for (const w of words) {
+    const clean = String(w.word || "").trim();
+    if (!clean) continue;
+    if (cur.length >= 4 || (cur.length > 0 && charCount + clean.length + 1 > 24)) {
+      chunks.push({
+        words: cur,
+        start: cur[0].start,
+        end: cur[cur.length - 1].end
+      });
+      cur = [];
+      charCount = 0;
+    }
+    cur.push({ word: clean, start: Number(w.start), end: Number(w.end) });
+    charCount += clean.length + 1;
+  }
+  if (cur.length > 0) {
+    chunks.push({
+      words: cur,
+      start: cur[0].start,
+      end: cur[cur.length - 1].end
+    });
+  }
+})();
+
+let activeChunkIndex = -1;
+let wordSpans = [];
+
+function updateSubtitles(t) {
+  if (chunks.length === 0) {
+    subsEl.innerHTML = "";
+    return;
+  }
+  let foundIdx = -1;
+  for (let i = 0; i < chunks.length; i++) {
+    const nextStart = i + 1 < chunks.length ? chunks[i + 1].start : DATA.duration + 1;
+    if (t >= chunks[i].start - 0.08 && t < nextStart - 0.02) {
+      foundIdx = i;
+      break;
+    }
+  }
+  if (foundIdx === -1) {
+    if (activeChunkIndex !== -1) {
+      subsEl.innerHTML = "";
+      activeChunkIndex = -1;
+      wordSpans = [];
+    }
+    return;
+  }
+  const chunk = chunks[foundIdx];
+  if (foundIdx !== activeChunkIndex) {
+    activeChunkIndex = foundIdx;
+    subsEl.innerHTML = "";
+    wordSpans = chunk.words.map((w) => {
+      const span = document.createElement("span");
+      span.className = "sub-word";
+      span.textContent = w.word;
+      subsEl.appendChild(span);
+      return span;
+    });
+  }
+  const age = clamp((t - chunk.start) / 0.14, 0, 1);
+  const popScale = lerp(0.84, 1.0, easeOutBack(age));
+  subsEl.style.transform = `scale(${popScale.toFixed(3)})`;
+
+  let speakingNow = false;
+  chunk.words.forEach((w, idx) => {
+    const span = wordSpans[idx];
+    const isActive = t >= w.start - 0.04 && t <= w.end + 0.08;
+    const isSpoken = t > w.end + 0.08;
+    if (isActive) {
+      speakingNow = true;
+      span.className = "sub-word active";
+      const wp = clamp((t - w.start) / Math.max(0.08, (w.end - w.start)), 0, 1);
+      const pulse = 1.0 + Math.sin(wp * Math.PI) * 0.12;
+      span.style.transform = `scale(${pulse.toFixed(3)}) translateY(-4px)`;
+    } else if (isSpoken) {
+      span.className = "sub-word spoken";
+      span.style.transform = "scale(1)";
+    } else {
+      span.className = "sub-word";
+      span.style.transform = "scale(0.96)";
+    }
+  });
+  return speakingNow;
+}
+
+function updateCharacter(rig, t, speaking) {
+  const { inner, action, flip, idx, parts } = rig;
+  const enterT = clamp((t - idx * 0.09) / 0.38, 0, 1);
+  const enterScale = lerp(0.72, 1.0, easeOutBack(enterT));
+  const enterY = lerp(55, 0, easeOutCubic(enterT));
+  const breath = Math.sin(t * 2.6 + idx * 1.3);
+
+  let dx = 0;
+  let dy = enterY;
+  let bodyRot = 0;
+  let sx = flip * enterScale;
+  let sy = enterScale * (1 + breath * 0.015);
+
+  let headRot = breath * 2.2;
+  let lArmRot = 0;
+  let rArmRot = 0;
+  let lLegRot = 0;
+  let rLegRot = 0;
+  let mouthSy = speaking ? (0.45 + 0.75 * Math.abs(Math.sin(t * 18 + idx))) : 0.28;
+
+  if (action === "hablar" || action === "explicar") {
+    headRot = Math.sin(t * 5.2 + idx) * (speaking ? 4.5 : 1.5);
+    rArmRot = -18 + Math.sin(t * 4.8) * (speaking ? 22 : 6);
+    lArmRot = 10 + Math.cos(t * 3.2) * 8;
+    bodyRot = Math.sin(t * 2.2) * 1.6;
+  } else if (action === "caminar") {
+    const ph = t * 5.8 + idx;
+    lLegRot = Math.sin(ph) * 24;
+    rLegRot = -Math.sin(ph) * 24;
+    lArmRot = -Math.sin(ph) * 20;
+    rArmRot = Math.sin(ph) * 20;
+    dy += -Math.abs(Math.sin(ph)) * 18;
+    dx += Math.sin(t * 1.1) * 18;
+  } else if (action === "correr") {
+    const ph = t * 11.5 + idx;
+    lLegRot = Math.sin(ph) * 38;
+    rLegRot = -Math.sin(ph) * 38;
+    lArmRot = -Math.sin(ph) * 34;
+    rArmRot = Math.sin(ph) * 34;
+    dy += -Math.abs(Math.sin(ph)) * 30;
+    bodyRot = 7;
+    dx += (easeInOutQuad(clamp(t / Math.max(0.5, DATA.duration), 0, 1)) - 0.5) * 44;
+  } else if (action === "celebrar" || action === "saltar") {
+    const hop = Math.abs(Math.sin(t * 6.4 + idx));
+    dy += -hop * 52;
+    rArmRot = -132 + Math.sin(t * 10) * 14;
+    lArmRot = 132 - Math.sin(t * 10) * 14;
+    lLegRot = -hop * 12;
+    rLegRot = hop * 12;
+    headRot = Math.sin(t * 6) * 5;
+  } else if (action === "patear") {
+    const cycle = (t * 1.35) % 1.0;
+    if (cycle < 0.35) {
+      rLegRot = lerp(0, 32, cycle / 0.35);
+      bodyRot = lerp(0, -6, cycle / 0.35);
+    } else if (cycle < 0.55) {
+      rLegRot = lerp(32, -58, easeOutCubic((cycle - 0.35) / 0.2));
+      bodyRot = lerp(-6, 9, (cycle - 0.35) / 0.2);
+    } else {
+      rLegRot = lerp(-58, 0, easeInOutQuad((cycle - 0.55) / 0.45));
+      bodyRot = lerp(9, 0, (cycle - 0.55) / 0.45);
+    }
+    lArmRot = 24 + Math.sin(t * 4) * 8;
+    rArmRot = -16;
+  } else if (action === "senalar") {
+    rArmRot = -78 + Math.sin(t * 5.0) * 7;
+    lArmRot = 14;
+    headRot = -4 + Math.sin(t * 3.0) * 2.5;
+  } else if (action === "pensar") {
+    rArmRot = -112 + Math.sin(t * 2.0) * 4;
+    headRot = 7 + Math.sin(t * 1.8) * 2.2;
+    bodyRot = -2;
+  } else if (action === "triste") {
+    headRot = 14 + Math.sin(t * 1.5) * 2;
+    bodyRot = -2;
+    dy += 8;
+    lArmRot = 4;
+    rArmRot = -4;
+    sy *= 0.96;
+  } else if (action === "sorpresa") {
+    const p = clamp(t / 0.35, 0, 1);
+    dy += -Math.sin(p * Math.PI) * 32;
+    lArmRot = 88 + Math.sin(t * 8) * 6;
+    rArmRot = -88 - Math.sin(t * 8) * 6;
+    headRot = Math.sin(t * 7) * 3;
+    mouthSy = 1.25;
+  } else if (action === "heroico") {
+    sy *= 1.03;
+    lArmRot = 36 + Math.sin(t * 2.2) * 3;
+    rArmRot = -36 - Math.sin(t * 2.2) * 3;
+    headRot = -4;
+    dy += Math.sin(t * 2.2) * 6;
+  } else {
+    lArmRot = Math.sin(t * 2.1 + idx) * 4;
+    rArmRot = -Math.sin(t * 2.1 + idx) * 4;
+  }
+
+  inner.style.opacity = clamp(enterT * 1.6, 0, 1).toFixed(3);
+  inner.style.transform = `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px) rotate(${bodyRot.toFixed(2)}deg) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`;
+
+  setSvgRot(parts.head, headRot);
+  setSvgRot(parts.leftArm, lArmRot);
+  setSvgRot(parts.rightArm, rArmRot);
+  setSvgRot(parts.leftLeg, lLegRot);
+  setSvgRot(parts.rightLeg, rLegRot);
+  setSvgRot(parts.mouth, 0, 0, 0, 1, clamp(mouthSy, 0.25, 1.35));
+}
+
+function updateProp(item, t) {
+  const { inner, anim, baseRot, idx } = item;
+  const delay = 0.08 + idx * 0.12;
+  const local = Math.max(0, t - delay);
+  const p = clamp(local / 0.45, 0, 1);
+
+  let dx = 0;
+  let dy = 0;
+  let rot = baseRot;
+  let scale = 1.0;
+  let opacity = 1.0;
+
+  if (anim === "pop_in") {
+    scale = lerp(0.05, 1.0, easeOutBack(p));
+    opacity = clamp(p * 2.2, 0, 1);
+    dy = Math.sin(t * 3.0 + idx) * 8;
+  } else if (anim === "flotar") {
+    scale = lerp(0.6, 1.0, easeOutCubic(p));
+    opacity = clamp(p * 2, 0, 1);
+    dy = Math.sin(t * 2.8 + idx * 1.4) * 20;
+    rot = baseRot + Math.sin(t * 1.7 + idx) * 5;
+  } else if (anim === "girar") {
+    scale = lerp(0.5, 1.0, easeOutBack(p));
+    opacity = clamp(p * 2, 0, 1);
+    rot = baseRot + t * 145;
+  } else if (anim === "rebotar") {
+    scale = lerp(0.65, 1.0, easeOutCubic(p));
+    opacity = clamp(p * 2, 0, 1);
+    dy = -Math.abs(Math.sin(t * 5.2 + idx)) * 68;
+    rot = baseRot + Math.sin(t * 5.2 + idx) * 14;
+  } else if (anim === "pulsar") {
+    opacity = clamp(p * 2, 0, 1);
+    scale = 1.0 + Math.sin(t * 6.0 + idx) * 0.11;
+  } else if (anim === "sacudir") {
+    opacity = clamp(p * 2, 0, 1);
+    dx = Math.sin(t * 32 + idx) * 10;
+    rot = baseRot + Math.cos(t * 28 + idx) * 8;
+  } else if (anim === "entrar_izq") {
+    const e = easeOutCubic(p);
+    dx = lerp(-420, 0, e);
+    opacity = clamp(p * 2, 0, 1);
+    dy = Math.sin(t * 2.5 + idx) * 6;
+  } else if (anim === "entrar_der") {
+    const e = easeOutCubic(p);
+    dx = lerp(420, 0, e);
+    opacity = clamp(p * 2, 0, 1);
+    dy = Math.sin(t * 2.5 + idx) * 6;
+  } else if (anim === "subir") {
+    const e = easeOutBack(p);
+    dy = lerp(260, 0, e) + Math.sin(t * 2.6 + idx) * 8;
+    opacity = clamp(p * 2, 0, 1);
+  } else if (anim === "caer") {
+    const e = easeOutBounce(clamp(local / 0.72, 0, 1));
+    dy = lerp(-360, 0, e);
+    opacity = clamp(local / 0.16, 0, 1);
+  } else if (anim === "lanzar_arco") {
+    const cycle = (local % 2.4) / 2.4;
+    dx = lerp(-180, 220, cycle);
+    dy = -Math.sin(cycle * Math.PI) * 240;
+    rot = baseRot + cycle * 720;
+    opacity = Math.sin(clamp(cycle, 0.02, 0.98) * Math.PI) > 0.15 ? 1 : 0.35;
+  } else {
+    opacity = clamp(p * 2.2, 0, 1);
+  }
+
+  inner.style.opacity = opacity.toFixed(3);
+  inner.style.transform = `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px) rotate(${rot.toFixed(2)}deg) scale(${scale.toFixed(3)})`;
+}
+
+window.__renderAt = function(t) {
+  const dur = Math.max(0.1, DATA.duration);
+  const progress = clamp(t / dur, 0, 1);
+
+  // Camera zoom, pan & decaying shake
+  const cam = DATA.camera || {};
+  const zoom = lerp(cam.zoom_inicio ?? 1.0, cam.zoom_fin ?? 1.08, easeInOutQuad(progress));
+  const panX = lerp(cam.pan_x_inicio ?? 0, cam.pan_x_fin ?? 0, easeInOutQuad(progress));
+  const panY = lerp(cam.pan_y_inicio ?? 0, cam.pan_y_fin ?? 0, easeInOutQuad(progress));
+  const shakeAmp = Number(cam.sacudida || 0);
+  const shakeDecay = shakeAmp > 0 ? Math.exp(-t * 2.2) : 0;
+  const sx = shakeDecay * shakeAmp * Math.sin(t * 44);
+  const sy = shakeDecay * shakeAmp * Math.cos(t * 37);
+
+  cameraEl.style.transform = `translate(${(panX + sx).toFixed(2)}px, ${(panY + sy).toFixed(2)}px) scale(${zoom.toFixed(4)})`;
+
+  // 2.5D background parallax layers
+  if (bgLayers.far) bgLayers.far.setAttribute("transform", `translate(${(-panX * 0.18).toFixed(2)} ${(-panY * 0.12).toFixed(2)})`);
+  if (bgLayers.mid) bgLayers.mid.setAttribute("transform", `translate(${(-panX * 0.42).toFixed(2)} ${(-panY * 0.25).toFixed(2)})`);
+  if (bgLayers.fg) bgLayers.fg.setAttribute("transform", `translate(${(panX * 0.35).toFixed(2)} ${(panY * 0.2).toFixed(2)})`);
+
+  // Callout pop-in
+  if (calloutEl) {
+    const cp = clamp(t / 0.32, 0, 1);
+    const cScale = lerp(0.75, 1.0, easeOutBack(cp));
+    calloutEl.style.opacity = clamp(cp * 2, 0, 1).toFixed(3);
+    calloutEl.style.transform = `scale(${cScale.toFixed(3)})`;
+  }
+
+  // Subtitles & lip/head sync flag
+  const speaking = updateSubtitles(t);
+
+  // Characters & props
+  for (const rig of charRigs) updateCharacter(rig, t, speaking);
+  for (const item of propItems) updateProp(item, t);
+
+  // Global video progress bar
+  const totalDur = Math.max(0.1, DATA.totalDuration || dur);
+  const globalP = clamp(((DATA.elapsedBefore || 0) + t) / totalDur, 0, 1);
+  progressEl.style.width = `${(globalP * 100).toFixed(2)}%`;
+
+  // Transitions
+  const trans = DATA.transicion || "fade";
+  if (trans === "flash" && t < 0.22) {
+    transEl.style.background = "#FFFFFF";
+    transEl.style.opacity = (1 - t / 0.22).toFixed(3);
+  } else if (trans === "fade" && t < 0.26) {
+    transEl.style.background = "#05070B";
+    transEl.style.opacity = (1 - t / 0.26).toFixed(3);
+  } else if (trans === "zoom" && t < 0.22) {
+    transEl.style.background = "#05070B";
+    transEl.style.opacity = ((1 - t / 0.22) * 0.5).toFixed(3);
+  } else {
+    transEl.style.opacity = "0";
+  }
+};
+
+window.__renderAt(0);
+</script>
 </body>
 </html>
 """
 
 
-def _buscar_subtitulo_en_tiempo(
-    bloques_sub: list[dict[str, Any]],
-    t_abs: float,
-) -> tuple[list[str], int]:
-    for bloque in bloques_sub:
-        if bloque["start"] - 0.04 <= t_abs <= bloque["end"] + 0.08:
-            palabras = bloque["words"]
-            words_txt = [p["word"] for p in palabras]
-            active_idx = 0
-            for idx, p in enumerate(palabras):
-                if t_abs >= p["start"] - 0.02:
-                    active_idx = idx
-            return words_txt, active_idx
-    return [], -1
+def _z_index_for_layer(layer: str, is_prop: bool) -> int:
+    mapping = {"detras": 12, "medio": 24, "frente": 34}
+    base = mapping.get(str(layer or "medio").lower(), 24)
+    return base + (2 if is_prop else 0)
 
 
-def grabar_escenas_batch(
-    escenas_render: list[dict[str, Any]],
-    bloques_sub: list[dict[str, Any]],
-    total_dur: float,
-    out_video: str | Path = "video_sin_audio.mp4",
-    fps: int = 30,
-    jpeg_quality: int = 92,
-) -> Path:
-    out_path = Path(out_video)
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    total_frames = max(1, int(round(total_dur * fps)))
+def build_scene_html(
+    scene: Dict[str, Any],
+    plan: Dict[str, Any],
+    assets_svg: Dict[str, Dict[str, str]],
+    word_timings: List[Dict[str, Any]],
+    scene_duration: float,
+    total_duration: float,
+    elapsed_before: float,
+    width: int = 1080,
+    height: int = 1920,
+) -> str:
+    paleta = plan.get("paleta") or {}
+    bg_dark = str(paleta.get("fondo_oscuro") or "#0E1629")
+    bg_light = str(paleta.get("fondo_claro") or "#1E325C")
+    primary = str(paleta.get("primario") or "#2563EB")
+    secondary = str(paleta.get("secundario") or "#10B981")
+    accent = str(paleta.get("acento") or "#FACC15")
+    text_color = str(paleta.get("texto") or "#FFFFFF")
 
-    tmp_dir = Path(tempfile.mkdtemp(prefix="short_html_"))
-    html_paths: list[Path] = []
-    for i, esc in enumerate(escenas_render):
-        hp = tmp_dir / f"escena_{i:02d}.html"
-        hp.write_text(
-            generar_html_plano(
-                esc,
-                esc.get("svg_raw", ""),
-                esc.get("biblia_visual"),
-                protagonista_def=esc.get("protagonista_def", ""),
-            ),
-            encoding="utf-8",
+    escenario_id = str(scene.get("escenario_id") or "")
+    bg_svg = (assets_svg.get("escenarios") or {}).get(escenario_id, "")
+    if not bg_svg:
+        bg_svg = (
+            f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" '
+            f'width="100%" height="100%" preserveAspectRatio="xMidYMid slice">'
+            f'<defs><linearGradient id="fb_bg" x1="0" y1="0" x2="0" y2="1">'
+            f'<stop offset="0%" stop-color="{html.escape(bg_dark)}"/>'
+            f'<stop offset="100%" stop-color="{html.escape(bg_light)}"/>'
+            f'</linearGradient></defs>'
+            f'<rect width="{width}" height="{height}" fill="url(#fb_bg)"/>'
+            f'<rect y="{int(height * 0.72)}" width="{width}" height="{int(height * 0.28)}" fill="#0A0F1A" opacity="0.55"/>'
+            f'</svg>'
         )
-        html_paths.append(hp)
 
-    ffmpeg_cmd = [
-        "ffmpeg", "-y",
-        "-f", "image2pipe",
-        "-vcodec", "mjpeg",
-        "-framerate", str(fps),
-        "-i", "-",
-        "-c:v", "libx264",
-        "-preset", "veryfast",
-        "-crf", "20",
-        "-pix_fmt", "yuv420p",
-        "-movflags", "+faststart",
-        str(out_path),
-    ]
-    proc = subprocess.Popen(
-        ffmpeg_cmd,
-        stdin=subprocess.PIPE,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.PIPE,
+    entities_parts: List[str] = []
+
+    # Dynamic characters positioned by feet anchor (x%, y%)
+    for ch in scene.get("personajes_en_escena") or []:
+        cid = str(ch.get("id") or "")
+        svg = (assets_svg.get("personajes") or {}).get(cid, "")
+        if not svg:
+            continue
+        x = max(10.0, min(90.0, float(ch.get("x", 50))))
+        y = max(56.0, min(86.0, float(ch.get("y", 78))))
+        scale = max(0.35, min(2.0, float(ch.get("escala", 1.0))))
+        flip = "1" if ch.get("voltear") else "0"
+        action = html.escape(str(ch.get("accion") or "hablar"))
+        z_idx = _z_index_for_layer(ch.get("z_capa", "medio"), is_prop=False)
+        char_w = int(round(360 * scale))
+        char_h = int(round(560 * scale))
+
+        entities_parts.append(
+            f'<div class="entity-char" data-action="{action}" data-flip="{flip}" '
+            f'style="left:{x:.2f}%; top:{y:.2f}%; width:{char_w}px; height:{char_h}px; '
+            f'transform:translate(-50%, -100%); z-index:{z_idx};">'
+            f'<div class="ground-shadow"></div>'
+            f'<div class="entity-char-inner">{svg}</div>'
+            f'</div>'
+        )
+
+    # Dynamic props positioned by center anchor (x%, y%)
+    for obj in scene.get("objetos_en_escena") or []:
+        oid = str(obj.get("id") or "")
+        svg = (assets_svg.get("objetos") or {}).get(oid, "")
+        if not svg:
+            continue
+        x = max(8.0, min(92.0, float(obj.get("x", 50))))
+        y = max(18.0, min(82.0, float(obj.get("y", 48))))
+        scale = max(0.25, min(2.6, float(obj.get("escala", 1.0))))
+        rot = float(obj.get("rotacion", 0))
+        anim = html.escape(str(obj.get("animacion") or "pop_in"))
+        z_idx = _z_index_for_layer(obj.get("z_capa", "medio"), is_prop=True)
+        size = int(round(250 * scale))
+        etiqueta = str(obj.get("etiqueta") or "").strip()
+        label_html = f'<div class="prop-label">{html.escape(etiqueta)}</div>' if etiqueta else ""
+
+        entities_parts.append(
+            f'<div class="entity-prop" data-anim="{anim}" data-rot="{rot:.2f}" '
+            f'style="left:{x:.2f}%; top:{y:.2f}%; width:{size}px; height:{size}px; '
+            f'transform:translate(-50%, -50%); z-index:{z_idx};">'
+            f'<div class="entity-prop-inner">{svg}{label_html}</div>'
+            f'</div>'
+        )
+
+    texto_clave = str(scene.get("texto_clave") or "").strip()
+    callout_html = f'<div id="callout">{html.escape(texto_clave)}</div>' if texto_clave else ""
+
+    scene_payload = {
+        "duration": round(float(scene_duration), 4),
+        "totalDuration": round(float(total_duration), 4),
+        "elapsedBefore": round(float(elapsed_before), 4),
+        "ambiente": str(scene.get("ambiente") or "dia"),
+        "transicion": str(scene.get("transicion") or "fade"),
+        "camera": scene.get("camara") or {},
+        "words": word_timings,
+    }
+    safe_json = json.dumps(scene_payload, ensure_ascii=False).replace("</", "<\\/")
+
+    return (
+        HTML_TEMPLATE.replace("__WIDTH__", str(width))
+        .replace("__HEIGHT__", str(height))
+        .replace("__BG_DARK__", html.escape(bg_dark))
+        .replace("__BG_LIGHT__", html.escape(bg_light))
+        .replace("__PRIMARY__", html.escape(primary))
+        .replace("__SECONDARY__", html.escape(secondary))
+        .replace("__ACCENT__", html.escape(accent))
+        .replace("__TEXT_COLOR__", html.escape(text_color))
+        .replace("__BG_SVG__", bg_svg)
+        .replace("__ENTITIES_HTML__", "\n".join(entities_parts))
+        .replace("__CALLOUT_HTML__", callout_html)
+        .replace("__SCENE_JSON__", safe_json)
     )
 
+
+def render_scene_video(
+    page: Any,
+    html_path: Path,
+    out_mp4: Path,
+    duration: float,
+    fps: int = 30,
+    width: int = 1080,
+    height: int = 1920,
+    capture_format: str = "jpeg",
+) -> int:
+    """Renderiza una escena frame a frame usando un reloj determinista hacia FFmpeg."""
+    num_frames = max(1, int(math.floor(duration * fps + 0.5)))
+    fmt = "png" if str(capture_format).lower() == "png" else "jpeg"
+    codec = "png" if fmt == "png" else "mjpeg"
+
+    cmd = [
+        "ffmpeg",
+        "-y",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-f",
+        "image2pipe",
+        "-vcodec",
+        codec,
+        "-framerate",
+        str(fps),
+        "-i",
+        "-",
+        "-an",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "veryfast",
+        "-crf",
+        "20",
+        "-pix_fmt",
+        "yuv420p",
+        "-r",
+        str(fps),
+        "-s",
+        f"{width}x{height}",
+        "-movflags",
+        "+faststart",
+        str(out_mp4),
+    ]
+
+    page.goto(html_path.resolve().as_uri(), wait_until="load")
+    page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+    assert proc.stdin is not None
+
     try:
-        with sync_playwright() as p:
-            browser = p.chromium.launch(
-                headless=True,
-                args=[
-                    "--no-sandbox",
-                    "--disable-setuid-sandbox",
-                    "--disable-dev-shm-usage",
-                    "--disable-gpu-sandbox",
-                ],
-            )
-            page = browser.new_page(
-                viewport={"width": WIDTH, "height": HEIGHT},
-                device_scale_factor=1,
-            )
-
-            esc_actual_idx = -1
-            n_esc = len(escenas_render)
-
-            for frame_idx in range(total_frames):
-                t_abs = frame_idx / fps
-                idx = n_esc - 1
-                for j, esc in enumerate(escenas_render):
-                    if esc["start"] <= t_abs < esc["end"]:
-                        idx = j
-                        break
-                esc = escenas_render[idx]
-
-                if idx != esc_actual_idx:
-                    page.goto(html_paths[idx].resolve().as_uri(), wait_until="load")
-                    esc_actual_idx = idx
-
-                t_rel = max(0.0, t_abs - float(esc["start"]))
-                dur_esc = max(0.2, float(esc["end"]) - float(esc["start"]))
-                words_txt, active_idx = _buscar_subtitulo_en_tiempo(bloques_sub, t_abs)
-
-                page.evaluate(
-                    "([tRel, dur, words, act]) => {"
-                    "  window.setSceneState(tRel, dur);"
-                    "  window.setSubtitleBlock(words, act);"
-                    "}",
-                    [t_rel, dur_esc, words_txt, active_idx],
-                )
-                jpg_bytes = page.screenshot(type="jpeg", quality=jpeg_quality)
-                assert proc.stdin is not None
-                proc.stdin.write(jpg_bytes)
-
-            browser.close()
-
-        assert proc.stdin is not None
-        proc.stdin.close()
-        stderr_out = proc.stderr.read().decode("utf-8", errors="ignore") if proc.stderr else ""
-        ret = proc.wait()
-        if ret != 0:
-            raise RuntimeError(f"FFmpeg fallo al codificar video (codigo {ret}):\n{stderr_out[-1200:]}")
-    except Exception:
-        if proc.poll() is None:
-            proc.kill()
-        raise
+        for i in range(num_frames):
+            t = i / float(fps)
+            page.evaluate("(t) => window.__renderAt(t)", t)
+            if fmt == "png":
+                img_bytes = page.screenshot(type="png", animations="allow")
+            else:
+                img_bytes = page.screenshot(type="jpeg", quality=92, animations="allow")
+            try:
+                proc.stdin.write(img_bytes)
+            except BrokenPipeError:
+                break
     finally:
-        shutil.rmtree(tmp_dir, ignore_errors=True)
+        try:
+            proc.stdin.close()
+        except Exception:
+            pass
 
-    return out_path
+    stderr_out = proc.stderr.read().decode("utf-8", errors="replace") if proc.stderr else ""
+    ret = proc.wait()
+    if ret != 0:
+        raise RuntimeError(f"FFmpeg fallo al renderizar {out_mp4.name} (code={ret}): {stderr_out[-1200:]}")
+    return num_frames
