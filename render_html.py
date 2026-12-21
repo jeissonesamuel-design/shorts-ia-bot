@@ -5,8 +5,65 @@ from pathlib import Path
 from urllib.parse import quote
 
 
+# ============================================================
+# PROMPT / SKILL INTEGRADO (úsalos directo desde tu generar_short.py)
+# ============================================================
+SKILL_SYSTEM_PROMPT = """
+Eres un director de arte para videos verticales 9:16 (1080x1920) de estilo vector limpio, alto contraste e interfaz moderna tipo HUD de videojuego/tech.
+
+REGLAS ESTRICTAS:
+1. Devuelve ÚNICAMENTE un JSON válido. Sin texto antes ni después, sin bloques ```json.
+2. NUNCA inventes código HTML, CSS, coordenadas ni SVG a mano.
+3. Para cada visual usa nombres de íconos reales de Iconify (colecciones: "mdi", "lucide", "ph", "tabler", "fa6-solid").
+   Ejemplos válidos: "mdi:rocket-launch", "mdi:trophy", "mdi:server", "mdi:sword-cross", "mdi:cash-multiple", "mdi:controller", "lucide:flame", "lucide:shield", "lucide:skull", "lucide:zap", "ph:crown-bold".
+4. Usa frases cortas y directas en los HUD (máximo 3-4 palabras por etiqueta).
+5. Varía las plantillas entre escenas consecutivas para que el video se sienta dinámico.
+6. En "subtitulo", escribe la frase normal con espacios reales entre palabras.
+
+PLANTILLAS PERMITIDAS (campo "tipo"):
+- "hero": Ícono gigante centrado + subtítulo corto + etiqueta opcional.
+  Campos: "icono", "titulo_central", "etiqueta" (opcional).
+- "toggles": Lista de 2 a 4 interruptores ON/OFF.
+  Campos: "items": [{"texto": "...", "activo": true/false, "icono": "..."}].
+- "bars": De 2 a 4 barras de progreso o estadísticas.
+  Campos: "items": [{"texto": "...", "valor": 0-100, "etiqueta": "85%"}].
+- "counter": Número o dato gigante centrado + ícono arriba + descripción corta abajo.
+  Campos: "icono", "numero", "etiqueta".
+- "vs": Dos tarjetas enfrentadas (antes/después, A vs B).
+  Campos: "izq": {"icono": "...", "titulo": "...", "dato": "..."}, "der": {"icono": "...", "titulo": "...", "dato": "..."}.
+- "timeline": 3 o 4 hitos cortos en vertical.
+  Campos: "items": [{"paso": "2015", "texto": "...", "icono": "..."}].
+
+FORMATO EXACTO DE SALIDA:
+{
+  "titulo_video": "Título corto",
+  "paleta": {
+    "fondo_1": "#0f172a",
+    "fondo_2": "#1e293b",
+    "acento": "#38bdf8",
+    "acento_2": "#f43f5e",
+    "texto": "#f8fafc",
+    "tarjeta": "rgba(15, 23, 42, 0.85)"
+  },
+  "escenas": [
+    {
+      "badge": "01 • GANCHO",
+      "tipo": "hero",
+      "icono": "mdi:rocket-launch",
+      "titulo_central": "DE CASI QUEBRAR",
+      "etiqueta": "HISTORIA REAL",
+      "subtitulo": "En 2015 casi se van a la bancarrota total.",
+      "duracion": 3.5
+    }
+  ]
+}
+"""
+
+
+# ============================================================
+# RENDERIZADOR HTML 1080x1920 (ZONA SEGURA + SUBTÍTULOS ARREGLADOS)
+# ============================================================
 def _iconify_img(icon_name: str, color: str = "#ffffff", size: int = 180) -> str:
-    """Devuelve un <img> SVG limpio desde la API pública de Iconify."""
     if not icon_name or ":" not in icon_name:
         icon_name = "mdi:star-four-points"
     prefix, name = icon_name.split(":", 1)
@@ -20,13 +77,11 @@ def _iconify_img(icon_name: str, color: str = "#ffffff", size: int = 180) -> str
 
 
 def _render_subtitulo(texto: str, palabra_activa: int = -1) -> str:
-    """Renderiza subtítulos garantizando espacios reales entre cada palabra."""
     palabras = [p for p in texto.strip().split() if p]
     spans = []
     for i, palabra in enumerate(palabras):
         clase = "sub-word active" if i == palabra_activa else "sub-word"
         spans.append(f'<span class="{clase}">{html.escape(palabra)}</span>')
-    # Unión explícita con espacio literal + margin en CSS
     return " ".join(spans)
 
 
@@ -34,7 +89,6 @@ def _render_escena_body(escena: dict, paleta: dict) -> str:
     tipo = escena.get("tipo", "hero")
     acento = paleta.get("acento", "#38bdf8")
     acento_2 = paleta.get("acento_2", "#f43f5e")
-    texto_col = paleta.get("texto", "#f8fafc")
 
     if tipo == "hero":
         icono = _iconify_img(escena.get("icono", "mdi:rocket-launch"), acento, 280)
@@ -145,7 +199,6 @@ def _render_escena_body(escena: dict, paleta: dict) -> str:
 
 
 def generar_html_escena(escena: dict, paleta: dict, palabra_activa: int = -1) -> str:
-    """Genera el HTML completo 1080x1920 para una sola escena."""
     f1 = paleta.get("fondo_1", "#0f172a")
     f2 = paleta.get("fondo_2", "#1e293b")
     acento = paleta.get("acento", "#38bdf8")
@@ -173,8 +226,6 @@ def generar_html_escena(escena: dict, paleta: dict, palabra_activa: int = -1) ->
     background: radial-gradient(circle at 50% 30%, {f2} 0%, {f1} 75%);
     color: {texto};
   }}
-
-  /* Patrón geométrico sutil de fondo */
   .bg-grid {{
     position: absolute;
     inset: 0;
@@ -184,8 +235,6 @@ def generar_html_escena(escena: dict, paleta: dict, palabra_activa: int = -1) ->
     background-size: 72px 72px;
     pointer-events: none;
   }}
-
-  /* HUD SUPERIOR (ZONA FIJA: 0px - 190px) */
   .top-hud {{
     position: absolute;
     top: 84px;
@@ -208,8 +257,6 @@ def generar_html_escena(escena: dict, paleta: dict, palabra_activa: int = -1) ->
     text-transform: uppercase;
     color: {texto};
   }}
-
-  /* ZONA SEGURA CENTRAL BLINDADA (210px -> 1550px) */
   .safe-stage {{
     position: absolute;
     top: 210px;
@@ -222,10 +269,7 @@ def generar_html_escena(escena: dict, paleta: dict, palabra_activa: int = -1) ->
     overflow: hidden;
     z-index: 10;
   }}
-
   .icon-svg {{ display: block; object-fit: contain; }}
-
-  /* PLANTILLA: HERO */
   .tpl-hero {{
     position: relative;
     display: flex;
@@ -276,8 +320,6 @@ def generar_html_escena(escena: dict, paleta: dict, palabra_activa: int = -1) ->
     text-transform: uppercase;
     box-shadow: 0 8px 0 rgba(0,0,0,0.35);
   }}
-
-  /* PLANTILLA: TOGGLES */
   .tpl-toggles {{
     width: 100%;
     display: flex;
@@ -327,8 +369,6 @@ def generar_html_escena(escena: dict, paleta: dict, palabra_activa: int = -1) ->
     border-radius: 50%;
     background: currentColor;
   }}
-
-  /* PLANTILLA: BARS */
   .tpl-bars {{
     width: 100%;
     display: flex;
@@ -372,8 +412,6 @@ def generar_html_escena(escena: dict, paleta: dict, palabra_activa: int = -1) ->
     border-radius: 999px;
     background: linear-gradient(90deg, {acento} 0%, {acento_2} 100%);
   }}
-
-  /* PLANTILLA: COUNTER */
   .tpl-counter {{
     width: 100%;
     background: {tarjeta};
@@ -401,8 +439,6 @@ def generar_html_escena(escena: dict, paleta: dict, palabra_activa: int = -1) ->
     letter-spacing: 2px;
     max-width: 780px;
   }}
-
-  /* PLANTILLA: VS */
   .tpl-vs {{
     width: 100%;
     display: flex;
@@ -442,8 +478,6 @@ def generar_html_escena(escena: dict, paleta: dict, palabra_activa: int = -1) ->
     justify-content: center;
     box-shadow: 0 10px 0 rgba(0,0,0,0.4);
   }}
-
-  /* PLANTILLA: TIMELINE */
   .tpl-timeline {{
     width: 100%;
     display: flex;
@@ -481,8 +515,6 @@ def generar_html_escena(escena: dict, paleta: dict, palabra_activa: int = -1) ->
     font-weight: 800;
     line-height: 1.15;
   }}
-
-  /* SUBTÍTULOS INFERIORES (ESPACIADO GARANTIZADO) */
   .subtitle-zone {{
     position: absolute;
     bottom: 120px;
@@ -520,7 +552,6 @@ def generar_html_escena(escena: dict, paleta: dict, palabra_activa: int = -1) ->
 
 
 def exportar_preview_html(data: dict, salida: str = "preview_escenas.html") -> str:
-    """Genera un archivo HTML con todas las escenas en cuadrícula para probar rápido."""
     paleta = data.get("paleta", {})
     tarjetas = []
     for i, escena in enumerate(data.get("escenas", [])):
@@ -583,9 +614,6 @@ if __name__ == "__main__":
             },
         ],
     }
-
     if "--solo-html" in sys.argv:
         ruta = exportar_preview_html(ejemplo)
         print(f"Vista previa generada: {ruta}")
-    else:
-        print("Usa: python render_html.py --solo-html para probar en el navegador.")
