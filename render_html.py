@@ -1,825 +1,817 @@
-"""Pipeline completo para Shorts 3D Low-Poly Crepuscular (@pingucuriosso).
+"""Renderizador 2.5D cinematográfico estilo 3D low-poly crepuscular (@pingucuriosso).
 
-Fases:
-1. Guion viral + biblia visual 3D consistente + icono_en por escena (Gemini REST).
-2. Generación de imágenes 3D verticales con IA gratuita (Cloudflare FLUX / Pollinations / HF / AI Horde / respaldo procedural) + iconos vectoriales limpios gratis (Iconify).
-3. Voz neuronal gratuita (edge-tts) + cama musical crepuscular y SFX procedurales (sin copyright).
-4. Render 2.5D cinematográfico (Ken Burns + paralaje + partículas + icono flotante + subtítulos blancos minimalistas) y mezcla FFmpeg.
+Combina:
+- Imagen 3D generada por IA a pantalla completa (9:16) con cámara Ken Burns suave (easing cúbico).
+- Capa de paralaje con neblina/resplandor crepuscular en movimiento.
+- Partículas deterministas en HTML5 Canvas (estrellas, luciérnagas, nieve, brasas, polvo, burbujas).
+- Icono vectorial limpio gratis (Iconify) en burbuja de cristal flotante en el centro.
+- Subtítulos blancos minimalistas y limpios (estilo @pingucuriosso, zona segura superior o inferior).
+- Transiciones suaves con 0ms de desincronización de audio.
 """
 
 from __future__ import annotations
 
-import asyncio
+import html
 import json
-import os
-import random
-import re
 import subprocess
-import sys
-import time
-import urllib.parse
-from collections import Counter
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
-
-import edge_tts
-import requests
-from playwright.sync_api import sync_playwright
-
-from audio_fx import generate_ambient_and_sfx
-from image_gen import generate_scene_images
-from render_html import build_scene_html, render_scene_video
+from typing import Any, Dict, List
 
 
-# ---------------------------------------------------------------------------
-# Configuración por variables de entorno / GitHub Secrets
-# ---------------------------------------------------------------------------
-RAW_TEMA = os.getenv("TEMA", "").strip()
-ESTILO = os.getenv("ESTILO", "3D low-poly crepuscular").strip()
-CHAT_ID = os.getenv("CHAT_ID", "").strip()
-SUBIR_YT = os.getenv("SUBIR_YT", "false").strip().lower() in ("1", "true", "yes", "si")
+def _js_safe(data: Any) -> str:
+    return json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
 
-BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite"
-GEMINI_FALLBACK_MODEL = os.getenv("GEMINI_FALLBACK_MODEL", "").strip()
 
-TTS_VOICE = os.getenv("TTS_VOICE", "es-MX-JorgeNeural").strip() or "es-MX-JorgeNeural"
-TTS_RATE = os.getenv("TTS_RATE", "+3%").strip() or "+3%"
-FPS = max(15, min(60, int(os.getenv("FPS", "30"))))
-WIDTH = int(os.getenv("WIDTH", "1080"))
-HEIGHT = int(os.getenv("HEIGHT", "1920"))
-CAPTURE_FORMAT = os.getenv("CAPTURE_FORMAT", "jpeg").strip().lower()
-SCENE_TAIL_SEC = float(os.getenv("SCENE_TAIL_SEC", "0.28"))
-SUBTITLE_POSITION = os.getenv("SUBTITLE_POSITION", "top").strip().lower()
-AMBIENT_VOLUME = float(os.getenv("AMBIENT_VOLUME", "0.62"))
-
-YT_CLIENT_ID = os.getenv("YT_CLIENT_ID", "").strip()
-YT_CLIENT_SECRET = os.getenv("YT_CLIENT_SECRET", "").strip()
-YT_REFRESH_TOKEN = os.getenv("YT_REFRESH_TOKEN", "").strip()
-
-OUT_DIR = Path("salida")
-DEBUG_DIR = OUT_DIR / "debug"
-IMG_DIR = DEBUG_DIR / "images"
-AUDIO_DIR = OUT_DIR / "audio"
-VIDEO_DIR = OUT_DIR / "video_scenes"
-
-AUTO_TOPICS = [
-    "Por qué los osos polares en realidad tienen la piel negra y no blanca",
-    "El bosque sumergido que lleva mil años intacto bajo un lago helado",
-    "El día en que el cielo se oscureció durante dieciocho meses en el año 536",
-    "Por qué los lobos cambiaron el curso completo de los ríos en Yellowstone",
-    "El misterioso cráter en Siberia que no deja de crecer cada verano",
-    "Cómo los árboles se comunican y se ayudan bajo tierra en plena oscuridad",
-    "La isla donde solo viven cientos de zorros y nadie puede quedarse a dormir",
-    "El sonido inexplicable captado en el punto más profundo del océano",
-]
-
-AMBIENTES_VALIDOS = ("crepusculo", "noche", "atardecer", "misterio", "bosque", "oceano", "fuego", "nieve")
-CAMARAS_VALIDAS = ("zoom_in", "zoom_out", "pan_izq", "pan_der", "drift_up", "dolly_tilt")
-PARTICULAS_VALIDAS = ("estrellas", "luciernagas", "nieve", "brasas", "polvo", "burbujas", "ninguna")
-TRANSICIONES_VALIDAS = ("crossfade", "zoom_blur", "fade_dark", "flash_soft")
-SFX_VALIDOS = ("whoosh", "boom", "sparkle", "wind", "none")
-
-PLAN_SCHEMA: Dict[str, Any] = {
-    "type": "OBJECT",
-    "required": [
-        "titulo",
-        "descripcion",
-        "tags",
-        "estilo_visual_en",
-        "protagonista_en",
-        "ambiente_principal",
-        "escenas",
-    ],
-    "properties": {
-        "titulo": {"type": "STRING"},
-        "descripcion": {"type": "STRING"},
-        "tags": {"type": "ARRAY", "items": {"type": "STRING"}},
-        "estilo_visual_en": {
-            "type": "STRING",
-            "description": "Shared English visual style bible for ALL 8 3D low-poly twilight images.",
+def _ambient_css(ambiente: str) -> Dict[str, str]:
+    amb = (ambiente or "crepusculo").strip().lower()
+    configs = {
+        "crepusculo": {
+            "tint": "linear-gradient(180deg, rgba(16,10,42,0.44) 0%, rgba(76,34,92,0.08) 38%, rgba(235,126,68,0.14) 68%, rgba(10,12,24,0.34) 100%)",
+            "glow": "radial-gradient(ellipse 85% 42% at 50% 62%, rgba(255,152,86,0.22) 0%, rgba(124,58,148,0.08) 52%, transparent 80%)",
+            "fog": "rgba(232,160,132,0.14)",
         },
-        "protagonista_en": {
-            "type": "STRING",
-            "description": "Consistent English visual description of the main 3D subject/character (fur/material/colors/silhouette).",
+        "noche": {
+            "tint": "linear-gradient(180deg, rgba(6,10,28,0.50) 0%, rgba(14,24,56,0.10) 42%, rgba(30,52,96,0.10) 70%, rgba(4,8,20,0.42) 100%)",
+            "glow": "radial-gradient(ellipse 75% 40% at 50% 35%, rgba(148,197,255,0.16) 0%, transparent 72%)",
+            "fog": "rgba(148,182,226,0.12)",
         },
-        "ambiente_principal": {"type": "STRING", "enum": list(AMBIENTES_VALIDOS)},
-        "escenas": {
-            "type": "ARRAY",
-            "items": {
-                "type": "OBJECT",
-                "required": [
-                    "narracion",
-                    "prompt_imagen_en",
-                    "icono_en",
-                    "ambiente",
-                    "movimiento_camara",
-                    "particulas",
-                    "transicion",
-                    "dato_superior",
-                    "efecto_sonido",
-                ],
-                "properties": {
-                    "narracion": {"type": "STRING"},
-                    "prompt_imagen_en": {"type": "STRING"},
-                    "icono_en": {
-                        "type": "STRING",
-                        "description": "1-2 simple English words for Iconify icon search (e.g. 'bear', 'tree', 'shield', 'gamepad', 'skull', 'mountain').",
-                    },
-                    "ambiente": {"type": "STRING", "enum": list(AMBIENTES_VALIDOS)},
-                    "movimiento_camara": {"type": "STRING", "enum": list(CAMARAS_VALIDAS)},
-                    "particulas": {"type": "STRING", "enum": list(PARTICULAS_VALIDAS)},
-                    "transicion": {"type": "STRING", "enum": list(TRANSICIONES_VALIDAS)},
-                    "dato_superior": {"type": "STRING"},
-                    "efecto_sonido": {"type": "STRING", "enum": list(SFX_VALIDOS)},
-                },
-            },
+        "atardecer": {
+            "tint": "linear-gradient(180deg, rgba(42,14,42,0.38) 0%, rgba(164,58,64,0.10) 45%, rgba(252,158,66,0.16) 72%, rgba(16,10,22,0.34) 100%)",
+            "glow": "radial-gradient(ellipse 90% 45% at 50% 58%, rgba(255,180,82,0.26) 0%, transparent 75%)",
+            "fog": "rgba(255,178,118,0.16)",
         },
-    },
-}
+        "misterio": {
+            "tint": "linear-gradient(180deg, rgba(14,8,34,0.52) 0%, rgba(56,28,92,0.12) 45%, rgba(112,56,148,0.14) 72%, rgba(8,6,20,0.46) 100%)",
+            "glow": "radial-gradient(ellipse 80% 42% at 50% 52%, rgba(186,132,255,0.20) 0%, transparent 75%)",
+            "fog": "rgba(176,142,218,0.14)",
+        },
+        "bosque": {
+            "tint": "linear-gradient(180deg, rgba(10,22,30,0.42) 0%, rgba(24,52,44,0.08) 45%, rgba(186,146,88,0.10) 72%, rgba(8,18,16,0.38) 100%)",
+            "glow": "radial-gradient(ellipse 80% 38% at 50% 48%, rgba(252,216,142,0.15) 0%, transparent 72%)",
+            "fog": "rgba(196,220,192,0.12)",
+        },
+        "oceano": {
+            "tint": "linear-gradient(180deg, rgba(6,18,40,0.48) 0%, rgba(14,62,98,0.12) 45%, rgba(44,162,192,0.12) 72%, rgba(4,16,32,0.44) 100%)",
+            "glow": "radial-gradient(ellipse 85% 45% at 50% 42%, rgba(92,226,255,0.18) 0%, transparent 74%)",
+            "fog": "rgba(128,216,238,0.12)",
+        },
+        "fuego": {
+            "tint": "linear-gradient(180deg, rgba(24,6,14,0.46) 0%, rgba(108,26,18,0.10) 45%, rgba(248,108,34,0.16) 72%, rgba(18,6,8,0.42) 100%)",
+            "glow": "radial-gradient(ellipse 90% 42% at 50% 68%, rgba(255,142,48,0.28) 0%, transparent 75%)",
+            "fog": "rgba(255,148,92,0.12)",
+        },
+        "nieve": {
+            "tint": "linear-gradient(180deg, rgba(16,24,52,0.42) 0%, rgba(62,84,132,0.08) 45%, rgba(212,198,226,0.10) 74%, rgba(16,24,42,0.28) 100%)",
+            "glow": "radial-gradient(ellipse 85% 40% at 50% 42%, rgba(226,214,255,0.18) 0%, transparent 72%)",
+            "fog": "rgba(232,240,255,0.16)",
+        },
+    }
+    return configs.get(amb, configs["crepusculo"])
 
 
-# ---------------------------------------------------------------------------
-# Iconos vectoriales gratis (Iconify, sin API key)
-# ---------------------------------------------------------------------------
-def fetch_iconify_svg(query: str, color: str = "#FFFFFF") -> str:
-    """Busca y descarga un icono SVG limpio y gratuito desde Iconify."""
-    q_clean = re.sub(r"[^a-zA-Z0-9\s-]", "", (query or "").strip()).strip()
-    if not q_clean:
-        return ""
-    candidates = [q_clean]
-    if " " in q_clean:
-        candidates.append(q_clean.split()[0])
-    for term in candidates:
-        try:
-            q = urllib.parse.quote(term)
-            search_url = f"https://api.iconify.design/search?query={q}&limit=1"
-            r = requests.get(search_url, timeout=8)
-            if not r.ok:
-                continue
-            icons = r.json().get("icons") or []
-            if not icons:
-                continue
-            icon_name = icons[0]
-            if ":" not in icon_name:
-                continue
-            prefix, name = icon_name.split(":", 1)
-            svg_color = urllib.parse.quote(color)
-            svg_url = f"https://api.iconify.design/{prefix}/{name}.svg?color={svg_color}&width=220&height=220"
-            s = requests.get(svg_url, timeout=8)
-            if s.ok and "<svg" in s.text:
-                return s.text.strip()
-        except Exception as exc:
-            print(f"[WARN] Iconify falló para '{term}': {exc}")
-    return ""
-
-
-def _sanitize_dato_superior(raw: str) -> str:
-    val = str(raw or "").strip()[:26]
-    low = val.lower()
-    blocked = ("error 404", "404", "n/a", "none", "null", "undefined", "error:")
-    if any(b in low for b in blocked):
-        return ""
-    return val
-
-
-# ---------------------------------------------------------------------------
-# Telegram helpers
-# ---------------------------------------------------------------------------
-def tg_notify(text: str) -> None:
-    if not BOT_TOKEN or not CHAT_ID:
-        print(f"[INFO] {text}")
-        return
-    try:
-        requests.post(
-            f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage",
-            json={"chat_id": CHAT_ID, "text": text[:4000], "disable_web_page_preview": True},
-            timeout=20,
-        )
-    except Exception as exc:
-        print(f"[WARN] No se pudo enviar mensaje a Telegram: {exc}")
-
-
-def tg_send_video(video_path: Path, caption: str, duration: float) -> None:
-    if not BOT_TOKEN or not CHAT_ID:
-        print(f"[INFO] Video listo en {video_path} (sin BOT_TOKEN/CHAT_ID).")
-        return
-    with video_path.open("rb") as fh:
-        resp = requests.post(
-            f"https://api.telegram.org/bot{BOT_TOKEN}/sendVideo",
-            data={
-                "chat_id": CHAT_ID,
-                "caption": caption[:1000],
-                "supports_streaming": "true",
-                "duration": str(int(round(duration))),
-                "width": str(WIDTH),
-                "height": str(HEIGHT),
-            },
-            files={"video": (video_path.name, fh, "video/mp4")},
-            timeout=240,
-        )
-    if not resp.ok:
-        raise RuntimeError(f"Error enviando video a Telegram ({resp.status_code}): {resp.text[:500]}")
-
-
-# ---------------------------------------------------------------------------
-# Gemini REST + reparación de JSON
-# ---------------------------------------------------------------------------
-def _extract_gemini_text(payload: Dict[str, Any]) -> str:
-    candidates = payload.get("candidates") or []
-    if not candidates:
-        raise RuntimeError(f"Gemini no devolvió candidatos. feedback={payload.get('promptFeedback')}")
-    parts = (candidates[0].get("content") or {}).get("parts") or []
-    out = "".join(str(p.get("text", "")) for p in parts if isinstance(p, dict) and p.get("text")).strip()
-    if not out:
-        raise RuntimeError(f"Respuesta vacía de Gemini. finishReason={candidates[0].get('finishReason')}")
-    return out
-
-
-def call_gemini(
-    prompt: str,
-    system_instruction: str = "",
-    json_mode: bool = False,
-    schema: Optional[Dict[str, Any]] = None,
-    temperature: float = 0.72,
-    max_tokens: int = 8192,
-) -> str:
-    if not GEMINI_API_KEY:
-        raise RuntimeError("Falta GEMINI_API_KEY en las variables de entorno.")
-
-    models: List[str] = []
-    for m in (GEMINI_MODEL, GEMINI_FALLBACK_MODEL):
-        if m and m not in models:
-            models.append(m)
-
-    last_err: Optional[Exception] = None
-    for model in models:
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-        local_schema = schema
-        gen_cfg: Dict[str, Any] = {"temperature": temperature, "maxOutputTokens": max_tokens}
-        if json_mode:
-            gen_cfg["responseMimeType"] = "application/json"
-            if local_schema:
-                gen_cfg["responseSchema"] = local_schema
-
-        body: Dict[str, Any] = {
-            "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-            "generationConfig": gen_cfg,
-        }
-        if system_instruction:
-            body["systemInstruction"] = {"parts": [{"text": system_instruction}]}
-
-        for attempt in range(1, 4):
-            try:
-                resp = requests.post(
-                    url,
-                    headers={"x-goog-api-key": GEMINI_API_KEY, "Content-Type": "application/json"},
-                    json=body,
-                    timeout=120,
-                )
-                if resp.status_code in (429, 500, 502, 503, 504):
-                    wait_s = 2.5 * attempt
-                    print(f"[WARN] Gemini {model} HTTP {resp.status_code}, reintento en {wait_s:.1f}s...")
-                    time.sleep(wait_s)
-                    last_err = RuntimeError(f"HTTP {resp.status_code}: {resp.text[:300]}")
-                    continue
-                if resp.status_code == 400 and local_schema and attempt == 1:
-                    print(f"[WARN] responseSchema rechazado por {model}, reintentando solo con JSON mode...")
-                    gen_cfg.pop("responseSchema", None)
-                    body["generationConfig"] = gen_cfg
-                    local_schema = None
-                    continue
-                if resp.status_code == 404:
-                    print(f"[WARN] Modelo {model} no disponible (404).")
-                    last_err = RuntimeError(f"Gemini {model} HTTP 404: {resp.text[:300]}")
-                    break
-                if not resp.ok:
-                    raise RuntimeError(f"Gemini {model} HTTP {resp.status_code}: {resp.text[:400]}")
-                return _extract_gemini_text(resp.json())
-            except Exception as exc:
-                last_err = exc
-                if attempt < 3:
-                    time.sleep(2.0 * attempt)
-    raise RuntimeError(f"Todas las llamadas a Gemini fallaron: {last_err}")
-
-
-def _escape_control_chars_in_strings(raw: str) -> str:
-    out: List[str] = []
-    in_str = False
-    escaped = False
-    for ch in raw:
-        if escaped:
-            out.append(ch)
-            escaped = False
+def _group_words_into_chunks(word_timings: List[Dict[str, Any]], max_words: int = 4) -> List[List[Dict[str, Any]]]:
+    cleaned: List[Dict[str, Any]] = []
+    for item in word_timings or []:
+        w = str(item.get("word", "")).strip()
+        if not w:
             continue
-        if ch == "\\" and in_str:
-            out.append(ch)
-            escaped = True
-            continue
-        if ch == '"':
-            out.append(ch)
-            in_str = not in_str
-            continue
-        if in_str and ch in ("\n", "\r", "\t"):
-            out.append({"\n": "\\n", "\r": "\\r", "\t": "\\t"}[ch])
-            continue
-        out.append(ch)
-    return "".join(out)
-
-
-def parse_json_with_repair(raw_text: str) -> Dict[str, Any]:
-    cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_text.strip(), flags=re.IGNORECASE)
-    s, e = cleaned.find("{"), cleaned.rfind("}")
-    if s != -1 and e > s:
-        cleaned = cleaned[s : e + 1]
-    for cand in (cleaned, re.sub(r",\s*([}\]])", r"\1", _escape_control_chars_in_strings(cleaned))):
-        try:
-            data = json.loads(cand)
-            if isinstance(data, dict):
-                return data
-        except json.JSONDecodeError:
-            pass
-    repaired = call_gemini(
-        f"Repara este JSON y devuelve SOLO el JSON válido:\n\n{cleaned[:12000]}",
-        json_mode=True,
-        temperature=0.1,
-        max_tokens=8192,
-    )
-    rep = re.sub(r"^```(?:json)?\s*|\s*```$", "", repaired.strip(), flags=re.IGNORECASE)
-    s, e = rep.find("{"), rep.rfind("}")
-    if s != -1 and e > s:
-        rep = rep[s : e + 1]
-    rep = re.sub(r",\s*([}\]])", r"\1", _escape_control_chars_in_strings(rep))
-    return json.loads(rep)
-
-
-# ---------------------------------------------------------------------------
-# Fase 1: Guion narrativo + prompts 3D consistentes por escena
-# ---------------------------------------------------------------------------
-def _normalize_plan(plan: Dict[str, Any], tema: str) -> Dict[str, Any]:
-    escenas_raw = plan.get("escenas") or []
-    escenas: List[Dict[str, Any]] = []
-    for idx, sc in enumerate(escenas_raw):
-        if not isinstance(sc, dict):
-            continue
-        narr = str(sc.get("narracion") or "").strip()
-        if not narr:
-            continue
-        amb = str(sc.get("ambiente") or plan.get("ambiente_principal") or "crepusculo").strip().lower()
-        cam = str(sc.get("movimiento_camara") or CAMARAS_VALIDAS[idx % len(CAMARAS_VALIDAS)]).strip().lower()
-        part = str(sc.get("particulas") or "estrellas").strip().lower()
-        trans = str(sc.get("transicion") or "crossfade").strip().lower()
-        sfx = str(sc.get("efecto_sonido") or ("boom" if idx == 0 else "whoosh")).strip().lower()
-        escenas.append(
+        cleaned.append(
             {
-                "narracion": narr,
-                "prompt_imagen_en": str(sc.get("prompt_imagen_en") or narr).strip(),
-                "icono_en": str(sc.get("icono_en") or "").strip()[:32],
-                "ambiente": amb if amb in AMBIENTES_VALIDOS else "crepusculo",
-                "movimiento_camara": cam if cam in CAMARAS_VALIDAS else CAMARAS_VALIDAS[idx % len(CAMARAS_VALIDAS)],
-                "particulas": part if part in PARTICULAS_VALIDAS else "estrellas",
-                "transicion": trans if trans in TRANSICIONES_VALIDAS else "crossfade",
-                "dato_superior": _sanitize_dato_superior(sc.get("dato_superior") or ""),
-                "efecto_sonido": sfx if sfx in SFX_VALIDOS else "whoosh",
+                "word": w,
+                "start": float(item.get("start", 0.0)),
+                "end": float(item.get("end", 0.0)),
             }
         )
-
-    if not escenas:
-        raise RuntimeError("Gemini no devolvió ninguna escena válida.")
-
-    amb_main = str(plan.get("ambiente_principal") or escenas[0]["ambiente"]).strip().lower()
-    return {
-        "titulo": str(plan.get("titulo") or tema).strip(),
-        "descripcion": str(plan.get("descripcion") or tema).strip(),
-        "tags": [str(t).strip() for t in (plan.get("tags") or []) if str(t).strip()][:12],
-        "estilo_visual_en": str(
-            plan.get("estilo_visual_en")
-            or "stylized 3D low-poly render, Blender Cycles aesthetic, faceted pine trees and layered mountain silhouettes, textured tactile 3D subject, soft volumetric twilight fog, cinematic depth of field"
-        ).strip(),
-        "protagonista_en": str(plan.get("protagonista_en") or "").strip(),
-        "ambiente_principal": amb_main if amb_main in AMBIENTES_VALIDOS else "crepusculo",
-        "escenas": escenas[:10],
-    }
-
-
-def generate_plan(tema: str) -> Dict[str, Any]:
-    system_prompt = (
-        "Eres director creativo de TikTok/YouTube Shorts virales estilo 'Inframundo 3D' (@pingucuriosso): "
-        "historias inmersivas, misteriosas y visualmente fascinantes narradas con calma en español impecable. "
-        "ORTOGRAFÍA OBLIGATORIA: usa siempre TODAS las tildes y la 'ñ' en cada texto en español "
-        "(ej. 'TÁCTICA', 'PELIGRO', 'AÑO', 'CAÍDA', 'OCÉANO', 'MÁS', 'FRÍO'). "
-        "Cada escena tiene un prompt en INGLÉS ultra visual para un generador de imágenes 3D estilizadas "
-        "y un `icono_en` corto en inglés para buscar un icono vectorial limpio en Iconify."
-    )
-    prompt = f"""Crea el plan completo en JSON para un Short vertical (9:16) de **42 a 55 segundos** en estilo 3D low-poly crepuscular.
-
-TEMA: {tema}
-ESTILO ADICIONAL SOLICITADO: {ESTILO}
-
-REGLAS OBLIGATORIAS:
-1. **EXACTAMENTE 8 escenas** narrativas en español:
-   - Escena 1: **GANCHO** magnético en los primeros 3 segundos (pregunta intrigante o dato impactante).
-   - Escenas 2 a 7: desarrollo cinematográfico y progresivo con datos reales o detalles sorprendentes.
-   - Escena 8: cierre memorable e inolvidable que invite a pensar o comentar.
-   - Cada `narracion` debe tener **12 a 17 palabras** (natural, fluida, para leerse en voz baja y envolvente).
-2. **CONTINUIDAD VISUAL 3D**:
-   - `estilo_visual_en`: Biblia visual en inglés compartida por TODAS las imágenes (ej. "stylized 3D low-poly render, Blender Cycles aesthetic, textured tactile 3D character, faceted pine trees, layered distant mountain silhouettes, deep purple-to-warm-orange starry twilight sky, soft volumetric fog, rim lighting").
-   - `protagonista_en`: Descripción física exacta en inglés del sujeto/personaje/criatura principal (color, pelaje/material, proporciones).
-   - `prompt_imagen_en`: Prompt en **INGLÉS** para cada escena (varía ángulos: plano abierto, plano medio, primer plano, contrapicado, silueta épica). **PROHIBIDO** pedir texto, letras, carteles, números o logos dentro de la imagen.
-   - `icono_en`: **1 o 2 palabras en INGLÉS** muy concretas que representen la acción u objeto clave de esa escena (ej. `"paw"`, `"tree"`, `"running"`, `"shield"`, `"skull"`, `"gamepad"`, `"battery"`, `"rocket"`, `"eye"`).
-3. **DINÁMICA 2.5D**:
-   - Alterna `movimiento_camara` entre `zoom_in`, `zoom_out`, `pan_izq`, `pan_der`, `drift_up`, `dolly_tilt` (nunca repitas el mismo dos escenas seguidas).
-   - Elige `particulas` acorde a la escena: `estrellas`, `luciernagas`, `nieve`, `brasas`, `polvo`, `burbujas` o `ninguna`.
-   - `efecto_sonido`: `boom` en el gancho/clímax, `sparkle` en revelaciones mágicas, `wind` en paisajes abiertos, `whoosh` en cortes suaves.
-   - `dato_superior`: vacío `""` en la mayoría de escenas; úsalo solo en 2 o 3 escenas clave con una etiqueta real en español con tildes correctas (ej. `"AÑO 536"`, `"TÁCTICA"`, `"-40 °C"`, `"PELIGRO"`). **PROHIBIDO** escribir `"ERROR 404"` o códigos de error.
-4. Devuelve SOLO JSON válido."""
-
-    raw = call_gemini(
-        prompt=prompt,
-        system_instruction=system_prompt,
-        json_mode=True,
-        schema=PLAN_SCHEMA,
-        temperature=0.76,
-        max_tokens=8192,
-    )
-    plan = _normalize_plan(parse_json_with_repair(raw), tema)
-
-    total_words = sum(len(sc["narracion"].split()) for sc in plan["escenas"])
-    if len(plan["escenas"]) < 6 or total_words < 75:
-        print(f"[WARN] Guion corto ({len(plan['escenas'])} escenas, {total_words} palabras). Expandiendo...")
-        raw2 = call_gemini(
-            prompt=(
-                f"Expande este plan a EXACTAMENTE 8 escenas (12 a 17 palabras por narración, total ~115 palabras), "
-                f"manteniendo tildes/'ñ', `icono_en`, continuidad visual 3D en inglés y sin texto en las imágenes:\n\n"
-                f"{json.dumps(plan, ensure_ascii=False)}"
-            ),
-            system_instruction=system_prompt,
-            json_mode=True,
-            schema=PLAN_SCHEMA,
-            temperature=0.65,
-            max_tokens=8192,
-        )
-        plan2 = _normalize_plan(parse_json_with_repair(raw2), tema)
-        if len(plan2["escenas"]) >= len(plan["escenas"]):
-            plan = plan2
-    return plan
-
-
-# ---------------------------------------------------------------------------
-# Fase 3: Voz edge-tts + alineación exacta a texto original
-# ---------------------------------------------------------------------------
-def _probe_duration(path: Path) -> float:
-    out = subprocess.check_output(
-        [
-            "ffprobe", "-v", "error",
-            "-show_entries", "format=duration",
-            "-of", "default=noprint_wrappers=1:nokey=1",
-            str(path),
-        ],
-        text=True,
-    ).strip()
-    return max(0.0, float(out))
-
-
-async def _synth_edge_tts(text: str, out_mp3: Path, voice: str, rate: str) -> List[Dict[str, Any]]:
-    try:
-        comm = edge_tts.Communicate(text=text, voice=voice, rate=rate, boundary="WordBoundary")
-    except TypeError:
-        comm = edge_tts.Communicate(text=text, voice=voice, rate=rate)
-
-    word_events: List[Dict[str, Any]] = []
-    with out_mp3.open("wb") as audio_file:
-        async for chunk in comm.stream():
-            ctype = chunk.get("type")
-            if ctype == "audio":
-                audio_file.write(chunk["data"])
-            elif ctype == "WordBoundary":
-                start = float(chunk.get("offset", 0)) / 10_000_000.0
-                dur = float(chunk.get("duration", 0)) / 10_000_000.0
-                word_txt = str(chunk.get("text", "")).strip()
-                if word_txt:
-                    word_events.append({"word": word_txt, "start": round(start, 4), "end": round(start + max(0.05, dur), 4)})
-    return word_events
-
-
-def _distribute_words_fallback(text: str, speech_duration: float) -> List[Dict[str, Any]]:
-    words = [w for w in text.split() if w.strip()]
-    if not words:
+    if not cleaned:
         return []
-    total_chars = max(1, sum(len(w) for w in words))
-    cur = 0.0
-    out: List[Dict[str, Any]] = []
-    for w in words:
-        wd = speech_duration * (len(w) / float(total_chars))
-        out.append({"word": w, "start": round(cur, 4), "end": round(cur + max(0.06, wd), 4)})
-        cur += wd
-    return out
+    chunks: List[List[Dict[str, Any]]] = []
+    cur: List[Dict[str, Any]] = []
+    for w in cleaned:
+        cur.append(w)
+        ends_pause = w["word"][-1:] in (".", "!", "?", ":", ";", ",")
+        char_len = sum(len(x["word"]) for x in cur) + len(cur)
+        if len(cur) >= max_words or char_len >= 26 or (ends_pause and len(cur) >= 2):
+            chunks.append(cur)
+            cur = []
+    if cur:
+        chunks.append(cur)
+    return chunks
 
 
-def _align_word_timings(orig_text: str, raw_events: List[Dict[str, Any]], speech_duration: float) -> List[Dict[str, Any]]:
-    orig_words = [w.strip() for w in orig_text.split() if w.strip()]
-    if not orig_words:
-        return []
-    if not raw_events:
-        return _distribute_words_fallback(orig_text, speech_duration)
-    if len(raw_events) == len(orig_words):
-        return [
-            {"word": orig_words[i], "start": raw_events[i]["start"], "end": raw_events[i]["end"]}
-            for i in range(len(orig_words))
-        ]
-    return raw_events
+def build_scene_html(
+    scene: Dict[str, Any],
+    plan: Dict[str, Any],
+    image_path: Path,
+    word_timings: List[Dict[str, Any]],
+    scene_duration: float,
+    total_duration: float,
+    elapsed_before: float,
+    scene_index: int = 1,
+    scene_count: int = 1,
+    width: int = 1080,
+    height: int = 1920,
+    subtitle_position: str = "top",
+    icon_svg: str = "",
+) -> str:
+    img_uri = image_path.resolve().as_uri()
+    ambiente = str(scene.get("ambiente") or "crepusculo").strip().lower()
+    amb_css = _ambient_css(ambiente)
+    cam_move = str(scene.get("movimiento_camara") or "zoom_in").strip().lower()
+    particles = str(scene.get("particulas") or "estrellas").strip().lower()
+    transicion = str(scene.get("transicion") or "crossfade").strip().lower()
+    dato_superior = html.escape(str(scene.get("dato_superior") or "").strip()[:26])
 
-
-def synthesize_scene_audio(text: str, idx: int) -> Tuple[Path, float, List[Dict[str, Any]]]:
-    mp3_path = AUDIO_DIR / f"scene_{idx:02d}.mp3"
-    wav_path = AUDIO_DIR / f"scene_{idx:02d}.wav"
-    clean_text = text.strip()
-
-    raw_events = asyncio.run(_synth_edge_tts(clean_text, mp3_path, TTS_VOICE, TTS_RATE))
-    speech_dur = _probe_duration(mp3_path)
-    word_events = _align_word_timings(clean_text, raw_events, speech_dur)
-
-    raw_total = max(2.2, speech_dur + SCENE_TAIL_SEC)
-    num_frames = max(1, int(round(raw_total * FPS)))
-    exact_dur = num_frames / float(FPS)
-
-    subprocess.run(
-        [
-            "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
-            "-i", str(mp3_path),
-            "-af", f"apad=whole_dur={exact_dur:.6f}",
-            "-t", f"{exact_dur:.6f}",
-            "-ar", "44100", "-ac", "2", "-c:a", "pcm_s16le",
-            str(wav_path),
-        ],
-        check=True,
+    sub_pos = "bottom" if (subtitle_position or "top").strip().lower() == "bottom" else "top"
+    sub_pos_css = "top: 170px;" if sub_pos == "top" else "bottom: 245px;"
+    badge_pos_css = "top: 96px;" if sub_pos == "top" else "top: 118px;"
+    vignette_css = (
+        "linear-gradient(180deg, rgba(6,5,18,0.56) 0%, rgba(6,5,18,0.18) 26%, transparent 48%, rgba(6,5,18,0.34) 100%)"
+        if sub_pos == "top"
+        else "linear-gradient(180deg, rgba(6,5,18,0.28) 0%, transparent 40%, rgba(6,5,18,0.58) 100%)"
     )
-    return wav_path, exact_dur, word_events
+
+    dato_html = f'<div class="meta-pill">{dato_superior}</div>' if dato_superior else ""
+    icon_block = (
+        f'<div id="scene-icon"><div id="scene-icon-inner">{icon_svg}</div></div>'
+        if icon_svg and "<svg" in icon_svg
+        else ""
+    )
+
+    chunks = _group_words_into_chunks(word_timings, max_words=4)
+    progress_start = (elapsed_before / max(0.01, total_duration)) * 100.0
+    progress_end = ((elapsed_before + scene_duration) / max(0.01, total_duration)) * 100.0
+
+    is_first = scene_index == 1
+    is_last = scene_index == scene_count
+
+    return f"""<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width={width}, height={height}, initial-scale=1.0" />
+<style>
+  * {{ box-sizing: border-box; margin: 0; padding: 0; }}
+  html, body {{
+    width: {width}px;
+    height: {height}px;
+    overflow: hidden;
+    background: #070614;
+    font-family: "Noto Sans", "Liberation Sans", "Inter", system-ui, -apple-system, sans-serif;
+    color: #FFFFFF;
+    -webkit-font-smoothing: antialiased;
+  }}
+
+  #viewport {{
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+  }}
+
+  /* Imagen 3D IA con overscan para evitar bordes durante cámara Ken Burns */
+  #bg-img-wrap {{
+    position: absolute;
+    inset: -7%;
+    width: 114%;
+    height: 114%;
+    transform-origin: 50% 50%;
+    will-change: transform;
+  }}
+  #bg-img {{
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: 50% 50%;
+    display: block;
+    filter: saturate(1.06) contrast(1.04);
+  }}
+
+  /* Capas atmosféricas crepusculares */
+  #ambient-tint {{
+    position: absolute;
+    inset: 0;
+    background: {amb_css["tint"]};
+    pointer-events: none;
+    z-index: 4;
+  }}
+  #ambient-glow {{
+    position: absolute;
+    inset: 0;
+    background: {amb_css["glow"]};
+    mix-blend-mode: screen;
+    pointer-events: none;
+    z-index: 5;
+  }}
+
+  /* Neblina de paralaje */
+  #parallax-fog {{
+    position: absolute;
+    left: -25%;
+    right: -25%;
+    bottom: -4%;
+    height: 44%;
+    background:
+      radial-gradient(ellipse 46% 52% at 22% 70%, {amb_css["fog"]} 0%, transparent 72%),
+      radial-gradient(ellipse 52% 48% at 76% 62%, {amb_css["fog"]} 0%, transparent 72%);
+    filter: blur(26px);
+    pointer-events: none;
+    z-index: 6;
+    will-change: transform, opacity;
+  }}
+
+  /* Partículas deterministas 2.5D */
+  #particles-canvas {{
+    position: absolute;
+    inset: 0;
+    width: {width}px;
+    height: {height}px;
+    pointer-events: none;
+    z-index: 8;
+  }}
+
+  /* Icono vectorial limpio (Iconify) flotante en zona segura central */
+  #scene-icon {{
+    position: absolute;
+    left: 50%;
+    top: 52%;
+    width: 280px;
+    height: 280px;
+    margin-left: -140px;
+    margin-top: -140px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 30% 28%, rgba(255,255,255,0.18), rgba(12,10,28,0.34));
+    border: 2px solid rgba(255,255,255,0.22);
+    backdrop-filter: blur(10px);
+    box-shadow:
+      0 24px 60px rgba(0, 0, 0, 0.42),
+      0 0 42px rgba(255, 224, 180, 0.14);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 16;
+    pointer-events: none;
+    will-change: transform, opacity;
+  }}
+  #scene-icon-inner {{
+    width: 156px;
+    height: 156px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    filter: drop-shadow(0 8px 20px rgba(0,0,0,0.5));
+  }}
+  #scene-icon-inner svg {{
+    width: 100%;
+    height: 100%;
+    display: block;
+  }}
+
+  /* Viñeta sutil para contraste de subtítulos blancos */
+  #readability-vignette {{
+    position: absolute;
+    inset: 0;
+    background: {vignette_css};
+    pointer-events: none;
+    z-index: 12;
+  }}
+
+  /* Badge minimalista superior opcional */
+  .meta-pill {{
+    position: absolute;
+    {badge_pos_css}
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 30;
+    padding: 8px 22px;
+    border-radius: 999px;
+    background: rgba(12, 10, 28, 0.42);
+    border: 1.5px solid rgba(255, 255, 255, 0.24);
+    backdrop-filter: blur(8px);
+    font-size: 24px;
+    font-weight: 700;
+    letter-spacing: 2.2px;
+    text-transform: uppercase;
+    color: rgba(255, 255, 255, 0.90);
+    text-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+    white-space: nowrap;
+  }}
+
+  /* Subtítulos blancos minimalistas estilo @pingucuriosso */
+  #subtitle-wrap {{
+    position: absolute;
+    left: 72px;
+    right: 72px;
+    {sub_pos_css}
+    z-index: 40;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    min-height: 180px;
+    pointer-events: none;
+  }}
+  #subtitle-box {{
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: baseline;
+    column-gap: 18px;
+    row-gap: 10px;
+    max-width: 920px;
+    text-align: center;
+    will-change: transform, opacity;
+  }}
+  .sub-word {{
+    display: inline-block;
+    font-size: 62px;
+    font-weight: 700;
+    line-height: 1.22;
+    letter-spacing: -0.4px;
+    color: rgba(255, 255, 255, 0.68);
+    text-shadow:
+      0 4px 18px rgba(0, 0, 0, 0.68),
+      0 2px 6px rgba(0, 0, 0, 0.85);
+    transform-origin: 50% 60%;
+  }}
+  .sub-word.active {{
+    color: #FFFFFF;
+    font-weight: 800;
+    transform: translateY(-2px) scale(1.045);
+    text-shadow:
+      0 4px 24px rgba(0, 0, 0, 0.78),
+      0 0 18px rgba(255, 232, 198, 0.32);
+  }}
+  .sub-word.past {{
+    color: rgba(255, 255, 255, 0.94);
+  }}
+
+  /* Barra de progreso ultra sutil inferior */
+  #progress-track {{
+    position: absolute;
+    left: 64px;
+    right: 64px;
+    bottom: 58px;
+    height: 5px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.16);
+    z-index: 50;
+    overflow: hidden;
+  }}
+  #progress-fill {{
+    height: 100%;
+    width: {progress_start:.2f}%;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.82);
+  }}
+
+  /* Capa de transición suave entre escenas */
+  #transition-fx {{
+    position: absolute;
+    inset: 0;
+    z-index: 60;
+    pointer-events: none;
+    background: #070614;
+    opacity: 0;
+  }}
+</style>
+</head>
+<body>
+  <div id="viewport">
+    <div id="bg-img-wrap">
+      <img id="bg-img" src="{img_uri}" alt="" />
+    </div>
+    <div id="ambient-tint"></div>
+    <div id="ambient-glow"></div>
+    <div id="parallax-fog"></div>
+    <canvas id="particles-canvas" width="{width}" height="{height}"></canvas>
+    <div id="readability-vignette"></div>
+    {icon_block}
+    {dato_html}
+    <div id="subtitle-wrap">
+      <div id="subtitle-box"></div>
+    </div>
+    <div id="progress-track">
+      <div id="progress-fill"></div>
+    </div>
+    <div id="transition-fx"></div>
+  </div>
+
+<script>
+(() => {{
+  const W = {int(width)};
+  const H = {int(height)};
+  const DURATION = {float(scene_duration):.6f};
+  const CAM_MOVE = {_js_safe(cam_move)};
+  const PARTICLES = {_js_safe(particles)};
+  const TRANSITION = {_js_safe(transicion)};
+  const CHUNKS = {_js_safe(chunks)};
+  const PROG_START = {progress_start:.4f};
+  const PROG_END = {progress_end:.4f};
+  const SCENE_SEED = {int(scene_index) * 131 + 17};
+  const IS_FIRST = {"true" if is_first else "false"};
+  const IS_LAST = {"true" if is_last else "false"};
+
+  const bgWrap = document.getElementById("bg-img-wrap");
+  const glowEl = document.getElementById("ambient-glow");
+  const fogEl = document.getElementById("parallax-fog");
+  const iconEl = document.getElementById("scene-icon");
+  const subBox = document.getElementById("subtitle-box");
+  const progFill = document.getElementById("progress-fill");
+  const transFx = document.getElementById("transition-fx");
+  const canvas = document.getElementById("particles-canvas");
+  const ctx = canvas.getContext("2d");
+
+  function makeRng(seed) {{
+    let a = seed >>> 0;
+    return () => {{
+      a |= 0;
+      a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    }};
+  }}
+
+  const rng = makeRng(SCENE_SEED);
+  const particleItems = [];
+  const countMap = {{
+    estrellas: 68,
+    luciernagas: 36,
+    nieve: 84,
+    brasas: 48,
+    polvo: 56,
+    burbujas: 38,
+    ninguna: 0,
+  }};
+  const pCount = countMap[PARTICLES] !== undefined ? countMap[PARTICLES] : 52;
+  for (let i = 0; i < pCount; i++) {{
+    particleItems.push({{
+      x: rng() * W,
+      y: rng() * H,
+      size: rng(),
+      speed: 0.4 + rng() * 1.15,
+      phase: rng() * Math.PI * 2,
+      drift: (rng() - 0.5) * 34,
+      depth: 0.35 + rng() * 0.85,
+    }});
+  }}
+
+  function easeInOutSine(x) {{
+    const u = Math.max(0, Math.min(1, x));
+    return -(Math.cos(Math.PI * u) - 1) / 2;
+  }}
+
+  function easeOutCubic(x) {{
+    const u = Math.max(0, Math.min(1, x));
+    return 1 - Math.pow(1 - u, 3);
+  }}
+
+  function easeOutBack(x) {{
+    const c1 = 1.70158;
+    const c3 = c1 + 1;
+    const u = Math.max(0, Math.min(1, x));
+    return 1 + c3 * Math.pow(u - 1, 3) + c1 * Math.pow(u - 1, 2);
+  }}
+
+  function lerp(a, b, p) {{
+    return a + (b - a) * p;
+  }}
+
+  function drawParticles(t) {{
+    ctx.clearRect(0, 0, W, H);
+    if (!particleItems.length) return;
+
+    if (PARTICLES === "estrellas") {{
+      for (const p of particleItems) {{
+        const y = p.y * 0.58;
+        const twinkle = 0.28 + 0.72 * Math.pow(0.5 + 0.5 * Math.sin(t * (1.2 + p.speed * 1.4) + p.phase), 2);
+        const r = 1.2 + p.size * 2.8;
+        ctx.beginPath();
+        ctx.arc(p.x, y, r, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(255, 248, 232, ${{(twinkle * 0.88).toFixed(3)}})`;
+        ctx.fill();
+        if (p.size > 0.78) {{
+          const g = ctx.createRadialGradient(p.x, y, 0, p.x, y, r * 4.5);
+          g.addColorStop(0, `rgba(255, 236, 198, ${{(twinkle * 0.35).toFixed(3)}})`);
+          g.addColorStop(1, "rgba(255, 236, 198, 0)");
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(p.x, y, r * 4.5, 0, Math.PI * 2);
+          ctx.fill();
+        }}
+      }}
+      const meteorStart = 1.4 + (SCENE_SEED % 3) * 0.6;
+      const mt = t - meteorStart;
+      if (mt > 0 && mt < 0.95) {{
+        const u = mt / 0.95;
+        const mx = lerp(W * 0.14, W * 0.82, u);
+        const my = lerp(H * 0.12, H * 0.32, u);
+        const op = Math.sin(u * Math.PI) * 0.78;
+        const grad = ctx.createLinearGradient(mx - 120, my - 34, mx, my);
+        grad.addColorStop(0, "rgba(255,250,235,0)");
+        grad.addColorStop(1, `rgba(255,250,235,${{op.toFixed(3)}})`);
+        ctx.strokeStyle = grad;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(mx - 120, my - 34);
+        ctx.lineTo(mx, my);
+        ctx.stroke();
+      }}
+      return;
+    }}
+
+    if (PARTICLES === "luciernagas") {{
+      for (const p of particleItems) {{
+        const x = (p.x + Math.sin(t * 0.65 * p.speed + p.phase) * 42 + W) % W;
+        const y = ((p.y * 0.75 + H * 0.25) - t * 18 * p.speed + Math.cos(t * 0.8 + p.phase) * 24 + H * 4) % H;
+        const pulse = 0.25 + 0.75 * Math.pow(0.5 + 0.5 * Math.sin(t * 2.1 * p.speed + p.phase), 2);
+        const r = 4 + p.size * 10 * p.depth;
+        const g = ctx.createRadialGradient(x, y, 0, x, y, r * 2.4);
+        g.addColorStop(0, `rgba(255, 240, 168, ${{(pulse * 0.92).toFixed(3)}})`);
+        g.addColorStop(0.35, `rgba(255, 198, 92, ${{(pulse * 0.44).toFixed(3)}})`);
+        g.addColorStop(1, "rgba(255, 180, 64, 0)");
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(x, y, r * 2.4, 0, Math.PI * 2);
+        ctx.fill();
+      }}
+      return;
+    }}
+
+    if (PARTICLES === "nieve") {{
+      for (const p of particleItems) {{
+        const fall = t * (48 + p.depth * 92) * p.speed;
+        const x = (p.x + Math.sin(t * 0.9 + p.phase) * (20 + p.depth * 24) + W * 4) % W;
+        const y = (p.y + fall) % H;
+        const r = 2 + p.size * 5.2 * p.depth;
+        const alpha = 0.24 + p.depth * 0.48;
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(244, 248, 255, ${{alpha.toFixed(3)}})`;
+        ctx.fill();
+      }}
+      return;
+    }}
+
+    if (PARTICLES === "brasas") {{
+      for (const p of particleItems) {{
+        const rise = t * (70 + p.depth * 115) * p.speed;
+        const x = (p.x + Math.sin(t * 1.4 + p.phase) * 32 + W * 4) % W;
+        const y = (H - ((p.y + rise) % H));
+        const flicker = 0.4 + 0.6 * Math.abs(Math.sin(t * 5.0 + p.phase));
+        const r = 2.5 + p.size * 5.5 * p.depth;
+        const g = ctx.createRadialGradient(x, y, 0, x, y, r * 2.5);
+        g.addColorStop(0, `rgba(255, 224, 130, ${{(flicker * 0.92).toFixed(3)}})`);
+        g.addColorStop(0.45, `rgba(255, 108, 36, ${{(flicker * 0.52).toFixed(3)}})`);
+        g.addColorStop(1, "rgba(255, 72, 16, 0)");
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(x, y, r * 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      }}
+      return;
+    }}
+
+    if (PARTICLES === "burbujas") {{
+      for (const p of particleItems) {{
+        const rise = t * (40 + p.depth * 70) * p.speed;
+        const x = (p.x + Math.sin(t * 1.2 + p.phase) * 26 + W * 4) % W;
+        const y = H - ((p.y + rise) % H);
+        const r = 4 + p.size * 11 * p.depth;
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(186, 240, 255, ${{(0.22 + p.depth * 0.32).toFixed(3)}})`;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(x - r * 0.32, y - r * 0.32, r * 0.22, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(255, 255, 255, 0.42)";
+        ctx.fill();
+      }}
+      return;
+    }}
+
+    for (const p of particleItems) {{
+      const x = (p.x + Math.sin(t * 0.45 + p.phase) * 30 + t * p.drift * 0.25 + W * 4) % W;
+      const y = (p.y - t * 14 * p.speed + Math.cos(t * 0.5 + p.phase) * 18 + H * 4) % H;
+      const op = (0.18 + 0.38 * (0.5 + 0.5 * Math.sin(t * 1.4 + p.phase))) * p.depth;
+      const r = 2.0 + p.size * 4.5 * p.depth;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(255, 232, 192, ${{op.toFixed(3)}})`;
+      ctx.fill();
+    }}
+  }}
+
+  function applyCamera(t, p) {{
+    const e = easeInOutSine(p);
+    let sc = 1.03;
+    let tx = 0;
+    let ty = 0;
+    let rot = 0;
+
+    if (CAM_MOVE === "zoom_out") {{
+      sc = lerp(1.14, 1.01, e);
+      ty = lerp(-18, 12, e);
+    }} else if (CAM_MOVE === "pan_izq") {{
+      sc = lerp(1.07, 1.11, e);
+      tx = lerp(34, -34, e);
+      ty = Math.sin(p * Math.PI) * -10;
+    }} else if (CAM_MOVE === "pan_der") {{
+      sc = lerp(1.07, 1.11, e);
+      tx = lerp(-34, 34, e);
+      ty = Math.sin(p * Math.PI) * -10;
+    }} else if (CAM_MOVE === "drift_up") {{
+      sc = lerp(1.06, 1.12, e);
+      ty = lerp(34, -30, e);
+    }} else if (CAM_MOVE === "dolly_tilt") {{
+      sc = lerp(1.02, 1.13, e);
+      tx = lerp(-16, 16, e);
+      rot = lerp(-0.9, 0.9, e);
+    }} else {{
+      sc = lerp(1.01, 1.13, e);
+      ty = lerp(12, -16, e);
+    }}
+
+    if (TRANSITION === "zoom_blur" && t < 0.35) {{
+      const k = 1 - easeOutCubic(t / 0.35);
+      sc += k * 0.08;
+    }}
+
+    const breatheX = Math.sin(t * 0.65 + SCENE_SEED) * 4;
+    const breatheY = Math.cos(t * 0.52 + SCENE_SEED) * 4;
+    bgWrap.style.transform = `translate3d(${{(tx + breatheX).toFixed(2)}}px, ${{(ty + breatheY).toFixed(2)}}px, 0) scale(${{sc.toFixed(4)}}) rotate(${{rot.toFixed(3)}}deg)`;
+
+    const fogX = lerp(-42, 42, e) + tx * 0.55;
+    fogEl.style.transform = `translate3d(${{fogX.toFixed(2)}}px, 0, 0)`;
+    glowEl.style.opacity = (0.78 + 0.22 * Math.sin(t * 1.1)).toFixed(3);
+  }}
+
+  function animateIcon(t) {{
+    if (!iconEl) return;
+    const enter = easeOutBack(Math.min(1, t / 0.42));
+    const fadeIn = Math.min(1, t / 0.22);
+    const fadeOut = t > DURATION - 0.32 ? Math.max(0, (DURATION - t) / 0.32) : 1;
+    const floatY = Math.sin(t * 1.9 + SCENE_SEED) * 10;
+    const sc = (0.65 + 0.35 * enter) * (1 + Math.sin(t * 1.4) * 0.025);
+    iconEl.style.opacity = (fadeIn * fadeOut * 0.96).toFixed(3);
+    iconEl.style.transform = `translate3d(0, ${{floatY.toFixed(2)}}px, 0) scale(${{sc.toFixed(3)}})`;
+  }}
+
+  let currentChunkIdx = -1;
+  let currentWordEls = [];
+
+  function renderSubtitles(t) {{
+    if (!CHUNKS.length) {{
+      subBox.style.opacity = "0";
+      return;
+    }}
+    let chosen = -1;
+    for (let i = 0; i < CHUNKS.length; i++) {{
+      const ch = CHUNKS[i];
+      const nextStart = i < CHUNKS.length - 1 ? CHUNKS[i + 1][0].start : DURATION + 10;
+      if (t >= ch[0].start - 0.14 && t < nextStart - 0.04) {{
+        chosen = i;
+        break;
+      }}
+    }}
+    if (chosen === -1) {{
+      subBox.style.opacity = "0";
+      return;
+    }}
+
+    const ch = CHUNKS[chosen];
+    if (chosen !== currentChunkIdx) {{
+      currentChunkIdx = chosen;
+      subBox.innerHTML = "";
+      currentWordEls = [];
+      for (let j = 0; j < ch.length; j++) {{
+        const sp = document.createElement("span");
+        sp.className = "sub-word";
+        sp.textContent = ch[j].word;
+        subBox.appendChild(sp);
+        if (j < ch.length - 1) {{
+          subBox.appendChild(document.createTextNode(" "));
+        }}
+        currentWordEls.push(sp);
+      }}
+    }}
+
+    const localT = Math.max(0, t - (ch[0].start - 0.14));
+    const fadeIn = Math.min(1, localT / 0.18);
+    const yOff = (1 - easeOutCubic(fadeIn)) * 12;
+    subBox.style.opacity = fadeIn.toFixed(3);
+    subBox.style.transform = `translate3d(0, ${{yOff.toFixed(2)}}px, 0)`;
+
+    for (let j = 0; j < ch.length; j++) {{
+      const w = ch[j];
+      const el = currentWordEls[j];
+      if (!el) continue;
+      if (t >= w.start - 0.03 && t <= w.end + 0.06) {{
+        el.className = "sub-word active";
+      }} else if (t > w.end + 0.06) {{
+        el.className = "sub-word past";
+      }} else {{
+        el.className = "sub-word";
+      }}
+    }}
+  }}
+
+  function applyTransition(t) {{
+    const inDur = IS_FIRST ? 0.35 : 0.28;
+    const outDur = IS_LAST ? 0.45 : 0.26;
+    let op = 0;
+    let bg = "#070614";
+
+    if (t < inDur) {{
+      const k = 1 - t / inDur;
+      if (TRANSITION === "flash_soft" && !IS_FIRST) {{
+        bg = "#FFEAD1";
+        op = k * k * 0.58;
+      }} else {{
+        bg = "#070614";
+        op = k * k * 0.92;
+      }}
+    }} else if (t > DURATION - outDur) {{
+      const k = (t - (DURATION - outDur)) / outDur;
+      bg = "#070614";
+      op = Math.min(1, k * k * (IS_LAST ? 1.0 : 0.85));
+    }}
+
+    transFx.style.background = bg;
+    transFx.style.opacity = op.toFixed(3);
+  }}
+
+  window.__setTime = function(tRaw) {{
+    const t = Math.max(0, Math.min(DURATION, Number(tRaw) || 0));
+    const p = DURATION > 0 ? t / DURATION : 0;
+
+    applyCamera(t, p);
+    drawParticles(t);
+    animateIcon(t);
+    renderSubtitles(t);
+    applyTransition(t);
+    progFill.style.width = `${{lerp(PROG_START, PROG_END, p).toFixed(2)}}%`;
+  }};
+
+  window.__setTime(0);
+}})();
+</script>
+</body>
+</html>"""
 
 
-# ---------------------------------------------------------------------------
-# Fase 4: Concatenación maestra + mezcla voz/música/SFX
-# ---------------------------------------------------------------------------
-def build_final_mp4(
-    scene_mp4s: List[Path],
-    scene_wavs: List[Path],
-    ambient_wav: Path,
+def render_scene_video(
+    page: Any,
+    html_path: Path,
     out_mp4: Path,
+    duration: float,
+    fps: int = 30,
+    width: int = 1080,
+    height: int = 1920,
+    capture_format: str = "jpeg",
 ) -> None:
-    vid_list = OUT_DIR / "concat_video.txt"
-    aud_list = OUT_DIR / "concat_audio.txt"
-    merged_vid = OUT_DIR / "merged_video.mp4"
-    merged_voice = OUT_DIR / "merged_voice.wav"
+    fmt = "png" if (capture_format or "").strip().lower() == "png" else "jpeg"
+    total_frames = max(1, int(round(float(duration) * int(fps))))
 
-    vid_list.write_text("\n".join(f"file '{p.resolve().as_posix()}'" for p in scene_mp4s), encoding="utf-8")
-    aud_list.write_text("\n".join(f"file '{p.resolve().as_posix()}'" for p in scene_wavs), encoding="utf-8")
-
-    subprocess.run(
-        ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(vid_list), "-c:v", "copy", str(merged_vid)],
-        check=True,
-    )
-    subprocess.run(
-        ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(aud_list), "-c:a", "pcm_s16le", str(merged_voice)],
-        check=True,
+    page.goto(html_path.resolve().as_uri(), wait_until="load")
+    page.evaluate(
+        """() => Promise.all(
+            Array.from(document.images).map(img => img.complete ? null : new Promise(res => { img.onload = img.onerror = res; }))
+        ).then(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))))"""
     )
 
-    amb_vol = max(0.0, min(1.5, AMBIENT_VOLUME))
-    filter_complex = (
-        f"[1:a]volume=1.0[voice];"
-        f"[2:a]volume={amb_vol:.3f}[amb];"
-        f"[voice][amb]amix=inputs=2:duration=first:dropout_transition=2:normalize=0,"
-        f"loudnorm=I=-15:TP=-1.5:LRA=11[aout]"
-    )
+    codec_in = "png" if fmt == "png" else "mjpeg"
+    ffmpeg_cmd = [
+        "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+        "-f", "image2pipe",
+        "-vcodec", codec_in,
+        "-r", str(int(fps)),
+        "-i", "-",
+        "-an",
+        "-vf", f"scale={int(width)}:{int(height)}:flags=lanczos",
+        "-c:v", "libx264",
+        "-preset", "veryfast",
+        "-crf", "20",
+        "-pix_fmt", "yuv420p",
+        "-r", str(int(fps)),
+        str(out_mp4),
+    ]
 
-    subprocess.run(
-        [
-            "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
-            "-i", str(merged_vid),
-            "-i", str(merged_voice),
-            "-i", str(ambient_wav),
-            "-filter_complex", filter_complex,
-            "-map", "0:v:0",
-            "-map", "[aout]",
-            "-c:v", "copy",
-            "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-ac", "2",
-            "-shortest",
-            "-movflags", "+faststart",
-            str(out_mp4),
-        ],
-        check=True,
-    )
-
-    size_mb = out_mp4.stat().st_size / (1024 * 1024)
-    if size_mb > 47.0:
-        print(f"[WARN] MP4 pesa {size_mb:.1f} MB; recomprimiendo para límite Telegram...")
-        compact = OUT_DIR / "short_compact.mp4"
-        subprocess.run(
-            [
-                "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
-                "-i", str(out_mp4),
-                "-c:v", "libx264", "-preset", "fast", "-crf", "25", "-pix_fmt", "yuv420p",
-                "-c:a", "aac", "-b:a", "96k",
-                "-movflags", "+faststart",
-                str(compact),
-            ],
-            check=True,
-        )
-        compact.replace(out_mp4)
-
-
-# ---------------------------------------------------------------------------
-# Subida opcional a YouTube vía OAuth2 refresh token
-# ---------------------------------------------------------------------------
-def upload_to_youtube(video_path: Path, plan: Dict[str, Any], tema: str) -> Optional[str]:
-    if not (YT_CLIENT_ID and YT_CLIENT_SECRET and YT_REFRESH_TOKEN):
-        print("[INFO] Sin credenciales de YouTube configuradas; omitiendo subida.")
-        return None
-
-    token_resp = requests.post(
-        "https://oauth2.googleapis.com/token",
-        data={
-            "client_id": YT_CLIENT_ID,
-            "client_secret": YT_CLIENT_SECRET,
-            "refresh_token": YT_REFRESH_TOKEN,
-            "grant_type": "refresh_token",
-        },
-        timeout=30,
-    )
-    if not token_resp.ok:
-        raise RuntimeError(f"No se pudo renovar token OAuth de YouTube: {token_resp.text[:300]}")
-    access_token = token_resp.json()["access_token"]
-
-    title = str(plan.get("titulo") or tema)[:95]
-    if "#shorts" not in title.lower():
-        title = f"{title} #Shorts"[:100]
-    description = str(plan.get("descripcion") or tema)[:4500]
-    tags = [str(t)[:30] for t in (plan.get("tags") or [])][:12]
-
-    init_resp = requests.post(
-        "https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status",
-        headers={
-            "Authorization": f"Bearer {access_token}",
-            "Content-Type": "application/json; charset=UTF-8",
-            "X-Upload-Content-Length": str(video_path.stat().st_size),
-            "X-Upload-Content-Type": "video/mp4",
-        },
-        json={
-            "snippet": {
-                "title": title,
-                "description": description,
-                "tags": tags,
-                "categoryId": "24",
-                "defaultLanguage": "es",
-            },
-            "status": {
-                "privacyStatus": "public",
-                "selfDeclaredMadeForKids": False,
-            },
-        },
-        timeout=30,
-    )
-    if not init_resp.ok:
-        raise RuntimeError(f"Fallo inicio de subida a YouTube: {init_resp.text[:400]}")
-
-    upload_url = init_resp.headers.get("Location")
-    if not upload_url:
-        raise RuntimeError("YouTube no devolvió Location para resumable upload.")
-
-    with video_path.open("rb") as fh:
-        put_resp = requests.put(upload_url, headers={"Content-Type": "video/mp4"}, data=fh, timeout=300)
-    if not put_resp.ok:
-        raise RuntimeError(f"Fallo subida de video a YouTube: {put_resp.text[:400]}")
-    vid_id = put_resp.json().get("id")
-    return f"https://youtube.com/shorts/{vid_id}" if vid_id else None
-
-
-# ---------------------------------------------------------------------------
-# Flujo principal
-# ---------------------------------------------------------------------------
-def main() -> None:
-    tema = RAW_TEMA or random.choice(AUTO_TOPICS)
-    for d in (OUT_DIR, DEBUG_DIR, IMG_DIR, AUDIO_DIR, VIDEO_DIR):
-        d.mkdir(parents=True, exist_ok=True)
-
-    tg_notify(
-        f"🌲 Creando Short 3D crepuscular sobre:\n{tema}\n\n"
-        f"Fase 1/4: Guion viral y dirección de arte 3D..."
-    )
-    plan = generate_plan(tema)
-    (DEBUG_DIR / "plan.json").write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding="utf-8")
-    escenas = plan["escenas"]
-
-    tg_notify(f"🎨 Fase 2/4: Generando {len(escenas)} imágenes 3D + iconos vectoriales gratis...")
-    image_paths, image_sources = generate_scene_images(
-        escenas=escenas,
-        style_bible=plan["estilo_visual_en"],
-        protagonist=plan["protagonista_en"],
-        out_dir=IMG_DIR,
-    )
-    icon_svgs: List[str] = [fetch_iconify_svg(sc.get("icono_en", ""), color="#FFFFFF") for sc in escenas]
-    n_icons = sum(1 for s in icon_svgs if s)
-    src_summary = ", ".join(f"{cnt}× {name}" for name, cnt in Counter(image_sources).items())
-    print(f"[INFO] Fuentes de imagen: {src_summary} | Iconos Iconify: {n_icons}/{len(escenas)}")
-
-    tg_notify(f"🔊 Fase 3/4: Voz + música crepuscular + SFX...\n(Imágenes: {src_summary} | Iconos: {n_icons}/{len(escenas)})")
-    scene_audio_info: List[Tuple[Path, float, List[Dict[str, Any]]]] = []
-    sfx_events: List[Tuple[float, str]] = []
-    total_duration = 0.0
-    for i, sc in enumerate(escenas, start=1):
-        wav_path, dur, words = synthesize_scene_audio(sc["narracion"], i)
-        sfx_events.append((total_duration, sc.get("efecto_sonido", "whoosh")))
-        scene_audio_info.append((wav_path, dur, words))
-        total_duration += dur
-
-    ambient_wav = AUDIO_DIR / "ambient_sfx.wav"
-    generate_ambient_and_sfx(
-        out_wav=ambient_wav,
-        total_duration=total_duration,
-        sfx_events=sfx_events,
-        mood=plan["ambiente_principal"],
-    )
-
-    tg_notify(f"✨ Fase 4/4: Animando cámara 2.5D, partículas, iconos y subtítulos ({total_duration:.1f}s @ {FPS} FPS)...")
-    scene_mp4s: List[Path] = []
-    scene_wavs: List[Path] = []
-    elapsed = 0.0
-
-    with sync_playwright() as p:
-        browser = p.chromium.launch(
-            args=[
-                "--no-sandbox",
-                "--disable-setuid-sandbox",
-                "--disable-dev-shm-usage",
-                "--disable-gpu-sandbox",
-            ]
-        )
-        context = browser.new_context(viewport={"width": WIDTH, "height": HEIGHT}, device_scale_factor=1)
-        page = context.new_page()
-
-        try:
-            for i, (sc, img_path, icon_svg, (wav_path, dur, words)) in enumerate(
-                zip(escenas, image_paths, icon_svgs, scene_audio_info), start=1
-            ):
-                html_str = build_scene_html(
-                    scene=sc,
-                    plan=plan,
-                    image_path=img_path,
-                    word_timings=words,
-                    scene_duration=dur,
-                    total_duration=total_duration,
-                    elapsed_before=elapsed,
-                    scene_index=i,
-                    scene_count=len(escenas),
-                    width=WIDTH,
-                    height=HEIGHT,
-                    subtitle_position=SUBTITLE_POSITION,
-                    icon_svg=icon_svg,
-                )
-                html_path = DEBUG_DIR / f"scene_{i:02d}.html"
-                html_path.write_text(html_str, encoding="utf-8")
-
-                out_mp4 = VIDEO_DIR / f"scene_{i:02d}.mp4"
-                print(f"[INFO] Renderizando escena {i}/{len(escenas)} ({dur:.2f}s, {image_sources[i-1]})...")
-                render_scene_video(
-                    page=page,
-                    html_path=html_path,
-                    out_mp4=out_mp4,
-                    duration=dur,
-                    fps=FPS,
-                    width=WIDTH,
-                    height=HEIGHT,
-                    capture_format=CAPTURE_FORMAT,
-                )
-                scene_mp4s.append(out_mp4)
-                scene_wavs.append(wav_path)
-                elapsed += dur
-        finally:
-            context.close()
-            browser.close()
-
-    final_mp4 = OUT_DIR / "short_final.mp4"
-    build_final_mp4(scene_mp4s, scene_wavs, ambient_wav, final_mp4)
-
-    caption = f"🌲 {plan['titulo']}\n\n{plan['descripcion']}\n\n🎨 Imágenes: {src_summary} | Iconos: {n_icons}/{len(escenas)}"
-    if SUBIR_YT:
-        try:
-            yt_url = upload_to_youtube(final_mp4, plan, tema)
-            if yt_url:
-                caption += f"\n\n📺 YouTube: {yt_url}"
-        except Exception as exc:
-            caption += f"\n\n⚠️ No se pudo subir a YouTube: {str(exc)[:220]}"
-
-    tg_send_video(final_mp4, caption, total_duration)
-    size_mb = final_mp4.stat().st_size / (1024 * 1024)
-    print(f"[OK] Short completado: {final_mp4} ({size_mb:.2f} MB, {total_duration:.2f}s)")
-
-
-if __name__ == "__main__":
+    proc = subprocess.Popen(ffmpeg_cmd, stdin=subprocess.PIPE)
+    assert proc.stdin is not None
     try:
-        main()
-    except Exception as exc:
-        err_txt = f"❌ Error generando el Short:\n{type(exc).__name__}: {str(exc)[:800]}"
-        print(err_txt, file=sys.stderr)
-        tg_notify(err_txt)
-        sys.exit(1)
+        for i in range(total_frames):
+            t = i / float(fps)
+            page.evaluate("(t) => window.__setTime(t)", t)
+            shot_kwargs: Dict[str, Any] = {"type": fmt}
+            if fmt == "jpeg":
+                shot_kwargs["quality"] = 88
+            frame_bytes = page.screenshot(**shot_kwargs)
+            proc.stdin.write(frame_bytes)
+        proc.stdin.close()
+        ret = proc.wait()
+        if ret != 0:
+            raise RuntimeError(f"ffmpeg falló renderizando {out_mp4} (code={ret})")
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
