@@ -9,12 +9,13 @@ on:
         type: string
       tema:
         description: "Tema o historia del Short"
-        required: true
+        required: false
+        default: ""
         type: string
       estilo:
         description: "Estilo visual"
         required: false
-        default: "2D vectorial cinematografico"
+        default: "3D low-poly crepuscular"
         type: string
       subir_yt:
         description: "Subir tambien a YouTube (true/false)"
@@ -56,7 +57,7 @@ jobs:
           playwright install chromium
           playwright install-deps chromium
 
-      - name: Generar y enviar Short
+      - name: Generar y enviar Short 3D Crepuscular
         env:
           CHAT_ID: ${{ github.event.inputs.chat_id }}
           TEMA: ${{ github.event.inputs.tema }}
@@ -66,16 +67,32 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-3.5-flash-lite' }}
           GEMINI_FALLBACK_MODEL: ${{ vars.GEMINI_FALLBACK_MODEL || '' }}
+          # Proveedores gratuitos opcionales de imágenes IA (si faltan, usa AI Horde gratis sin key)
+          CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CF_IMAGE_MODEL: ${{ vars.CF_IMAGE_MODEL || '@cf/black-forest-labs/flux-1-schnell' }}
+          CF_IMAGE_STEPS: ${{ vars.CF_IMAGE_STEPS || '6' }}
+          POLLINATIONS_API_KEY: ${{ secrets.POLLINATIONS_API_KEY }}
+          POLLINATIONS_MODEL: ${{ vars.POLLINATIONS_MODEL || 'flux' }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_IMAGE_MODEL: ${{ vars.HF_IMAGE_MODEL || 'black-forest-labs/FLUX.1-schnell' }}
+          AI_HORDE_API_KEY: ${{ secrets.AI_HORDE_API_KEY }}
+          AI_HORDE_MODELS: ${{ vars.AI_HORDE_MODELS || '' }}
+          AI_HORDE_MAX_WAIT: ${{ vars.AI_HORDE_MAX_WAIT || '280' }}
+          # Voz, render y subtítulos minimalistas (@pingucuriosso)
           TTS_VOICE: ${{ vars.TTS_VOICE || 'es-MX-JorgeNeural' }}
-          TTS_RATE: ${{ vars.TTS_RATE || '+8%' }}
+          TTS_RATE: ${{ vars.TTS_RATE || '+3%' }}
           FPS: ${{ vars.FPS || '30' }}
           CAPTURE_FORMAT: ${{ vars.CAPTURE_FORMAT || 'jpeg' }}
+          SUBTITLE_POSITION: ${{ vars.SUBTITLE_POSITION || 'top' }}
+          AMBIENT_VOLUME: ${{ vars.AMBIENT_VOLUME || '0.62' }}
+          # YouTube OAuth (opcional)
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
           YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
         run: python generar_short.py
 
-      - name: Subir video y debug (SVGs / HTMLs / plan.json)
+      - name: Subir video e imágenes debug
         if: always()
         uses: actions/upload-artifact@v4
         with:

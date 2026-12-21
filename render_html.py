@@ -1,3 +1,15 @@
+"""Renderizador 2.5D cinematográfico estilo 3D low-poly crepuscular (@pingucuriosso).
+
+Combina:
+- Imagen 3D generada por IA a pantalla completa (9:16) con cámara Ken Burns suave (easing cúbico).
+- Capa de paralaje con neblina/resplandor crepuscular en movimiento.
+- Partículas deterministas en HTML5 Canvas (estrellas, luciérnagas, nieve, brasas, polvo, burbujas).
+- Subtítulos blancos minimalistas y limpios (estilo @pingucuriosso, zona segura superior o inferior).
+- Transiciones suaves con 0ms de desincronización de audio.
+"""
+
+from __future__ import annotations
+
 import html
 import json
 import subprocess
@@ -5,29 +17,58 @@ from pathlib import Path
 from typing import Any, Dict, List
 
 
-def _clamp(val: float, lo: float, hi: float) -> float:
-    return max(lo, min(hi, float(val)))
-
-
 def _js_safe(data: Any) -> str:
     return json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
 
 
-def _ambient_overlay_css(ambiente: str) -> str:
-    amb = (ambiente or "interior").strip().lower()
-    mapping = {
-        "dia": "linear-gradient(180deg, rgba(255,255,255,0.06) 0%, rgba(15,23,42,0.08) 100%)",
-        "noche": "linear-gradient(180deg, rgba(2,6,23,0.45) 0%, rgba(15,23,42,0.22) 100%)",
-        "atardecer": "linear-gradient(180deg, rgba(249,115,22,0.22) 0%, rgba(15,23,42,0.26) 100%)",
-        "interior": "linear-gradient(180deg, rgba(15,23,42,0.16) 0%, rgba(15,23,42,0.28) 100%)",
-        "dramatico": "radial-gradient(circle at 50% 45%, rgba(0,0,0,0.05) 0%, rgba(2,6,23,0.58) 100%)",
-        "neon": "radial-gradient(circle at 50% 40%, rgba(56,189,248,0.16) 0%, rgba(15,23,42,0.45) 100%)",
-        "estadio": "radial-gradient(circle at 50% 25%, rgba(255,255,255,0.16) 0%, rgba(15,23,42,0.34) 100%)",
+def _ambient_css(ambiente: str) -> Dict[str, str]:
+    amb = (ambiente or "crepusculo").strip().lower()
+    configs = {
+        "crepusculo": {
+            "tint": "linear-gradient(180deg, rgba(16,10,42,0.44) 0%, rgba(76,34,92,0.08) 38%, rgba(235,126,68,0.14) 68%, rgba(10,12,24,0.34) 100%)",
+            "glow": "radial-gradient(ellipse 85% 42% at 50% 62%, rgba(255,152,86,0.22) 0%, rgba(124,58,148,0.08) 52%, transparent 80%)",
+            "fog": "rgba(232,160,132,0.14)",
+        },
+        "noche": {
+            "tint": "linear-gradient(180deg, rgba(6,10,28,0.50) 0%, rgba(14,24,56,0.10) 42%, rgba(30,52,96,0.10) 70%, rgba(4,8,20,0.42) 100%)",
+            "glow": "radial-gradient(ellipse 75% 40% at 50% 35%, rgba(148,197,255,0.16) 0%, transparent 72%)",
+            "fog": "rgba(148,182,226,0.12)",
+        },
+        "atardecer": {
+            "tint": "linear-gradient(180deg, rgba(42,14,42,0.38) 0%, rgba(164,58,64,0.10) 45%, rgba(252,158,66,0.16) 72%, rgba(16,10,22,0.34) 100%)",
+            "glow": "radial-gradient(ellipse 90% 45% at 50% 58%, rgba(255,180,82,0.26) 0%, transparent 75%)",
+            "fog": "rgba(255,178,118,0.16)",
+        },
+        "misterio": {
+            "tint": "linear-gradient(180deg, rgba(14,8,34,0.52) 0%, rgba(56,28,92,0.12) 45%, rgba(112,56,148,0.14) 72%, rgba(8,6,20,0.46) 100%)",
+            "glow": "radial-gradient(ellipse 80% 42% at 50% 52%, rgba(186,132,255,0.20) 0%, transparent 75%)",
+            "fog": "rgba(176,142,218,0.14)",
+        },
+        "bosque": {
+            "tint": "linear-gradient(180deg, rgba(10,22,30,0.42) 0%, rgba(24,52,44,0.08) 45%, rgba(186,146,88,0.10) 72%, rgba(8,18,16,0.38) 100%)",
+            "glow": "radial-gradient(ellipse 80% 38% at 50% 48%, rgba(252,216,142,0.15) 0%, transparent 72%)",
+            "fog": "rgba(196,220,192,0.12)",
+        },
+        "oceano": {
+            "tint": "linear-gradient(180deg, rgba(6,18,40,0.48) 0%, rgba(14,62,98,0.12) 45%, rgba(44,162,192,0.12) 72%, rgba(4,16,32,0.44) 100%)",
+            "glow": "radial-gradient(ellipse 85% 45% at 50% 42%, rgba(92,226,255,0.18) 0%, transparent 74%)",
+            "fog": "rgba(128,216,238,0.12)",
+        },
+        "fuego": {
+            "tint": "linear-gradient(180deg, rgba(24,6,14,0.46) 0%, rgba(108,26,18,0.10) 45%, rgba(248,108,34,0.16) 72%, rgba(18,6,8,0.42) 100%)",
+            "glow": "radial-gradient(ellipse 90% 42% at 50% 68%, rgba(255,142,48,0.28) 0%, transparent 75%)",
+            "fog": "rgba(255,148,92,0.12)",
+        },
+        "nieve": {
+            "tint": "linear-gradient(180deg, rgba(16,24,52,0.42) 0%, rgba(62,84,132,0.08) 45%, rgba(212,198,226,0.10) 74%, rgba(16,24,42,0.28) 100%)",
+            "glow": "radial-gradient(ellipse 85% 40% at 50% 42%, rgba(226,214,255,0.18) 0%, transparent 72%)",
+            "fog": "rgba(232,240,255,0.16)",
+        },
     }
-    return mapping.get(amb, mapping["interior"])
+    return configs.get(amb, configs["crepusculo"])
 
 
-def _group_words_into_chunks(word_timings: List[Dict[str, Any]], max_words: int = 5) -> List[List[Dict[str, Any]]]:
+def _group_words_into_chunks(word_timings: List[Dict[str, Any]], max_words: int = 4) -> List[List[Dict[str, Any]]]:
     cleaned: List[Dict[str, Any]] = []
     for item in word_timings or []:
         w = str(item.get("word", "")).strip()
@@ -46,8 +87,9 @@ def _group_words_into_chunks(word_timings: List[Dict[str, Any]], max_words: int 
     cur: List[Dict[str, Any]] = []
     for w in cleaned:
         cur.append(w)
-        ends_sentence = w["word"][-1:] in (".", "!", "?", ":")
-        if len(cur) >= max_words or (ends_sentence and len(cur) >= 2):
+        ends_pause = w["word"][-1:] in (".", "!", "?", ":", ";", ",")
+        char_len = sum(len(x["word"]) for x in cur) + len(cur)
+        if len(cur) >= max_words or char_len >= 26 or (ends_pause and len(cur) >= 2):
             chunks.append(cur)
             cur = []
     if cur:
@@ -58,7 +100,7 @@ def _group_words_into_chunks(word_timings: List[Dict[str, Any]], max_words: int 
 def build_scene_html(
     scene: Dict[str, Any],
     plan: Dict[str, Any],
-    assets_svg: Dict[str, Dict[str, str]],
+    image_path: Path,
     word_timings: List[Dict[str, Any]],
     scene_duration: float,
     total_duration: float,
@@ -67,118 +109,33 @@ def build_scene_html(
     scene_count: int = 1,
     width: int = 1080,
     height: int = 1920,
+    subtitle_position: str = "top",
 ) -> str:
-    paleta = plan.get("paleta") or {}
-    bg_dark = paleta.get("fondo_oscuro") or "#0E1629"
-    bg_light = paleta.get("fondo_claro") or "#1E3A5F"
-    primario = paleta.get("primario") or "#38BDF8"
-    secundario = paleta.get("secundario") or "#F97316"
-    acento = paleta.get("acento") or "#FFD60A"
+    img_uri = image_path.resolve().as_uri()
+    ambiente = str(scene.get("ambiente") or "crepusculo").strip().lower()
+    amb_css = _ambient_css(ambiente)
+    cam_move = str(scene.get("movimiento_camara") or "zoom_in").strip().lower()
+    particles = str(scene.get("particulas") or "estrellas").strip().lower()
+    transicion = str(scene.get("transicion") or "crossfade").strip().lower()
+    dato_superior = html.escape(str(scene.get("dato_superior") or "").strip()[:26])
 
-    esc_id = str(scene.get("escenario_id") or "")
-    bg_svg = (assets_svg.get("escenarios") or {}).get(esc_id, "")
-    if not bg_svg:
-        bg_map = assets_svg.get("escenarios") or {}
-        bg_svg = next(iter(bg_map.values()), "")
+    sub_pos = "bottom" if (subtitle_position or "top").strip().lower() == "bottom" else "top"
+    sub_pos_css = "top: 170px;" if sub_pos == "top" else "bottom: 245px;"
+    badge_pos_css = "top: 96px;" if sub_pos == "top" else "top: 118px;"
+    vignette_css = (
+        "linear-gradient(180deg, rgba(6,5,18,0.56) 0%, rgba(6,5,18,0.18) 26%, transparent 48%, rgba(6,5,18,0.34) 100%)"
+        if sub_pos == "top"
+        else "linear-gradient(180deg, rgba(6,5,18,0.28) 0%, transparent 40%, rgba(6,5,18,0.58) 100%)"
+    )
 
-    titulo_corto = html.escape(str(plan.get("titulo_corto") or plan.get("titulo") or "")[:30])
-    texto_clave = html.escape(str(scene.get("texto_clave") or scene.get("titulo_escena") or "")[:34])
-    dato_valor = html.escape(str(scene.get("dato_valor") or "").strip()[:18])
-    dato_etiqueta = html.escape(str(scene.get("dato_etiqueta") or "").strip()[:28])
+    dato_html = f'<div class="meta-pill">{dato_superior}</div>' if dato_superior else ""
 
-    ambiente_css = _ambient_overlay_css(str(scene.get("ambiente") or "interior"))
-    transicion = str(scene.get("transicion") or "corte").lower()
-    cam = scene.get("camara") or {}
-    cam_cfg = {
-        "zoom_inicio": _clamp(cam.get("zoom_inicio", 1.0), 0.96, 1.18),
-        "zoom_fin": _clamp(cam.get("zoom_fin", 1.06), 0.96, 1.22),
-        "pan_x_inicio": _clamp(cam.get("pan_x_inicio", 0.0), -45, 45),
-        "pan_x_fin": _clamp(cam.get("pan_x_fin", 0.0), -45, 45),
-        "pan_y_inicio": _clamp(cam.get("pan_y_inicio", 0.0), -35, 35),
-        "pan_y_fin": _clamp(cam.get("pan_y_fin", 0.0), -35, 35),
-        "sacudida": _clamp(cam.get("sacudida", 0.0), 0, 14),
-    }
-
-    z_map = {"detras": 12, "medio": 20, "frente": 28}
-
-    # Personajes con posición blindada dentro de la zona segura
-    chars_html: List[str] = []
-    chars_meta: List[Dict[str, Any]] = []
-    for idx, ch in enumerate(scene.get("personajes_en_escena") or []):
-        cid = str(ch.get("id") or "")
-        svg = (assets_svg.get("personajes") or {}).get(cid, "")
-        if not svg:
-            continue
-        x = _clamp(ch.get("x", 50), 20, 80)
-        y = _clamp(ch.get("y", 78), 66, 80)
-        esc = _clamp(ch.get("escala", 1.0), 0.72, 1.15)
-        voltear = bool(ch.get("voltear", False))
-        accion = str(ch.get("accion") or "idle")
-        z_idx = z_map.get(str(ch.get("z_capa") or "medio"), 20)
-        dom_id = f"char_{idx}"
-        chars_html.append(
-            f'<div id="{dom_id}" class="actor char-actor" '
-            f'style="left:{x:.2f}%; top:{y:.2f}%; z-index:{z_idx};">'
-            f'<div class="actor-inner">{svg}</div>'
-            f'</div>'
-        )
-        chars_meta.append(
-            {
-                "dom_id": dom_id,
-                "scale": esc,
-                "flip": -1 if voltear else 1,
-                "action": accion,
-                "phase": idx * 1.1,
-            }
-        )
-
-    # Objetos con posición blindada (nunca chocan con HUD superior ni subtítulos)
-    objs_html: List[str] = []
-    objs_meta: List[Dict[str, Any]] = []
-    for idx, ob in enumerate(scene.get("objetos_en_escena") or []):
-        oid = str(ob.get("id") or "")
-        svg = (assets_svg.get("objetos") or {}).get(oid, "")
-        if not svg:
-            continue
-        x = _clamp(ob.get("x", 50), 18, 82)
-        y = _clamp(ob.get("y", 46), 31, 61)
-        esc = _clamp(ob.get("escala", 1.0), 0.65, 1.25)
-        rot = _clamp(ob.get("rotacion", 0.0), -18, 18)
-        anim = str(ob.get("animacion") or "pop_in")
-        z_idx = z_map.get(str(ob.get("z_capa") or "medio"), 22)
-        etq = html.escape(str(ob.get("etiqueta") or "").strip()[:22])
-        if anim in ("girar", "lanzar_arco"):
-            etq = ""
-        etq_html = f'<div class="obj-tag">{etq}</div>' if etq else ""
-        dom_id = f"obj_{idx}"
-        objs_html.append(
-            f'<div id="{dom_id}" class="actor obj-actor" '
-            f'style="left:{x:.2f}%; top:{y:.2f}%; z-index:{z_idx};">'
-            f'<div class="actor-inner">{svg}</div>'
-            f'{etq_html}'
-            f'</div>'
-        )
-        objs_meta.append(
-            {
-                "dom_id": dom_id,
-                "scale": esc,
-                "rot": rot,
-                "anim": anim,
-                "delay": min(0.55, idx * 0.14),
-            }
-        )
-
-    dato_html = ""
-    if dato_valor or dato_etiqueta:
-        val_block = f'<div class="dato-val">{dato_valor}</div>' if dato_valor else ""
-        lbl_block = f'<div class="dato-lbl">{dato_etiqueta}</div>' if dato_etiqueta else ""
-        dato_html = f'<div class="dato-card">{val_block}{lbl_block}</div>'
-
-    chunks = _group_words_into_chunks(word_timings, max_words=5)
+    chunks = _group_words_into_chunks(word_timings, max_words=4)
     progress_start = (elapsed_before / max(0.01, total_duration)) * 100.0
     progress_end = ((elapsed_before + scene_duration) / max(0.01, total_duration)) * 100.0
 
-    scene_badge = f"{scene_index:02d}/{scene_count:02d}"
+    is_first = scene_index == 1
+    is_last = scene_index == scene_count
 
     return f"""<!DOCTYPE html>
 <html lang="es">
@@ -191,319 +148,454 @@ def build_scene_html(
     width: {width}px;
     height: {height}px;
     overflow: hidden;
-    background: linear-gradient(180deg, {bg_dark} 0%, {bg_light} 100%);
-    font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
-    color: #F8FAFC;
+    background: #070614;
+    font-family: "Noto Sans", "Liberation Sans", "Inter", system-ui, -apple-system, sans-serif;
+    color: #FFFFFF;
+    -webkit-font-smoothing: antialiased;
   }}
 
-  #world {{
+  #viewport {{
     position: absolute;
     inset: 0;
+    overflow: hidden;
+  }}
+
+  /* Imagen 3D IA con overscan para evitar bordes durante cámara Ken Burns */
+  #bg-img-wrap {{
+    position: absolute;
+    inset: -7%;
+    width: 114%;
+    height: 114%;
     transform-origin: 50% 50%;
     will-change: transform;
   }}
-
-  #bg-layer {{
-    position: absolute;
-    inset: 0;
-    z-index: 1;
-  }}
-  #bg-layer svg {{
+  #bg-img {{
     width: 100%;
     height: 100%;
+    object-fit: cover;
+    object-position: 50% 50%;
     display: block;
+    filter: saturate(1.06) contrast(1.04);
   }}
 
-  #ambient-layer {{
+  /* Capas atmosféricas crepusculares */
+  #ambient-tint {{
     position: absolute;
     inset: 0;
+    background: {amb_css["tint"]};
+    pointer-events: none;
+    z-index: 4;
+  }}
+  #ambient-glow {{
+    position: absolute;
+    inset: 0;
+    background: {amb_css["glow"]};
+    mix-blend-mode: screen;
+    pointer-events: none;
     z-index: 5;
-    background: {ambiente_css};
-    pointer-events: none;
   }}
 
-  /* Zona segura central para actores y utilería (evita HUD y subtítulos) */
-  #stage-safe {{
+  /* Neblina de paralaje (se mueve a distinta velocidad que la imagen) */
+  #parallax-fog {{
     position: absolute;
-    top: 220px;
-    bottom: 330px;
-    left: 24px;
-    right: 24px;
-    z-index: 10;
-    overflow: visible;
+    left: -25%;
+    right: -25%;
+    bottom: -4%;
+    height: 44%;
+    background:
+      radial-gradient(ellipse 46% 52% at 22% 70%, {amb_css["fog"]} 0%, transparent 72%),
+      radial-gradient(ellipse 52% 48% at 76% 62%, {amb_css["fog"]} 0%, transparent 72%);
+    filter: blur(26px);
     pointer-events: none;
-  }}
-
-  .actor {{
-    position: absolute;
-    transform-origin: 50% 50%;
+    z-index: 6;
     will-change: transform, opacity;
   }}
 
-  .char-actor {{
-    width: 310px;
-    height: 480px;
-    margin-left: -155px;
-    margin-top: -420px;
-    transform-origin: 50% 88%;
+  /* Partículas deterministas 2.5D */
+  #particles-canvas {{
+    position: absolute;
+    inset: 0;
+    width: {width}px;
+    height: {height}px;
+    pointer-events: none;
+    z-index: 8;
   }}
 
-  .obj-actor {{
-    width: 250px;
-    height: 250px;
-    margin-left: -125px;
-    margin-top: -125px;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
+  /* Viñeta sutil para contraste de subtítulos blancos */
+  #readability-vignette {{
+    position: absolute;
+    inset: 0;
+    background: {vignette_css};
+    pointer-events: none;
+    z-index: 12;
   }}
 
-  .actor-inner {{
-    width: 100%;
-    height: 100%;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    filter: drop-shadow(0 12px 18px rgba(0,0,0,0.38));
-  }}
-  .actor-inner svg {{
-    width: 100%;
-    height: 100%;
-    display: block;
-    overflow: visible;
-  }}
-
-  .obj-tag {{
-    margin-top: 8px;
-    padding: 8px 18px;
+  /* Badge minimalista superior opcional */
+  .meta-pill {{
+    position: absolute;
+    {badge_pos_css}
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 30;
+    padding: 8px 22px;
     border-radius: 999px;
-    background: rgba(15, 23, 42, 0.9);
-    border: 3px solid {acento};
-    color: #FFFFFF;
+    background: rgba(12, 10, 28, 0.42);
+    border: 1.5px solid rgba(255, 255, 255, 0.24);
+    backdrop-filter: blur(8px);
     font-size: 24px;
-    font-weight: 900;
+    font-weight: 700;
+    letter-spacing: 2.2px;
     text-transform: uppercase;
-    letter-spacing: 0.8px;
+    color: rgba(255, 255, 255, 0.90);
+    text-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
     white-space: nowrap;
-    box-shadow: 0 6px 0 rgba(0,0,0,0.35);
   }}
 
-  /* HUD SUPERIOR FIJO (0px - 220px) */
-  #hud-top {{
-    position: absolute;
-    top: 48px;
-    left: 48px;
-    right: 48px;
-    z-index: 40;
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
-    pointer-events: none;
-  }}
-  .hud-row {{
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 16px;
-  }}
-  .topic-pill {{
-    padding: 12px 24px;
-    border-radius: 999px;
-    background: rgba(11, 18, 32, 0.86);
-    border: 3px solid {primario};
-    font-size: 26px;
-    font-weight: 900;
-    letter-spacing: 1.5px;
-    text-transform: uppercase;
-    color: #FFFFFF;
-    box-shadow: 0 8px 0 rgba(0,0,0,0.32);
-  }}
-  .scene-pill {{
-    padding: 12px 20px;
-    border-radius: 999px;
-    background: rgba(11, 18, 32, 0.86);
-    border: 3px solid rgba(255,255,255,0.22);
-    font-size: 24px;
-    font-weight: 900;
-    color: {acento};
-    letter-spacing: 1px;
-  }}
-  .keyword-banner {{
-    align-self: flex-start;
-    padding: 14px 28px;
-    border-radius: 20px;
-    background: rgba(11, 18, 32, 0.9);
-    border-left: 10px solid {acento};
-    font-size: 40px;
-    font-weight: 900;
-    text-transform: uppercase;
-    letter-spacing: 1px;
-    text-shadow: 0 4px 0 rgba(0,0,0,0.45);
-    box-shadow: 0 10px 20px rgba(0,0,0,0.35);
-    max-width: 960px;
-  }}
-
-  /* TARJETA DE DATO (arriba derecha, dentro de la franja HUD/alta) */
-  .dato-card {{
-    position: absolute;
-    top: 232px;
-    right: 48px;
-    z-index: 38;
-    background: rgba(11, 18, 32, 0.9);
-    border: 4px solid {secundario};
-    border-radius: 24px;
-    padding: 14px 26px;
-    text-align: right;
-    box-shadow: 0 10px 0 rgba(0,0,0,0.35);
-    pointer-events: none;
-  }}
-  .dato-val {{
-    font-size: 44px;
-    font-weight: 900;
-    color: {acento};
-    line-height: 1.05;
-  }}
-  .dato-lbl {{
-    font-size: 22px;
-    font-weight: 800;
-    text-transform: uppercase;
-    color: #E2E8F0;
-    letter-spacing: 1px;
-    margin-top: 4px;
-  }}
-
-  /* SUBTÍTULOS INFERIORES CON ESPACIADO GARANTIZADO */
+  /* Subtítulos blancos minimalistas estilo @pingucuriosso */
   #subtitle-wrap {{
     position: absolute;
-    left: 48px;
-    right: 48px;
-    bottom: 108px;
-    z-index: 50;
+    left: 72px;
+    right: 72px;
+    {sub_pos_css}
+    z-index: 40;
     display: flex;
     justify-content: center;
     align-items: center;
-    min-height: 170px;
+    min-height: 180px;
     pointer-events: none;
   }}
   #subtitle-box {{
     display: flex;
     flex-wrap: wrap;
     justify-content: center;
-    align-items: center;
-    column-gap: 20px;
+    align-items: baseline;
+    column-gap: 18px;
     row-gap: 10px;
-    padding: 16px 26px;
-    border-radius: 26px;
-    background: rgba(2, 6, 23, 0.56);
-    max-width: 980px;
+    max-width: 920px;
+    text-align: center;
+    will-change: transform, opacity;
   }}
   .sub-word {{
     display: inline-block;
-    font-size: 54px;
-    font-weight: 900;
-    line-height: 1.12;
-    text-transform: uppercase;
-    color: #FFFFFF;
-    -webkit-text-stroke: 3.5px #000000;
-    paint-order: stroke fill;
-    text-shadow: 0 6px 0 rgba(0,0,0,0.9);
+    font-size: 62px;
+    font-weight: 700;
+    line-height: 1.22;
+    letter-spacing: -0.4px;
+    color: rgba(255, 255, 255, 0.68);
+    text-shadow:
+      0 4px 18px rgba(0, 0, 0, 0.68),
+      0 2px 6px rgba(0, 0, 0, 0.85);
     transform-origin: 50% 60%;
-    transition: none;
   }}
   .sub-word.active {{
-    color: {acento};
-    transform: scale(1.08);
+    color: #FFFFFF;
+    font-weight: 800;
+    transform: translateY(-2px) scale(1.045);
+    text-shadow:
+      0 4px 24px rgba(0, 0, 0, 0.78),
+      0 0 18px rgba(255, 232, 198, 0.32);
   }}
   .sub-word.past {{
-    color: #E2E8F0;
+    color: rgba(255, 255, 255, 0.94);
   }}
 
-  /* Barra de progreso inferior */
+  /* Barra de progreso ultra sutil inferior */
   #progress-track {{
     position: absolute;
-    left: 48px;
-    right: 48px;
-    bottom: 52px;
-    height: 12px;
+    left: 64px;
+    right: 64px;
+    bottom: 58px;
+    height: 5px;
     border-radius: 999px;
-    background: rgba(255,255,255,0.2);
-    z-index: 60;
+    background: rgba(255, 255, 255, 0.16);
+    z-index: 50;
     overflow: hidden;
   }}
   #progress-fill {{
     height: 100%;
     width: {progress_start:.2f}%;
     border-radius: 999px;
-    background: linear-gradient(90deg, {primario}, {acento});
+    background: rgba(255, 255, 255, 0.82);
   }}
 
-  /* Capa de transición (flash / fade) */
+  /* Capa de transición suave entre escenas */
   #transition-fx {{
     position: absolute;
     inset: 0;
-    z-index: 70;
+    z-index: 60;
     pointer-events: none;
+    background: #070614;
     opacity: 0;
-    background: #FFFFFF;
   }}
 </style>
 </head>
 <body>
-  <div id="world">
-    <div id="bg-layer">{bg_svg}</div>
-    <div id="ambient-layer"></div>
-    <div id="stage-safe">
-      {"".join(chars_html)}
-      {"".join(objs_html)}
+  <div id="viewport">
+    <div id="bg-img-wrap">
+      <img id="bg-img" src="{img_uri}" alt="" />
     </div>
-  </div>
-
-  <div id="hud-top">
-    <div class="hud-row">
-      <div class="topic-pill">{titulo_corto}</div>
-      <div class="scene-pill">{scene_badge}</div>
+    <div id="ambient-tint"></div>
+    <div id="ambient-glow"></div>
+    <div id="parallax-fog"></div>
+    <canvas id="particles-canvas" width="{width}" height="{height}"></canvas>
+    <div id="readability-vignette"></div>
+    {dato_html}
+    <div id="subtitle-wrap">
+      <div id="subtitle-box"></div>
     </div>
-    <div class="keyword-banner">{texto_clave}</div>
+    <div id="progress-track">
+      <div id="progress-fill"></div>
+    </div>
+    <div id="transition-fx"></div>
   </div>
-
-  {dato_html}
-
-  <div id="subtitle-wrap">
-    <div id="subtitle-box"></div>
-  </div>
-
-  <div id="progress-track">
-    <div id="progress-fill"></div>
-  </div>
-
-  <div id="transition-fx"></div>
 
 <script>
 (() => {{
+  const W = {int(width)};
+  const H = {int(height)};
   const DURATION = {float(scene_duration):.6f};
-  const CAM = {_js_safe(cam_cfg)};
+  const CAM_MOVE = {_js_safe(cam_move)};
+  const PARTICLES = {_js_safe(particles)};
   const TRANSITION = {_js_safe(transicion)};
-  const CHARS = {_js_safe(chars_meta)};
-  const OBJS = {_js_safe(objs_meta)};
   const CHUNKS = {_js_safe(chunks)};
   const PROG_START = {progress_start:.4f};
   const PROG_END = {progress_end:.4f};
+  const SCENE_SEED = {int(scene_index) * 131 + 17};
+  const IS_FIRST = {"true" if is_first else "false"};
+  const IS_LAST = {"true" if is_last else "false"};
 
-  const world = document.getElementById("world");
+  const bgWrap = document.getElementById("bg-img-wrap");
+  const glowEl = document.getElementById("ambient-glow");
+  const fogEl = document.getElementById("parallax-fog");
   const subBox = document.getElementById("subtitle-box");
   const progFill = document.getElementById("progress-fill");
   const transFx = document.getElementById("transition-fx");
+  const canvas = document.getElementById("particles-canvas");
+  const ctx = canvas.getContext("2d");
 
-  function easeOutBack(x) {{
-    const c1 = 1.70158;
-    const c3 = c1 + 1;
+  // PRNG determinista (Mulberry32) para que cada frame sea idéntico y sin parpadeos
+  function makeRng(seed) {{
+    let a = seed >>> 0;
+    return () => {{
+      a |= 0;
+      a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    }};
+  }}
+
+  const rng = makeRng(SCENE_SEED);
+  const particleItems = [];
+  const countMap = {{
+    estrellas: 68,
+    luciernagas: 36,
+    nieve: 84,
+    brasas: 48,
+    polvo: 56,
+    burbujas: 38,
+    ninguna: 0,
+  }};
+  const pCount = countMap[PARTICLES] !== undefined ? countMap[PARTICLES] : 52;
+  for (let i = 0; i < pCount; i++) {{
+    particleItems.push({{
+      x: rng() * W,
+      y: rng() * H,
+      size: rng(),
+      speed: 0.4 + rng() * 1.15,
+      phase: rng() * Math.PI * 2,
+      drift: (rng() - 0.5) * 34,
+      depth: 0.35 + rng() * 0.85,
+    }});
+  }}
+
+  function easeInOutSine(x) {{
     const u = Math.max(0, Math.min(1, x));
-    return 1 + c3 * Math.pow(u - 1, 3) + c1 * Math.pow(u - 1, 2);
+    return -(Math.cos(Math.PI * u) - 1) / 2;
+  }}
+
+  function easeOutCubic(x) {{
+    const u = Math.max(0, Math.min(1, x));
+    return 1 - Math.pow(1 - u, 3);
   }}
 
   function lerp(a, b, p) {{
     return a + (b - a) * p;
+  }}
+
+  function drawParticles(t) {{
+    ctx.clearRect(0, 0, W, H);
+    if (!particleItems.length) return;
+
+    if (PARTICLES === "estrellas") {{
+      for (const p of particleItems) {{
+        const y = p.y * 0.58;
+        const twinkle = 0.28 + 0.72 * Math.pow(0.5 + 0.5 * Math.sin(t * (1.2 + p.speed * 1.4) + p.phase), 2);
+        const r = 1.2 + p.size * 2.8;
+        ctx.beginPath();
+        ctx.arc(p.x, y, r, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(255, 248, 232, ${{(twinkle * 0.88).toFixed(3)}})`;
+        ctx.fill();
+        if (p.size > 0.78) {{
+          const g = ctx.createRadialGradient(p.x, y, 0, p.x, y, r * 4.5);
+          g.addColorStop(0, `rgba(255, 236, 198, ${{(twinkle * 0.35).toFixed(3)}})`);
+          g.addColorStop(1, "rgba(255, 236, 198, 0)");
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(p.x, y, r * 4.5, 0, Math.PI * 2);
+          ctx.fill();
+        }}
+      }}
+      // Estrella fugaz sutil una vez por escena
+      const meteorStart = 1.4 + (SCENE_SEED % 3) * 0.6;
+      const mt = t - meteorStart;
+      if (mt > 0 && mt < 0.95) {{
+        const u = mt / 0.95;
+        const mx = lerp(W * 0.14, W * 0.82, u);
+        const my = lerp(H * 0.12, H * 0.32, u);
+        const op = Math.sin(u * Math.PI) * 0.78;
+        const grad = ctx.createLinearGradient(mx - 120, my - 34, mx, my);
+        grad.addColorStop(0, "rgba(255,250,235,0)");
+        grad.addColorStop(1, `rgba(255,250,235,${{op.toFixed(3)}})`);
+        ctx.strokeStyle = grad;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(mx - 120, my - 34);
+        ctx.lineTo(mx, my);
+        ctx.stroke();
+      }}
+      return;
+    }}
+
+    if (PARTICLES === "luciernagas") {{
+      for (const p of particleItems) {{
+        const x = (p.x + Math.sin(t * 0.65 * p.speed + p.phase) * 42 + W) % W;
+        const y = ((p.y * 0.75 + H * 0.25) - t * 18 * p.speed + Math.cos(t * 0.8 + p.phase) * 24 + H * 4) % H;
+        const pulse = 0.25 + 0.75 * Math.pow(0.5 + 0.5 * Math.sin(t * 2.1 * p.speed + p.phase), 2);
+        const r = 4 + p.size * 10 * p.depth;
+        const g = ctx.createRadialGradient(x, y, 0, x, y, r * 2.4);
+        g.addColorStop(0, `rgba(255, 240, 168, ${{(pulse * 0.92).toFixed(3)}})`);
+        g.addColorStop(0.35, `rgba(255, 198, 92, ${{(pulse * 0.44).toFixed(3)}})`);
+        g.addColorStop(1, "rgba(255, 180, 64, 0)");
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(x, y, r * 2.4, 0, Math.PI * 2);
+        ctx.fill();
+      }}
+      return;
+    }}
+
+    if (PARTICLES === "nieve") {{
+      for (const p of particleItems) {{
+        const fall = t * (48 + p.depth * 92) * p.speed;
+        const x = (p.x + Math.sin(t * 0.9 + p.phase) * (20 + p.depth * 24) + W * 4) % W;
+        const y = (p.y + fall) % H;
+        const r = 2 + p.size * 5.2 * p.depth;
+        const alpha = 0.24 + p.depth * 0.48;
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(244, 248, 255, ${{alpha.toFixed(3)}})`;
+        ctx.fill();
+      }}
+      return;
+    }}
+
+    if (PARTICLES === "brasas") {{
+      for (const p of particleItems) {{
+        const rise = t * (70 + p.depth * 115) * p.speed;
+        const x = (p.x + Math.sin(t * 1.4 + p.phase) * 32 + W * 4) % W;
+        const y = (H - ((p.y + rise) % H));
+        const flicker = 0.4 + 0.6 * Math.abs(Math.sin(t * 5.0 + p.phase));
+        const r = 2.5 + p.size * 5.5 * p.depth;
+        const g = ctx.createRadialGradient(x, y, 0, x, y, r * 2.5);
+        g.addColorStop(0, `rgba(255, 224, 130, ${{(flicker * 0.92).toFixed(3)}})`);
+        g.addColorStop(0.45, `rgba(255, 108, 36, ${{(flicker * 0.52).toFixed(3)}})`);
+        g.addColorStop(1, "rgba(255, 72, 16, 0)");
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(x, y, r * 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      }}
+      return;
+    }}
+
+    if (PARTICLES === "burbujas") {{
+      for (const p of particleItems) {{
+        const rise = t * (40 + p.depth * 70) * p.speed;
+        const x = (p.x + Math.sin(t * 1.2 + p.phase) * 26 + W * 4) % W;
+        const y = H - ((p.y + rise) % H);
+        const r = 4 + p.size * 11 * p.depth;
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(186, 240, 255, ${{(0.22 + p.depth * 0.32).toFixed(3)}})`;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(x - r * 0.32, y - r * 0.32, r * 0.22, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(255, 255, 255, 0.42)";
+        ctx.fill();
+      }}
+      return;
+    }}
+
+    // Default: polvo dorado flotante
+    for (const p of particleItems) {{
+      const x = (p.x + Math.sin(t * 0.45 + p.phase) * 30 + t * p.drift * 0.25 + W * 4) % W;
+      const y = (p.y - t * 14 * p.speed + Math.cos(t * 0.5 + p.phase) * 18 + H * 4) % H;
+      const op = (0.18 + 0.38 * (0.5 + 0.5 * Math.sin(t * 1.4 + p.phase))) * p.depth;
+      const r = 2.0 + p.size * 4.5 * p.depth;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(255, 232, 192, ${{op.toFixed(3)}})`;
+      ctx.fill();
+    }}
+  }}
+
+  function applyCamera(t, p) {{
+    const e = easeInOutSine(p);
+    let sc = 1.03;
+    let tx = 0;
+    let ty = 0;
+    let rot = 0;
+
+    if (CAM_MOVE === "zoom_out") {{
+      sc = lerp(1.14, 1.01, e);
+      ty = lerp(-18, 12, e);
+    }} else if (CAM_MOVE === "pan_izq") {{
+      sc = lerp(1.07, 1.11, e);
+      tx = lerp(34, -34, e);
+      ty = Math.sin(p * Math.PI) * -10;
+    }} else if (CAM_MOVE === "pan_der") {{
+      sc = lerp(1.07, 1.11, e);
+      tx = lerp(-34, 34, e);
+      ty = Math.sin(p * Math.PI) * -10;
+    }} else if (CAM_MOVE === "drift_up") {{
+      sc = lerp(1.06, 1.12, e);
+      ty = lerp(34, -30, e);
+    }} else if (CAM_MOVE === "dolly_tilt") {{
+      sc = lerp(1.02, 1.13, e);
+      tx = lerp(-16, 16, e);
+      rot = lerp(-0.9, 0.9, e);
+    }} else {{
+      // zoom_in cinematográfico suave
+      sc = lerp(1.01, 1.13, e);
+      ty = lerp(12, -16, e);
+    }}
+
+    if (TRANSITION === "zoom_blur" && t < 0.35) {{
+      const k = 1 - easeOutCubic(t / 0.35);
+      sc += k * 0.08;
+    }}
+
+    // Respiración muy leve para que la imagen nunca se sienta congelada
+    const breatheX = Math.sin(t * 0.65 + SCENE_SEED) * 4;
+    const breatheY = Math.cos(t * 0.52 + SCENE_SEED) * 4;
+    bgWrap.style.transform = `translate3d(${{(tx + breatheX).toFixed(2)}}px, ${{(ty + breatheY).toFixed(2)}}px, 0) scale(${{sc.toFixed(4)}}) rotate(${{rot.toFixed(3)}}deg)`;
+
+    // Paralaje de neblina (más rápido que el fondo)
+    const fogX = lerp(-42, 42, e) + tx * 0.55;
+    fogEl.style.transform = `translate3d(${{fogX.toFixed(2)}}px, 0, 0)`;
+    glowEl.style.opacity = (0.78 + 0.22 * Math.sin(t * 1.1)).toFixed(3);
   }}
 
   let currentChunkIdx = -1;
@@ -514,27 +606,25 @@ def build_scene_html(
       subBox.style.opacity = "0";
       return;
     }}
-    subBox.style.opacity = "1";
-
-    let chosen = CHUNKS.length - 1;
+    let chosen = -1;
     for (let i = 0; i < CHUNKS.length; i++) {{
       const ch = CHUNKS[i];
       const nextStart = i < CHUNKS.length - 1 ? CHUNKS[i + 1][0].start : DURATION + 10;
-      if (t >= ch[0].start - 0.08 && t < nextStart - 0.04) {{
+      if (t >= ch[0].start - 0.14 && t < nextStart - 0.04) {{
         chosen = i;
         break;
       }}
-      if (t < ch[0].start) {{
-        chosen = 0;
-        break;
-      }}
+    }}
+    if (chosen === -1) {{
+      subBox.style.opacity = "0";
+      return;
     }}
 
+    const ch = CHUNKS[chosen];
     if (chosen !== currentChunkIdx) {{
       currentChunkIdx = chosen;
       subBox.innerHTML = "";
       currentWordEls = [];
-      const ch = CHUNKS[chosen];
       for (let j = 0; j < ch.length; j++) {{
         const sp = document.createElement("span");
         sp.className = "sub-word";
@@ -547,12 +637,18 @@ def build_scene_html(
       }}
     }}
 
-    const ch = CHUNKS[currentChunkIdx];
+    // Entrada suave de cada frase
+    const localT = Math.max(0, t - (ch[0].start - 0.14));
+    const fadeIn = Math.min(1, localT / 0.18);
+    const yOff = (1 - easeOutCubic(fadeIn)) * 12;
+    subBox.style.opacity = fadeIn.toFixed(3);
+    subBox.style.transform = `translate3d(0, ${{yOff.toFixed(2)}}px, 0)`;
+
     for (let j = 0; j < ch.length; j++) {{
       const w = ch[j];
       const el = currentWordEls[j];
       if (!el) continue;
-      if (t >= w.start && t <= w.end + 0.06) {{
+      if (t >= w.start - 0.03 && t <= w.end + 0.06) {{
         el.className = "sub-word active";
       }} else if (t > w.end + 0.06) {{
         el.className = "sub-word past";
@@ -562,126 +658,40 @@ def build_scene_html(
     }}
   }}
 
-  function animateCharacters(t) {{
-    for (const c of CHARS) {{
-      const el = document.getElementById(c.dom_id);
-      if (!el) continue;
-      const ph = c.phase || 0;
-      let dy = Math.sin(t * 2.6 + ph) * 4;
-      let dx = 0;
-      let rot = 0;
-      let sy = 1;
+  function applyTransition(t) {{
+    const inDur = IS_FIRST ? 0.35 : 0.28;
+    const outDur = IS_LAST ? 0.45 : 0.26;
+    let op = 0;
+    let bg = "#070614";
 
-      if (c.action === "hablar" || c.action === "explicar" || c.action === "senalar") {{
-        dy = Math.sin(t * 4.2 + ph) * 5;
-        rot = Math.sin(t * 2.4 + ph) * 1.6;
-      }} else if (c.action === "caminar" || c.action === "correr") {{
-        const spd = c.action === "correr" ? 9.0 : 5.5;
-        dy = -Math.abs(Math.sin(t * spd + ph)) * (c.action === "correr" ? 18 : 10);
-        rot = Math.sin(t * spd + ph) * 2.5;
-      }} else if (c.action === "celebrar" || c.action === "saltar") {{
-        dy = -Math.abs(Math.sin(t * 5.2 + ph)) * 24;
-      }} else if (c.action === "tension") {{
-        dx = Math.sin(t * 22 + ph) * 2;
-      }} else if (c.action === "sorpresa") {{
-        sy = 1 + Math.max(0, Math.sin(Math.min(1, t * 4) * Math.PI)) * 0.06;
+    if (t < inDur) {{
+      const k = 1 - t / inDur;
+      if (TRANSITION === "flash_soft" && !IS_FIRST) {{
+        bg = "#FFEAD1";
+        op = k * k * 0.58;
+      }} else {{
+        bg = "#070614";
+        op = k * k * 0.92;
       }}
-
-      el.style.transform = `translate3d(${{dx.toFixed(2)}}px, ${{dy.toFixed(2)}}px, 0) scale(${{(c.scale * c.flip).toFixed(3)}}, ${{(c.scale * sy).toFixed(3)}}) rotate(${{rot.toFixed(2)}}deg)`;
-
-      // Movimiento sutil de boca si el SVG trae #mouth / data-part="mouth"
-      const mouth = el.querySelector('[data-part="mouth"], [id$="__mouth"], #mouth');
-      if (mouth) {{
-        const open = (c.action === "hablar" || c.action === "explicar") ? (0.65 + 0.55 * Math.abs(Math.sin(t * 11 + ph))) : 1.0;
-        mouth.style.transformOrigin = "center center";
-        mouth.style.transformBox = "fill-box";
-        mouth.style.transform = `scaleY(${{open.toFixed(2)}})`;
-      }}
+    }} else if (t > DURATION - outDur) {{
+      const k = (t - (DURATION - outDur)) / outDur;
+      bg = "#070614";
+      op = Math.min(1, k * k * (IS_LAST ? 1.0 : 0.85));
     }}
-  }}
 
-  function animateObjects(t) {{
-    for (const o of OBJS) {{
-      const el = document.getElementById(o.dom_id);
-      if (!el) continue;
-      const lt = Math.max(0, t - o.delay);
-      let dx = 0, dy = 0, rot = o.rot, sc = o.scale, op = 1;
-
-      if (o.anim === "pop_in") {{
-        const k = easeOutBack(lt / 0.35);
-        sc = o.scale * (0.2 + 0.8 * k);
-        op = Math.min(1, lt / 0.16);
-      }} else if (o.anim === "flotar") {{
-        dy = Math.sin(t * 2.8 + o.delay * 3) * 14;
-      }} else if (o.anim === "girar") {{
-        rot = o.rot + t * 55;
-      }} else if (o.anim === "rebotar") {{
-        dy = -Math.abs(Math.sin(t * 4.5 + o.delay)) * 24;
-      }} else if (o.anim === "pulsar") {{
-        sc = o.scale * (1 + Math.sin(t * 5.0 + o.delay) * 0.08);
-      }} else if (o.anim === "sacudir") {{
-        dx = Math.sin(t * 24 + o.delay) * 6;
-      }} else if (o.anim === "entrar_izq") {{
-        const k = Math.min(1, lt / 0.45);
-        dx = -280 * (1 - easeOutBack(k));
-        op = Math.min(1, lt / 0.18);
-      }} else if (o.anim === "entrar_der") {{
-        const k = Math.min(1, lt / 0.45);
-        dx = 280 * (1 - easeOutBack(k));
-        op = Math.min(1, lt / 0.18);
-      }} else if (o.anim === "subir") {{
-        const k = Math.min(1, lt / 0.45);
-        dy = 180 * (1 - easeOutBack(k));
-        op = Math.min(1, lt / 0.18);
-      }} else if (o.anim === "lanzar_arco") {{
-        const p = Math.min(1, t / Math.max(0.5, DURATION));
-        dx = lerp(-120, 120, p);
-        dy = -Math.sin(p * Math.PI) * 120;
-        rot = p * 220;
-      }} else if (o.anim === "caer") {{
-        const k = Math.min(1, lt / 0.55);
-        dy = -160 * (1 - k * k);
-        op = Math.min(1, lt / 0.15);
-      }}
-
-      el.style.opacity = op.toFixed(3);
-      el.style.transform = `translate3d(${{dx.toFixed(2)}}px, ${{dy.toFixed(2)}}px, 0) scale(${{sc.toFixed(3)}}) rotate(${{rot.toFixed(2)}}deg)`;
-    }}
+    transFx.style.background = bg;
+    transFx.style.opacity = op.toFixed(3);
   }}
 
   window.__setTime = function(tRaw) {{
     const t = Math.max(0, Math.min(DURATION, Number(tRaw) || 0));
     const p = DURATION > 0 ? t / DURATION : 0;
 
-    // Cámara
-    let zoom = lerp(CAM.zoom_inicio, CAM.zoom_fin, p);
-    const px = lerp(CAM.pan_x_inicio, CAM.pan_x_fin, p);
-    const py = lerp(CAM.pan_y_inicio, CAM.pan_y_fin, p);
-    const shakeX = CAM.sacudida > 0 ? Math.sin(t * 37) * CAM.sacudida : 0;
-    const shakeY = CAM.sacudida > 0 ? Math.cos(t * 31) * CAM.sacudida : 0;
-
-    if (TRANSITION === "zoom" && t < 0.25) {{
-      zoom *= 1 + (1 - t / 0.25) * 0.12;
-    }}
-    world.style.transform = `translate3d(${{(px + shakeX).toFixed(2)}}px, ${{(py + shakeY).toFixed(2)}}px, 0) scale(${{zoom.toFixed(4)}})`;
-
-    // Transición inicial
-    if (TRANSITION === "flash" && t < 0.22) {{
-      transFx.style.background = "#FFFFFF";
-      transFx.style.opacity = ((1 - t / 0.22) * 0.75).toFixed(3);
-    }} else if (TRANSITION === "fade" && t < 0.24) {{
-      transFx.style.background = "#020617";
-      transFx.style.opacity = ((1 - t / 0.24) * 0.9).toFixed(3);
-    }} else {{
-      transFx.style.opacity = "0";
-    }}
-
-    // Progreso
-    progFill.style.width = `${{lerp(PROG_START, PROG_END, p).toFixed(2)}}%`;
-
-    animateCharacters(t);
-    animateObjects(t);
+    applyCamera(t, p);
+    drawParticles(t);
     renderSubtitles(t);
+    applyTransition(t);
+    progFill.style.width = `${{lerp(PROG_START, PROG_END, p).toFixed(2)}}%`;
   }};
 
   window.__setTime(0);
@@ -705,7 +715,11 @@ def render_scene_video(
     total_frames = max(1, int(round(float(duration) * int(fps))))
 
     page.goto(html_path.resolve().as_uri(), wait_until="load")
-    page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+    page.evaluate(
+        """() => Promise.all(
+            Array.from(document.images).map(img => img.complete ? null : new Promise(res => { img.onload = img.onerror = res; }))
+        ).then(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))))"""
+    )
 
     codec_in = "png" if fmt == "png" else "mjpeg"
     ffmpeg_cmd = [
