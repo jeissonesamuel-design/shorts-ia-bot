@@ -15,9 +15,11 @@ jobs:
 
       - name: Avisar inicio en Telegram
         run: |
-          curl -s -X POST "https://api.telegram.org/bot${{ secrets.TELEGRAM_BOT_TOKEN }}/sendMessage" \
-            -d chat_id="${{ secrets.TELEGRAM_CHAT_ID }}" \
-            -d text="🎬 Empezando video: ${{ inputs.tema }}"
+          RESP=$(curl -sS -X POST "https://api.telegram.org/bot${{ secrets.TELEGRAM_BOT_TOKEN }}/sendMessage" \
+            --data-urlencode chat_id="${{ secrets.TELEGRAM_CHAT_ID }}" \
+            --data-urlencode text="🎬 Empezando video: ${{ inputs.tema }}")
+          echo "Respuesta Telegram (inicio): $RESP"
+          echo "$RESP" | grep -q '"ok":true'
 
       - name: Preparar entorno
         run: |
@@ -57,14 +59,17 @@ jobs:
 
       - name: Enviar video a Telegram
         run: |
-          curl -s -F chat_id="${{ secrets.TELEGRAM_CHAT_ID }}" \
+          RESP=$(curl -sS -F chat_id="${{ secrets.TELEGRAM_CHAT_ID }}" \
             -F caption="✅ Listo: ${{ inputs.tema }}" \
             -F video=@"${{ env.APP_DIR }}/out/${{ env.SLUG }}.mp4" \
-            "https://api.telegram.org/bot${{ secrets.TELEGRAM_BOT_TOKEN }}/sendVideo"
+            "https://api.telegram.org/bot${{ secrets.TELEGRAM_BOT_TOKEN }}/sendVideo")
+          echo "Respuesta Telegram (video): $RESP"
+          echo "$RESP" | grep -q '"ok":true'
 
       - name: Avisar si hubo error
         if: failure()
         run: |
-          curl -s -X POST "https://api.telegram.org/bot${{ secrets.TELEGRAM_BOT_TOKEN }}/sendMessage" \
-            -d chat_id="${{ secrets.TELEGRAM_CHAT_ID }}" \
-            -d text="❌ Falló el render de: ${{ inputs.tema }}. Revisa el log en GitHub Actions."
+          RESP=$(curl -sS -X POST "https://api.telegram.org/bot${{ secrets.TELEGRAM_BOT_TOKEN }}/sendMessage" \
+            --data-urlencode chat_id="${{ secrets.TELEGRAM_CHAT_ID }}" \
+            --data-urlencode text="❌ Falló el render de: ${{ inputs.tema }}. Revisa el log en GitHub Actions.")
+          echo "Respuesta Telegram (error): $RESP"
