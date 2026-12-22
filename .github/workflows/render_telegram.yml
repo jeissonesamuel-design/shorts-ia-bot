@@ -1,0 +1,70 @@
+name: Render Bot Telegram
+on:
+  workflow_dispatch:
+    inputs:
+      tema:
+        description: "Tema del Short"
+        required: true
+        type: string
+
+jobs:
+  build_and_send:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Avisar inicio en Telegram
+        run: |
+          curl -s -X POST "[https://api.telegram.org/bot$](https://api.telegram.org/bot$){{ secrets.TELEGRAM_BOT_TOKEN }}/sendMessage" \
+            -d chat_id="${{ secrets.TELEGRAM_CHAT_ID }}" \
+            -d text="🎬 Empezando video: ${{ inputs.tema }}"
+
+      - name: Preparar entorno
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y ffmpeg
+          APP_DIR=$(find . -name "setup.sh" -not -path "*/.*" -printf "%h\n" | head -n1)
+          echo "APP_DIR=$APP_DIR" >> $GITHUB_ENV
+          if [ "$APP_DIR" = "./vaya_historia/template" ]; then
+            cp -rf ./vaya_historia/scripts "$APP_DIR/" 2>/dev/null || true
+            cp -rf ./vaya_historia/web/index.html "$APP_DIR/web/" 2>/dev/null || true
+            cp -rf ./vaya_historia/web/char3d.js "$APP_DIR/web/" 2>/dev/null || true
+            cp -f ./vaya_historia/plan.json "$APP_DIR/" 2>/dev/null || true
+          fi
+          cd "$APP_DIR"
+          bash setup.sh
+          chmod +x render_par.sh finish.sh
+
+      - name: Generar guion y escenas 3D con Gemini
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          python3 vaya_historia/generate_story.py "${{ inputs.tema }}" "$APP_DIR"
+
+      - name: Generar voz, tiempos y renderizar (720x1280, 4 workers)
+        run: |
+          cd "$APP_DIR"
+          NARR=$(cat narration.txt)
+          SLUG=$(cat slug.txt)
+          echo "SLUG=$SLUG" >> $GITHUB_ENV
+          python3 scripts/tts_edge.py narr "$NARR" narr "+10%"
+          python3 scripts/assemble.py plan.json > assemble.log
+          cat assemble.log
+          TOTAL=$(grep -oP 'TOTAL =\s*\K\d+' assemble.log | tail -n1)
+          ./render_par.sh "$TOTAL" 4 720 1280
+          python3 scripts/audio.py cues.py
+          ./finish.sh "$SLUG"
+
+      - name: Enviar video a Telegram
+        run: |
+          curl -s -F chat_id="${{ secrets.TELEGRAM_CHAT_ID }}" \
+            -F caption="✅ Listo: ${{ inputs.tema }}" \
+            -F video=@"${{ env.APP_DIR }}/out/${{ env.SLUG }}.mp4" \
+            "[https://api.telegram.org/bot$](https://api.telegram.org/bot$){{ secrets.TELEGRAM_BOT_TOKEN }}/sendVideo"
+
+      - name: Avisar si hubo error
+        if: failure()
+        run: |
+          curl -s -X POST "[https://api.telegram.org/bot$](https://api.telegram.org/bot$){{ secrets.TELEGRAM_BOT_TOKEN }}/sendMessage" \
+            -d chat_id="${{ secrets.TELEGRAM_CHAT_ID }}" \
+            -d text="❌ Falló el render de: ${{ inputs.tema }}. Revisa el log en GitHub Actions."
