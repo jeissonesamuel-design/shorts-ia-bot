@@ -4,29 +4,33 @@ TEMA = sys.argv[1]
 APP_DIR = sys.argv[2]
 API_KEY = os.environ["GEMINI_API_KEY"]
 
-def pick_model():
+def get_models():
     url = "https://generativelanguage.googleapis.com/v1beta/models?key=" + API_KEY
     with urllib.request.urlopen(url, timeout=30) as resp:
         data = json.loads(resp.read().decode("utf-8"))
-    candidates = []
+    blocked = ("image", "tts", "audio", "embedding", "imagen", "veo", "robotics", "computer-use")
+    preferred = []
+    others = []
     for m in data.get("models", []):
         name = m.get("name", "")
         methods = m.get("supportedGenerationMethods", [])
-        if "generateContent" in methods and "flash" in name and "image" not in name and "tts" not in name and "audio" not in name:
-            candidates.append(name)
-    if not candidates:
-        for m in data.get("models", []):
-            if "generateContent" in m.get("supportedGenerationMethods", []):
-                candidates.append(m.get("name"))
+        if "generateContent" not in methods:
+            continue
+        if any(b in name for b in blocked):
+            continue
+        if "flash" in name:
+            # Prioriza modelos estándar estables antes que variantes raras
+            if any(k in name for k in ("gemini-2.5-flash", "gemini-2.0-flash", "gemini-flash-latest")):
+                preferred.append(name)
+            else:
+                others.append(name)
+        else:
+            others.append(name)
+    candidates = preferred + others
     if not candidates:
         raise RuntimeError("No hay modelos compatibles con generateContent en esta API key.")
-    # Preferir versiones más recientes de flash
-    candidates.sort(reverse=True)
-    print("Usando modelo:", candidates[0])
-    return candidates[0]
-
-MODEL = pick_model()
-URL = "https://generativelanguage.googleapis.com/v1beta/" + MODEL + ":generateContent?key=" + API_KEY
+    print("Modelos candidatos:", candidates[:8])
+    return candidates
 
 SYSTEM_PROMPT = """Eres un director técnico de videos cortos 3D para un motor Three.js llamado Vaya Historia.
 Dado un tema, responde ÚNICAMENTE un JSON válido (sin markdown, sin ```) con estas 5 claves exactas:
@@ -49,24 +53,45 @@ Reglas técnicas estrictas para sets.js y story.js:
 - El diseño de los escenarios DEBE reflejar el tema pedido (no uses historias genéricas ni 1964).
 """
 
+MODELS = get_models()
+ACTIVE_MODEL = MODELS[0]
+
 def call_gemini(prompt):
+    global ACTIVE_MODEL
     body = {
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {"responseMimeType": "application/json", "temperature": 0.6},
     }
-    req = urllib.request.Request(
-        URL,
-        data=json.dumps(body).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=90) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-    except urllib.error.HTTPError as e:
-        raise RuntimeError(f"Error HTTP {e.code}: {e.read().decode('utf-8', 'ignore')}")
-    text = data["candidates"][0]["content"]["parts"][0]["text"].strip()
-    text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text)
-    return json.loads(text)
+    last_err = None
+    for model in MODELS:
+        url = f"[https://generativelanguage.googleapis.com/v1beta/](https://generativelanguage.googleapis.com/v1beta/){model}:generateContent?key={API_KEY}"
+        req = urllib.request.Request(
+            url,
+            data=json.dumps(body).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+        )
+        try:
+            print("Probando modelo:", model)
+            with urllib.request.urlopen(req, timeout=90) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            text = data["candidates"][0]["content"]["parts"][0]["text"].strip()
+            text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text)
+            pkg = json.loads(text)
+            ACTIVE_MODEL = model
+            print("Éxito con modelo:", model)
+            return pkg
+        except urllib.error.HTTPError as e:
+            err_body = e.read().decode("utf-8", "ignore")
+            print(f"Saltando {model} (HTTP {e.code})")
+            last_err = f"{model} HTTP {e.code}: {err_body[:300]}"
+            if e.code in (404, 429, 500, 503):
+                continue
+            raise RuntimeError(last_err)
+        except Exception as e:
+            print(f"Saltando {model} ({e})")
+            last_err = f"{model}: {e}"
+            continue
+    raise RuntimeError(f"Ningún modelo respondió bien. Último error: {last_err}")
 
 def write_files(pkg):
     web_dir = os.path.join(APP_DIR, "web")
