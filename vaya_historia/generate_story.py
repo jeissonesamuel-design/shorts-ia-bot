@@ -1,10 +1,32 @@
-import json, os, re, subprocess, sys, urllib.request
+import json, os, re, subprocess, sys, urllib.request, urllib.error
 
 TEMA = sys.argv[1]
 APP_DIR = sys.argv[2]
 API_KEY = os.environ["GEMINI_API_KEY"]
 
-URL = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={API_KEY}"
+def pick_model():
+    url = "https://generativelanguage.googleapis.com/v1beta/models?key=" + API_KEY
+    with urllib.request.urlopen(url, timeout=30) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    candidates = []
+    for m in data.get("models", []):
+        name = m.get("name", "")
+        methods = m.get("supportedGenerationMethods", [])
+        if "generateContent" in methods and "flash" in name and "image" not in name and "tts" not in name and "audio" not in name:
+            candidates.append(name)
+    if not candidates:
+        for m in data.get("models", []):
+            if "generateContent" in m.get("supportedGenerationMethods", []):
+                candidates.append(m.get("name"))
+    if not candidates:
+        raise RuntimeError("No hay modelos compatibles con generateContent en esta API key.")
+    # Preferir versiones más recientes de flash
+    candidates.sort(reverse=True)
+    print("Usando modelo:", candidates[0])
+    return candidates[0]
+
+MODEL = pick_model()
+URL = "https://generativelanguage.googleapis.com/v1beta/" + MODEL + ":generateContent?key=" + API_KEY
 
 SYSTEM_PROMPT = """Eres un director técnico de videos cortos 3D para un motor Three.js llamado Vaya Historia.
 Dado un tema, responde ÚNICAMENTE un JSON válido (sin markdown, sin ```) con estas 5 claves exactas:
@@ -37,8 +59,11 @@ def call_gemini(prompt):
         data=json.dumps(body).encode("utf-8"),
         headers={"Content-Type": "application/json"},
     )
-    with urllib.request.urlopen(req, timeout=90) as resp:
-        data = json.loads(resp.read().decode("utf-8"))
+    try:
+        with urllib.request.urlopen(req, timeout=90) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        raise RuntimeError(f"Error HTTP {e.code}: {e.read().decode('utf-8', 'ignore')}")
     text = data["candidates"][0]["content"]["parts"][0]["text"].strip()
     text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text)
     return json.loads(text)
