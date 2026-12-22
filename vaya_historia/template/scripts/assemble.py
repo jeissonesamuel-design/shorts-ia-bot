@@ -43,7 +43,8 @@ json.dump(WO, open("work/words_out.json", "w"), ensure_ascii=False)
 # mouth level 0..3 per frame for every non-narrator source, grouped into on-screen speakers
 nf = int(np.ceil(len(V) / SR * FPS)); hop = SR // FPS
 env = np.array([np.sqrt(np.mean(V[i * hop:(i + 1) * hop] ** 2)) if i * hop < len(V) else 0 for i in range(nf)])
-ref = np.percentile(env[env > 0.01], 85)
+loud = env[env > 0.01]
+ref = float(np.percentile(loud, 85)) if len(loud) else 1.0
 M = {}
 for e in edl:
     if e["spk"] == narr: continue
