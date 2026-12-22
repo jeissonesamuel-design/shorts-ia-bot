@@ -13,13 +13,16 @@ jobs:
           sudo apt-get update -y
           sudo apt-get install -y ffmpeg
           APP_DIR=$(find . -name "setup.sh" -not -path "*/.*" -printf "%h\n" | head -n1)
-          if [ -z "$APP_DIR" ]; then
-            echo "ERROR: No se encontro setup.sh en el repo:"
-            find . -maxdepth 3 -not -path "*/.*"
-            exit 1
-          fi
           echo "APP_DIR=$APP_DIR" >> $GITHUB_ENV
           echo "Usando carpeta: $APP_DIR"
+          # Copia tus archivos de vaya_historia/ hacia vaya_historia/template/
+          if [ "$APP_DIR" = "./vaya_historia/template" ]; then
+            for item in scripts web plan.json cues.py setup.sh; do
+              if [ -e "./vaya_historia/$item" ]; then
+                cp -rf "./vaya_historia/$item" "$APP_DIR/"
+              fi
+            done
+          fi
           cd "$APP_DIR"
           bash setup.sh
           chmod +x render_par.sh finish.sh
