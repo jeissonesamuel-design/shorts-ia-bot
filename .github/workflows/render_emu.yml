@@ -12,20 +12,28 @@ jobs:
         run: |
           sudo apt-get update -y
           sudo apt-get install -y ffmpeg
-          cd vaya_historia
+          APP_DIR=$(find . -name "setup.sh" -not -path "*/.*" -printf "%h\n" | head -n1)
+          if [ -z "$APP_DIR" ]; then
+            echo "ERROR: No se encontro setup.sh en el repo:"
+            find . -maxdepth 3 -not -path "*/.*"
+            exit 1
+          fi
+          echo "APP_DIR=$APP_DIR" >> $GITHUB_ENV
+          echo "Usando carpeta: $APP_DIR"
+          cd "$APP_DIR"
           bash setup.sh
           chmod +x render_par.sh finish.sh
 
       - name: Generar voz y tiempos con edge-tts
         run: |
-          cd vaya_historia
+          cd "$APP_DIR"
           python3 scripts/tts_edge.py narr "¿Sabías que en mil novecientos treinta y dos Australia le declaró la guerra a veinte mil pájaros… y perdió? Tras la guerra, unos granjeros perdían sus cosechas por culpa de los emúes. Así que el gobierno mandó al ejército con dos ametralladoras y diez mil balas. El plan parecía facilísimo. Pero aquí viene el giro… los emúes no se quedaron quietos. Corrían a cincuenta kilómetros por hora, se dividían en grupos y esquivaban cada ráfaga. Después de semanas disparando casi mil balas por cada pájaro… el ejército tuvo que rendirse. El mayor Meredith dijo: si tuviéramos una división de emúes, enfrentaríamos a cualquier ejército del mundo. Victoria oficial: los pájaros uno, humanos cero." narr "+10%"
           python3 scripts/assemble.py plan.json > assemble.log
           cat assemble.log
 
       - name: Renderizar video, audio y mezclar
         run: |
-          cd vaya_historia
+          cd "$APP_DIR"
           TOTAL=$(grep -oP 'TOTAL =\s*\K\d+' assemble.log | tail -n1)
           echo "Frames totales: $TOTAL"
           ./render_par.sh "$TOTAL" 2 1080 1920
@@ -36,4 +44,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: guerra_emu
-          path: vaya_historia/out/guerra_emu.mp4
+          path: ${{ env.APP_DIR }}/out/guerra_emu.mp4
