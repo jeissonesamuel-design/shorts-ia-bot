@@ -1,0 +1,117 @@
+name: Renderizar Short 3D articulado
+
+on:
+  workflow_dispatch:
+    inputs:
+      chat_id:
+        description: "ID del chat de Telegram destino"
+        required: true
+        type: string
+      tema:
+        description: "Tema o historia del Short (vacío = elegir automáticamente)"
+        required: false
+        default: ""
+        type: string
+      estilo:
+        description: "Estilo visual"
+        required: false
+        default: "3D cartoon cinematográfico con personajes articulados"
+        type: string
+      subir_yt:
+        description: "Subir tambien a YouTube (true/false)"
+        required: false
+        default: "false"
+        type: string
+
+concurrency:
+  group: short-render-${{ github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  build_short:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Clonar repositorio
+        uses: actions/checkout@v4
+
+      - name: Instalar herramientas de render 3D
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg fonts-noto-core fonts-liberation fonts-dejavu-core
+
+      - name: Preparar motor Three.js y personajes articulados
+        run: |
+          APP_DIR="vaya_historia/template"
+          test -f "$APP_DIR/web/char3d.js"
+          test -f "$APP_DIR/web/engine.js"
+          test -f "$APP_DIR/render.mjs"
+          cp -rf vaya_historia/scripts/. "$APP_DIR/scripts/"
+          cd "$APP_DIR"
+          bash setup.sh
+          chmod +x render_par.sh finish.sh
+          echo "APP_DIR=$GITHUB_WORKSPACE/$APP_DIR" >> "$GITHUB_ENV"
+
+      - name: Generar historia y escenas 3D articuladas
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          python3 vaya_historia/generate_story.py "${{ inputs.tema }}" "$APP_DIR"
+
+      - name: Generar narración y sincronización labial
+        run: |
+          cd "$APP_DIR"
+          NARR=$(cat narration.txt)
+          SLUG=$(cat slug.txt)
+          echo "SLUG=$SLUG" >> "$GITHUB_ENV"
+          python3 scripts/tts_edge.py narr "$NARR" narr "+5%"
+          python3 scripts/assemble.py plan.json > assemble.log
+          cat assemble.log
+          TOTAL=$(grep -oP 'TOTAL =\s*\K\d+' assemble.log | tail -n1)
+          if [ -z "$TOTAL" ]; then echo "No se pudo calcular la duración del audio"; exit 1; fi
+          SECONDS=$((TOTAL / 30))
+          if [ "$SECONDS" -lt 80 ] || [ "$SECONDS" -gt 130 ]; then
+            echo "Duración de narración fuera del rango esperado: ${SECONDS}s"
+            exit 1
+          fi
+          echo "TOTAL=$TOTAL" >> "$GITHUB_ENV"
+
+      - name: Renderizar personajes y escenarios 3D
+        run: |
+          cd "$APP_DIR"
+          # 720x1280 conserva el formato vertical y reduce el tiempo de render en CPU.
+          ./render_par.sh "$TOTAL" 4 720 1280
+          python3 scripts/audio.py cues.py
+          ./finish.sh "$SLUG"
+
+      - name: Enviar vídeo terminado a Telegram
+        env:
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          CHAT_ID: ${{ inputs.chat_id }}
+        run: |
+          test -s "$APP_DIR/out/$SLUG.mp4"
+          curl --fail-with-body -sS -X POST "https://api.telegram.org/bot${BOT_TOKEN}/sendVideo" \
+            -F "chat_id=${CHAT_ID}" \
+            -F "supports_streaming=true" \
+            -F "caption=🎬 Historia 3D terminada: ${{ inputs.tema }}" \
+            -F "video=@$APP_DIR/out/$SLUG.mp4"
+
+      - name: Guardar vídeo como artefacto
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: video-3d-${{ github.run_number }}
+          path: ${{ github.workspace }}/vaya_historia/template/out/*.mp4
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Avisar si falla
+        if: failure()
+        env:
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          CHAT_ID: ${{ inputs.chat_id }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          curl -sS -X POST "https://api.telegram.org/bot${BOT_TOKEN}/sendMessage" \
+            -d "chat_id=${CHAT_ID}" \
+            --data-urlencode "text=⚠️ Falló la producción 3D. Revisa el registro: ${RUN_URL}" || true
