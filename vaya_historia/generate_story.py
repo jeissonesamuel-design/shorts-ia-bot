@@ -51,12 +51,12 @@ El archivo web/main.js ya crea los escenarios con buildAll() desde sets.js. No g
 Los escenarios disponibles son W.bd (habitación), W.sr (calle/pueblo, incluye W.sr.sg), W.fr (feria/sala), W.sd (estadio) y W.hp (hospital). Son grupos Three.js ya construidos.
 Importaciones permitidas:
 import { camFromKeys, idle, blinkAt, walk, easeOut, back, ramp, lerp, clamp01, noise1 } from "./motion.js";
-import { person2, A2, textCard, burst2, exclam, bang, qmark2, zzz, clock } from "./cast5.js";
+import { person2, A2, SKINS, CHAR, textCard, burst2, exclam, bang, qmark2, zzz, clock } from "./cast5.js";
 import { MOUTH, WO } from "./data.js";
 No importes Char ni P ni funciones que no estén en esos módulos.
 
 Usa como referencia de estructura el story.js existente del proyecto: define FPS=30, F(s), norm(), wf(word, after), TOTAL, LIGHTS, helpers de personaje pp(), fx()/hud(), una lista SHOTS y exporta todas las funciones requeridas. Calcula TOTAL dinámicamente a partir de la última palabra de WO (por ejemplo Math.max(30*80, Math.ceil((WO.at(-1)?.[1] || 90)*30)+180)); no uses una duración fija menor que la narración.
-Cada SHOT debe tener a, b, light, cam (lista de claves K(frame,pos,look,fov)), y actors(f) que devuelva tarjetas/personajes. Para personajes usa person2(config), que devuelve [key, draw], y devuelve objetos con id,pos,key,draw,cw:600,ch:1000,height:2.25,s,ground:0.975. Usa expresiones compatibles con cast5.js: neutral, happy, smile, tired, worried, angry, wow, laugh, sad. Para gestos usa A2.wave, A2.point, A2.hold, A2.cheer, A2.up, A2.down, A2.explain, A2.head, A2.hip.
+Cada SHOT debe tener a, b, light, cam (lista de claves K(frame,pos,look,fov)), y actors(f) que devuelva tarjetas/personajes. Para personajes usa person2(config), que devuelve [key, draw], y devuelve objetos con id,pos,key,draw,cw:600,ch:1000,height:2.25,s,ground:0.975. Los valores válidos de build son "normal", "big", "slim", "woman". TODOS los colores (skin, topCol, shirtCol, pants, shoes, hatCol, hair.col, beardCol) deben ser strings hexadecimales "#rrggbb" (o SKINS.light/tan/olive/brown/dark/pale), NUNCA números como 0xffccaa ni objetos. Usa expresiones compatibles con cast5.js: neutral, happy, smile, tired, worried, angry, wow, laugh, sad. Para gestos usa A2.wave, A2.point, A2.hold, A2.cheer, A2.up, A2.down, A2.explain, A2.head, A2.hip.
 Para texto usa textCard() y objetos HUD en cámara, como el story.js original.
 Camina/mueve a los personajes con walk()/idle() o animación matemática continua; cambia poses, expresiones, posiciones y cámaras durante cada plano. Crea 12-16 planos y cubre la narración completa.
 LIGHTS debe incluir al menos night, room, fair, stadium y clinic con propiedades top,hor,sky,ground,hemiI,sunCol,sunI,az,el,fog,tint,shadowSize,exposure,sat.

@@ -23,15 +23,38 @@ const SH_FELT     = [0.62, 0.62, 0.7];
 
 const rad = (d        ) => (d * Math.PI) / 180;
 const clamp = (x        , a        , b        ) => Math.max(a, Math.min(b, x));
-export const mul = (c        , m    ) => {
-  const n = parseInt(c.slice(1), 16);
-  const ch = (v        , k        ) => Math.min(255, Math.round(v * k)).toString(16).padStart(2, "0");
+const NAMED_COLORS = {
+  light: "#ffdcc0", tan: "#e9b48c", olive: "#d9a477", brown: "#a8714a", dark: "#7a4e32", pale: "#ffe6d2",
+  white: "#ffffff", black: "#111111", red: "#c23b3b", blue: "#3a5fa8", green: "#3a8a55", yellow: "#e8c24a",
+  gray: "#808080", grey: "#808080", orange: "#d97a34", purple: "#6d4a8a", pink: "#d97a9a",
+};
+export const toHex = (c, fallback = "#888888") => {
+  if (typeof c === "number" && Number.isFinite(c)) {
+    return `#${(Math.max(0, Math.min(0xffffff, Math.round(c)))).toString(16).padStart(6, "0")}`;
+  }
+  if (typeof c === "string") {
+    const s = c.trim().toLowerCase();
+    if (NAMED_COLORS[s]) return NAMED_COLORS[s];
+    if (/^#[0-9a-f]{6}$/.test(s)) return s;
+    if (/^#[0-9a-f]{3}$/.test(s)) return `#${s[1]}${s[1]}${s[2]}${s[2]}${s[3]}${s[3]}`;
+    if (/^#[0-9a-f]{8}$/.test(s)) return s.slice(0, 7);
+    const m = s.match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/);
+    if (m) {
+      const h = (v) => Math.max(0, Math.min(255, +v)).toString(16).padStart(2, "0");
+      return `#${h(m[1])}${h(m[2])}${h(m[3])}`;
+    }
+  }
+  return fallback;
+};
+export const mul = (c, m) => {
+  const n = parseInt(toHex(c).slice(1), 16);
+  const ch = (v, k) => Math.max(0, Math.min(255, Math.round(v * k))).toString(16).padStart(2, "0");
   return `#${ch((n >> 16) & 255, m[0])}${ch((n >> 8) & 255, m[1])}${ch(n & 255, m[2])}`;
 };
-export const shade = (c        , k        ) => mul(c, [k, k, k]);
-export const mix = (a        , b        , t        ) => {
-  const A = parseInt(a.slice(1), 16), B = parseInt(b.slice(1), 16);
-  const ch = (s        ) => Math.round(((A >> s) & 255) * (1 - t) + ((B >> s) & 255) * t).toString(16).padStart(2, "0");
+export const shade = (c, k) => mul(c, [k, k, k]);
+export const mix = (a, b, t) => {
+  const A = parseInt(toHex(a).slice(1), 16), B = parseInt(toHex(b).slice(1), 16);
+  const ch = (s) => Math.max(0, Math.min(255, Math.round(((A >> s) & 255) * (1 - t) + ((B >> s) & 255) * t))).toString(16).padStart(2, "0");
   return `#${ch(16)}${ch(8)}${ch(0)}`;
 };
 /** deterministic per-character random in [0, 1) */

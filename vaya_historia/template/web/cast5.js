@@ -1,6 +1,6 @@
 // Cast v2 for "Operación Flagship": fuller cartoon people (ears, noses, eye whites, hands, shoes, clothes), lip-sync mouths,
 // dangerous-looking fugitives, agents in disguise, SWAT, chicken mascot. Design canvas 600 x 1000, soles at y = 975.
-import { INK, mix, shade } from "./toon.js";
+import { INK, mix, shade, toHex } from "./toon.js";
 
 const rad = (d) => (d * Math.PI) / 180;
 const L = (a, b, t) => a + (b - a) * t;
@@ -81,14 +81,16 @@ export const person2 = (c) => {
 const BUILDS = { normal: { S: 92, Wa: 78, hipY: 640, sh: 392, head: 1.3, legW: 48 }, big: { S: 112, Wa: 104, hipY: 640, sh: 396, head: 1.34, legW: 56 }, slim: { S: 84, Wa: 68, hipY: 640, sh: 390, head: 1.27, legW: 44 }, woman: { S: 80, Wa: 62, hipY: 650, sh: 410, head: 1.24, legW: 40 } };
 
 const drawPerson = (p, c) => {
-  const B = BUILDS[c.build || "normal"], skin = c.skin || SKINS.light, facing = c.facing || 0, two = Math.PI * 2;
+  const B = BUILDS[c.build || "normal"] || BUILDS.normal;
+  const skin = toHex(typeof c.skin === "string" && SKINS[c.skin] ? SKINS[c.skin] : c.skin, SKINS.light);
+  const facing = c.facing || 0, two = Math.PI * 2;
   const tilt = c.tilt || 0, sole = 975, cx = 300;
   const legs = c.legs || "stand", ph = c.phase || 0;
   const bob = legs === "walk" ? 8 * Math.abs(Math.sin(two * ph)) : legs === "run" ? 16 * Math.abs(Math.sin(two * ph)) : 0;
   const sitDrop = legs === "sit" ? 170 : 0;
   const hipY = B.hipY - bob + sitDrop, shY = B.sh - bob + sitDrop;
-  const topC = c.topCol || "#888", pantsC = c.pants || "#333", shoeC = c.shoes || "#222";
-  const sleeveC = c.top === "tank" || c.top === "cheer" ? skin : c.top === "tux" && c.topCol !== "#1d1b22" ? c.topCol : c.top === "swat" ? "#26303e" : topC;
+  const topC = toHex(c.topCol, "#888888"), pantsC = toHex(c.pants, "#333333"), shoeC = toHex(c.shoes, "#222222");
+  const sleeveC = c.top === "tank" || c.top === "cheer" ? skin : c.top === "tux" && topC !== "#1d1b22" ? topC : c.top === "swat" ? "#26303e" : topC;
   // ---------- legs ----------
   p.rot = null;
   const legPts = (side, phase) => {
@@ -265,7 +267,7 @@ const drawHead = (p, c, hx, hy, k, skin, facing) => {
   for (const s of [-1, 1]) { const ex = hx + s * a * (0.98 - 0.2 * s * facing) + fx * 0.3; p.ell(ex, hy + b * 0.08, a * 0.2, b * 0.22, c.hat === "balaclava" ? (c.hatCol || "#1c1c22") : shade(skin, 0.95), 4.5); p.arc(ex, hy + b * 0.08, a * 0.09, b * 0.11, s > 0 ? -70 : 110, s > 0 ? 70 : 250, 3, shade(skin, 0.75)); if (c.earring && s === 1) p.ell(ex + s * 4, hy + b * 0.3, 6, 6, null, 3.5, 0, 360); }
   p.shadedFill(hp, skin, shade(skin, 0.88), rad(-120), a, 0.4);
   p.poly(hp, null, 6);
-  const masked = c.hat === "balaclava", mk = c.hatCol || "#1c1c22";
+  const masked = c.hat === "balaclava", mk = toHex(c.hatCol, "#1c1c22");
   if (masked) {
     p.shadedFill(hp, mk, shade(mk, 0.75), rad(-120), a, 0.4); p.poly(hp, null, 6);
     for (let i = -3; i <= 3; i++) p.stroke([[hx + i * a * 0.28, hy - b * 0.95], [hx + i * a * 0.3, hy + b * 0.95]], 2, "rgba(255,255,255,0.07)");
@@ -344,7 +346,7 @@ const drawHead = (p, c, hx, hy, k, skin, facing) => {
       p.stroke([[hx - a * 0.5, hy - b * (c.hat === "bowler" ? 0.95 : 1.5)], [hx - a * 0.2, hy - b * (c.hat === "bowler" ? 1.05 : 1.6)]], 5, "rgba(255,255,255,0.3)");
       break;
     }
-    case "helmet": { const pts = sq(hx, hy - b * 0.08, a * 1.16, b * 1.1, 2.2, 2.2, 64).filter(([x, y]) => y < hy - b * 0.28); p.gradFill(pts, c.hatCol, shade(c.hatCol, 0.6), rad(-120), 0.3); p.poly(pts, null, 5); p.poly([[hx - a * 1.16, hy - b * 0.36], [hx + a * 1.16, hy - b * 0.36], [hx + a * 1.1, hy - b * 0.24], [hx - a * 1.1, hy - b * 0.24]], "#111318", 4); p.stroke([[hx - a * 0.5, crown + 30], [hx - a * 0.1, crown + 16]], 5, "rgba(255,255,255,0.25)"); for (const s of [-1, 1]) p.band([[hx + s * a * 0.95, hy - b * 0.25], [hx + s * a * 0.62, hy + b * 0.9]], "#16191f", 6, 2); break; }
+    case "helmet": { const hcol = toHex(c.hatCol, "#1c2028"); const pts = sq(hx, hy - b * 0.08, a * 1.16, b * 1.1, 2.2, 2.2, 64).filter(([x, y]) => y < hy - b * 0.28); p.gradFill(pts, hcol, shade(hcol, 0.6), rad(-120), 0.3); p.poly(pts, null, 5); p.poly([[hx - a * 1.16, hy - b * 0.36], [hx + a * 1.16, hy - b * 0.36], [hx + a * 1.1, hy - b * 0.24], [hx - a * 1.1, hy - b * 0.24]], "#111318", 4); p.stroke([[hx - a * 0.5, crown + 30], [hx - a * 0.1, crown + 16]], 5, "rgba(255,255,255,0.25)"); for (const s of [-1, 1]) p.band([[hx + s * a * 0.95, hy - b * 0.25], [hx + s * a * 0.62, hy + b * 0.9]], "#16191f", 6, 2); break; }
     default:
       switch (hair.style) {
         case "short": { const pts = cap(0.4, hair.col); p.poly([[hx - a * 0.75, hy - b * 0.5], [hx + a * 0.3, hy - b * 0.62], [hx + a * 0.9, hy - b * 0.42], [hx + a * 0.9, hy - b * 0.7], [hx - a * 0.8, hy - b * 0.78]], hair.col, 0); for (const s of [-1, 1]) p.poly([[hx + s * a * 0.98, hy - b * 0.5], [hx + s * a * 1.04, hy - b * 0.04], [hx + s * a * 0.92, hy - b * 0.1], [hx + s * a * 0.86, hy - b * 0.5]], hair.col, 4); p.stroke([[hx + a * 0.2, crown + 20], [hx - a * 0.2, crown + 42]], 2.5, shade(hair.col, 0.7)); break; }
