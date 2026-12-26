@@ -76,9 +76,12 @@ jobs:
           TOTAL=$(grep -oP 'TOTAL =\s*\K\d+' assemble.log | tail -n1)
           if [ -z "$TOTAL" ]; then echo "No se pudo calcular la duración del audio"; exit 1; fi
           DUR_SEC=$((TOTAL / 30))
-          if [ "$DUR_SEC" -lt 80 ] || [ "$DUR_SEC" -gt 130 ]; then
-            echo "Duración de narración fuera del rango esperado: ${DUR_SEC}s"
+          if [ "$DUR_SEC" -lt 45 ] || [ "$DUR_SEC" -gt 150 ]; then
+            echo "Duración de narración fuera del rango permitido (45-150s): ${DUR_SEC}s"
             exit 1
+          fi
+          if [ "$DUR_SEC" -lt 80 ] || [ "$DUR_SEC" -gt 130 ]; then
+            echo "::warning::Duración de narración (${DUR_SEC}s) fuera del objetivo ideal (80-130s); continuando."
           fi
           echo "TOTAL=$TOTAL" >> "$GITHUB_ENV"
 

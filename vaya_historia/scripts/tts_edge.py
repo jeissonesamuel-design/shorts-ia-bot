@@ -1,4 +1,5 @@
 import asyncio
+import inspect
 import json
 import re
 import sys
@@ -28,8 +29,12 @@ async def synth(name: str, text: str, voice: str = "es-MX-JorgeNeural", rate: st
     mp3_path = f"dlg/{name}.mp3"
     json_path = f"dlg/{name}.json"
 
-    communicate = edge_tts.Communicate(text=text, voice=voice, rate=rate)
+    kwargs = {"text": text, "voice": voice, "rate": rate}
+    if "boundary" in inspect.signature(edge_tts.Communicate.__init__).parameters:
+        kwargs["boundary"] = "WordBoundary"
+    communicate = edge_tts.Communicate(**kwargs)
     words = []
+    sentences = []
 
     with open(mp3_path, "wb") as f:
         async for chunk in communicate.stream():
@@ -45,6 +50,29 @@ async def synth(name: str, text: str, voice: str = "es-MX-JorgeNeural", rate: st
                     "end": round(start_s + dur_s, 3),
                     "conf": 1.0,
                 })
+            elif chunk["type"] == "SentenceBoundary":
+                start_s = chunk["offset"] / 10_000_000.0
+                dur_s = chunk["duration"] / 10_000_000.0
+                sentences.append((chunk["text"], start_s, max(dur_s, 0.1)))
+
+    if not words and sentences:
+        for sent_text, start_s, dur_s in sentences:
+            toks = sent_text.split()
+            if not toks:
+                continue
+            weights = [max(len(clean_word(t)), 1) for t in toks]
+            total_w = sum(weights)
+            cursor = start_s
+            for tok, wt in zip(toks, weights):
+                w_dur = dur_s * (wt / total_w)
+                words.append({
+                    "raw": tok,
+                    "word": clean_word(tok),
+                    "start": round(cursor, 3),
+                    "end": round(cursor + w_dur, 3),
+                    "conf": 0.5,
+                })
+                cursor += w_dur
 
     for i in range(len(words) - 1):
         words[i]["end"] = round(min(words[i]["end"], words[i + 1]["start"] - 0.02), 3)

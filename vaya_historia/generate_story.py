@@ -39,7 +39,7 @@ Devuelve SOLO JSON válido con estas claves: slug, narration, story_js.
 No devuelvas sets_js ni cues_py.
 
 NARRATION:
-- Español natural, 190 a 230 palabras, pensado para 90-120 segundos.
+- Español natural, 230 a 270 palabras (1400 a 1750 caracteres), pensado para 85-110 segundos a velocidad +5%.
 - Hook inmediato en la primera frase (ej. «Todos en este pueblo...»), misterio creciente, giros y final contundente.
 - Historia concreta con personajes, lugares y acciones visualizables; no tono escolar.
 
