@@ -46,10 +46,12 @@ jobs:
           test -f "$APP_DIR/web/char3d.js"
           test -f "$APP_DIR/web/engine.js"
           test -f "$APP_DIR/render.mjs"
-          # Todos los archivos del motor viven ya dentro de template/.
-          # No copiar rutas antiguas vaya_historia/web ni vaya_historia/scripts.
+          # Copiar tts_edge.py porque vive en vaya_historia/scripts/, fuera de template/.
+          test -f "vaya_historia/scripts/tts_edge.py"
+          cp -f "vaya_historia/scripts/tts_edge.py" "$APP_DIR/scripts/tts_edge.py"
           test -f "$APP_DIR/scripts/audio.py"
           test -f "$APP_DIR/scripts/assemble.py"
+          test -f "$APP_DIR/scripts/tts_edge.py"
           test -f "$APP_DIR/web/main.js"
           cd "$APP_DIR"
           bash setup.sh
@@ -73,9 +75,9 @@ jobs:
           cat assemble.log
           TOTAL=$(grep -oP 'TOTAL =\s*\K\d+' assemble.log | tail -n1)
           if [ -z "$TOTAL" ]; then echo "No se pudo calcular la duración del audio"; exit 1; fi
-          SECONDS=$((TOTAL / 30))
-          if [ "$SECONDS" -lt 80 ] || [ "$SECONDS" -gt 130 ]; then
-            echo "Duración de narración fuera del rango esperado: ${SECONDS}s"
+          DUR_SEC=$((TOTAL / 30))
+          if [ "$DUR_SEC" -lt 80 ] || [ "$DUR_SEC" -gt 130 ]; then
+            echo "Duración de narración fuera del rango esperado: ${DUR_SEC}s"
             exit 1
           fi
           echo "TOTAL=$TOTAL" >> "$GITHUB_ENV"
