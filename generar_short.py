@@ -64,14 +64,11 @@ AUDIO_DIR = OUT_DIR / "audio"
 VIDEO_DIR = OUT_DIR / "video_scenes"
 
 AUTO_TOPICS = [
-    "Por qué los osos polares en realidad tienen la piel negra y no blanca",
-    "El bosque sumergido que lleva mil años intacto bajo un lago helado",
-    "El día en que el cielo se oscureció durante dieciocho meses en el año 536",
-    "Por qué los lobos cambiaron el curso completo de los ríos en Yellowstone",
-    "El misterioso cráter en Siberia que no deja de crecer cada verano",
-    "Cómo los árboles se comunican y se ayudan bajo tierra en plena oscuridad",
-    "La isla donde solo viven cientos de zorros y nadie puede quedarse a dormir",
-    "El sonido inexplicable captado en el punto más profundo del océano",
+    "Un misterio histórico poco conocido que parece imposible, pero está documentado",
+    "Una supervivencia extraordinaria contra todo pronóstico",
+    "Un experimento real que terminó de una forma inesperada",
+    "Un lugar real con una historia inquietante y sorprendente",
+    "Una decisión de la historia que cambió el destino de miles de personas",
 ]
 
 AMBIENTES_VALIDOS = ("crepusculo", "noche", "atardecer", "misterio", "bosque", "oceano", "fuego", "nieve")
@@ -348,7 +345,7 @@ def _normalize_plan(plan: Dict[str, Any], tema: str) -> Dict[str, Any]:
         ).strip(),
         "protagonista_en": str(plan.get("protagonista_en") or "").strip(),
         "ambiente_principal": amb_main if amb_main in AMBIENTES_VALIDOS else "crepusculo",
-        "escenas": escenas[:10],
+        "escenas": escenas[:14],
     }
 
 
@@ -359,17 +356,19 @@ def generate_plan(tema: str) -> Dict[str, Any]:
         "(SIEMPRE usa TODAS las tildes y la 'ñ': 'año', 'caída', 'océano', 'misterio', 'más', 'frío'). "
         "Cada escena tiene un prompt en INGLÉS ultra visual para un generador de imágenes 3D estilizadas."
     )
-    prompt = f"""Crea el plan completo en JSON para un Short vertical (9:16) de **42 a 55 segundos** en estilo 3D low-poly crepuscular.
+    prompt = f"""Crea el plan completo en JSON para un Short vertical (9:16) de **90 a 120 segundos** en estilo 3D low-poly cinematográfico.
 
-TEMA: {tema}
+TEMA: {tema if tema else 'SORPRÉNDEME: elige una historia real, curiosa o un relato original de misterio con alto potencial de retención. No repitas ideas obvias. Si es histórica, respeta los hechos conocidos; si es ficción, inventa personajes y acontecimientos propios.'}
 ESTILO ADICIONAL SOLICITADO: {ESTILO}
 
 REGLAS OBLIGATORIAS:
-1. **EXACTAMENTE 8 escenas** narrativas en español:
-   - Escena 1: **GANCHO** magnético en los primeros 3 segundos (pregunta intrigante o dato impactante).
-   - Escenas 2 a 7: desarrollo cinematográfico y progresivo con datos reales o detalles sorprendentes.
-   - Escena 8: cierre memorable e inolvidable que invite a pensar o comentar.
-   - Cada `narracion` debe tener **12 a 17 palabras** (natural, fluida, para leerse en voz baja y envolvente).
+1. **EXACTAMENTE 14 escenas** narrativas en español para una duración final aproximada de 90 a 120 segundos:
+   - Escena 1: **GANCHO** magnético en los primeros 2 segundos; abre una pregunta o misterio y no reveles la respuesta.
+   - Escenas 2 a 12: desarrollo progresivo con tensión, detalles concretos, pequeñas revelaciones y cambios visuales.
+   - Escena 13: giro o revelación principal.
+   - Escena 14: cierre memorable que invite a comentar o compartir.
+   - Cada `narracion` debe tener **14 a 18 palabras**. Total objetivo: 200 a 245 palabras. No rellenes ni repitas ideas.
+   - Alterna frases cortas y medianas. Cada escena debe aportar información nueva o hacer avanzar la historia.
 2. **CONTINUIDAD VISUAL 3D**:
    - `estilo_visual_en`: Biblia visual en inglés compartida por TODAS las imágenes (ej. "stylized 3D low-poly render, Blender Cycles aesthetic, textured tactile 3D character, faceted pine trees, layered distant mountain silhouettes, deep purple-to-warm-orange starry twilight sky, soft volumetric fog, rim lighting").
    - `protagonista_en`: Descripción física exacta en inglés del sujeto/personaje/criatura principal (color, pelaje/material, proporciones) para repetirla en cada toma y mantener coherencia visual.
@@ -392,11 +391,11 @@ REGLAS OBLIGATORIAS:
     plan = _normalize_plan(parse_json_with_repair(raw), tema)
 
     total_words = sum(len(sc["narracion"].split()) for sc in plan["escenas"])
-    if len(plan["escenas"]) < 6 or total_words < 75:
+    if len(plan["escenas"]) < 12 or total_words < 185:
         print(f"[WARN] Guion corto ({len(plan['escenas'])} escenas, {total_words} palabras). Expandiendo...")
         raw2 = call_gemini(
             prompt=(
-                f"Expande este plan a EXACTAMENTE 8 escenas (12 a 17 palabras por narración, total ~115 palabras), "
+                f"Expande este plan a EXACTAMENTE 14 escenas (14 a 18 palabras por narración, total 200 a 245 palabras), "
                 f"manteniendo tildes/'ñ', continuidad visual 3D en inglés y sin texto en las imágenes:\n\n"
                 f"{json.dumps(plan, ensure_ascii=False)}"
             ),
@@ -407,7 +406,7 @@ REGLAS OBLIGATORIAS:
             max_tokens=8192,
         )
         plan2 = _normalize_plan(parse_json_with_repair(raw2), tema)
-        if len(plan2["escenas"]) >= len(plan["escenas"]):
+        if len(plan2["escenas"]) >= len(plan["escenas"]) and sum(len(sc["narracion"].split()) for sc in plan2["escenas"]) >= total_words:
             plan = plan2
     return plan
 

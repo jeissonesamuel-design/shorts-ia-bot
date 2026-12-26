@@ -122,11 +122,24 @@ def gtr(fs, d):  # distorted power chord
     t = np.arange(int(d * SR)) / SR; x = sum(tone(f * (1 + 0.004 * q), d, "saw") for q, f in enumerate(fs))
     x = np.tanh(x * 3.0) * 0.5; return lpf(x, 3000, 1) * np.minimum(1, t * 200) * np.exp(-t * 1.6)
 BRAAMS = []
-# Fallback seguro: si cues.py no define SEC, generar una base musical durante todo el audio.
-SEC = [(0.0, DUR, 1, 0.7)]
-exec(open(CUES).read(), globals())        # cues.py puede reemplazar SEC/PROG/BPM
-for a_, b_, l, g in SEC: section(a_, b_, l, g)
-for t_ in BRAAMS: put(music, t_, braam(PROG[0][0] - 12, 2.0), 0.35)
+# Load optional generated cues defensively. A bad/missing cues file must not
+# prevent the soundtrack from being produced.
+try:
+    exec(compile(open(CUES, encoding="utf-8").read(), CUES, "exec"), globals())
+except Exception as exc:
+    print("WARNING: cues.py inválido; usando música base:", exc)
+
+# Safe defaults also cover older generated files that omit these variables.
+SEC = globals().get("SEC") or [(0.0, DUR, 1, 0.55)]
+BRAAMS = globals().get("BRAAMS") or []
+for a_, b_, l, g in SEC:
+    a_ = max(0.0, min(float(a_), DUR))
+    b_ = max(a_, min(float(b_), DUR))
+    if b_ > a_:
+        section(a_, b_, int(max(0, min(2, l))), float(g))
+for t_ in BRAAMS:
+    if 0 <= float(t_) < DUR:
+        put(music, float(t_), braam(PROG[0][0] - 12, 2.0), 0.35)
 music[-int(1.2 * SR):] *= np.linspace(1, 0, int(1.2 * SR))
 def whoosh(d=0.45, up=True):
     n = int(d * SR); x = noise(n); t = np.arange(n) / n
@@ -206,7 +219,8 @@ def kaching(): x = coin(); n = int(0.05 * SR); c = hpf(noise(n), 2500) * np.exp(
 sfx = np.zeros(N)
 import unicodedata, re as _re
 _nm = lambda s: _re.sub(r"[^a-z0-9]", "", "".join(c for c in unicodedata.normalize("NFD", s.lower()) if unicodedata.category(c) != "Mn"))
-W = json.load(open("work/words_out.json"))
+words_path = "work/words_out.json"
+W = json.load(open(words_path, encoding="utf-8")) if os.path.exists(words_path) else []
 def ws(w, after=0):
     for x in W:
         if x["s"] >= after - 0.01 and _nm(x["w"]).startswith(w): return x["s"]
@@ -218,8 +232,14 @@ def rumble(d): t = np.arange(int(d * SR)) / SR; return lpf(noise(len(t)), 150, 2
 def candy(): n = int(0.06 * SR); t = np.arange(n) / SR; return (np.sin(2 * np.pi * 2400 * t) * 0.6 + hpf(noise(n), 3000) * 0.4) * np.exp(-t * 80)
 def papers(d): n = int(d * SR); t = np.arange(n) / n; return hpf(noise(n), 1500) * (0.4 + 0.6 * np.abs(np.sin(2 * np.pi * 6 * t * d)))
 fr = lambda f: f / 30
-C = sfx_cues()
-for s_, sig, g in C: put(sfx, s_, sig, g)
+try:
+    C = sfx_cues() if callable(globals().get("sfx_cues")) else []
+except Exception as exc:
+    print("WARNING: cues SFX inválidos; sin efectos:", exc)
+    C = []
+for s_, sig, g in C:
+    if sig is not None and 0 <= float(s_) < DUR:
+        put(sfx, float(s_), sig, float(g))
 sfx[-int(0.25 * SR):] *= np.linspace(1, 0, int(0.25 * SR))
 music /= np.abs(music).max() / 0.8; sfx /= max(1e-9, np.abs(sfx).max()) / 0.8
 def wr(path, x):

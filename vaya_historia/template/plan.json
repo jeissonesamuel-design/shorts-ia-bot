@@ -1,7 +1,19 @@
 {
   "narrator": "narr",
-  "sources": { "narr": "dlg/narr.mp3" },
-  "clips": { "n1": ["narr", 0.0, 99] },
-  "plan": [0.1, "n1", 0.6],
+  "sources": {
+    "narr": "dlg/narr.mp3"
+  },
+  "clips": {
+    "n1": [
+      "narr",
+      0.0,
+      999999
+    ]
+  },
+  "plan": [
+    0.1,
+    "n1",
+    0.6
+  ],
   "mouth_groups": {}
 }

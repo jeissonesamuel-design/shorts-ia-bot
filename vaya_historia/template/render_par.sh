@@ -1,9 +1,37 @@
 #!/usr/bin/env bash
-# Full render in N parallel headless browsers (interleaved 150-frame blocks). usage: ./render_par.sh <TOTAL_FRAMES> [procs=2] [width=1080] [height=1920]
-set -e
-T=$1; P=${2:-2}; W=${3:-1080}; H=${4:-1920}; mkdir -p frames
+# Renderiza todos los fotogramas sin dejar huecos. Uso: render_par.sh TOTAL [procesos] [ancho] [alto]
+set -Eeuo pipefail
+T=${1:?Falta TOTAL de fotogramas}
+P=${2:-2}; W=${3:-720}; H=${4:-1280}
+[[ "$T" =~ ^[0-9]+$ ]] && (( T > 0 )) || { echo "TOTAL inválido: $T" >&2; exit 2; }
+(( P > 0 )) || { echo "Número de procesos inválido" >&2; exit 2; }
+mkdir -p frames
+# Elimina restos de ejecuciones anteriores para que FFmpeg no mezcle fotogramas.
+rm -f frames/f*.jpg render_*.log
+pids=()
 for p in $(seq 0 $((P-1))); do
-  R=""; for s in $(seq 0 150 $((T-1))); do e=$((s+149)); [ $e -ge $T ] && e=$((T-1)); [ $(( (s/150) % P )) -eq $p ] && R="$R,$s-$e"; done
-  W=$W H=$H RESUME=1 nohup node render.mjs frames "${R#,}" $W > render_$p.log 2>&1 &
+  spec=""
+  for ((start=p; start<T; start+=P)); do
+    spec+="${spec:+,}${start}"
+  done
+  if [[ -n "$spec" ]]; then
+    W="$W" H="$H" node render.mjs frames "$spec" "$W" >"render_${p}.log" 2>&1 &
+    pids+=("$!")
+  fi
 done
-wait; ls frames | wc -l; tail -qn1 render_*.log
+status=0
+for pid in "${pids[@]}"; do
+  if ! wait "$pid"; then status=1; fi
+done
+if (( status != 0 )); then
+  echo "Uno o más procesos de render fallaron:" >&2
+  for f in render_*.log; do echo "--- $f ---"; tail -80 "$f"; done
+  exit 1
+fi
+count=$(find frames -maxdepth 1 -type f -name 'f*.jpg' | wc -l)
+if (( count != T )); then
+  echo "Render incompleto: se esperaban $T fotogramas y hay $count" >&2
+  for f in render_*.log; do echo "--- $f ---"; tail -40 "$f"; done
+  exit 1
+fi
+echo "Render completo: $count/$T fotogramas"

@@ -46,7 +46,11 @@ jobs:
           test -f "$APP_DIR/web/char3d.js"
           test -f "$APP_DIR/web/engine.js"
           test -f "$APP_DIR/render.mjs"
-          cp -rf vaya_historia/scripts/. "$APP_DIR/scripts/"
+          # Todos los archivos del motor viven ya dentro de template/.
+          # No copiar rutas antiguas vaya_historia/web ni vaya_historia/scripts.
+          test -f "$APP_DIR/scripts/audio.py"
+          test -f "$APP_DIR/scripts/assemble.py"
+          test -f "$APP_DIR/web/main.js"
           cd "$APP_DIR"
           bash setup.sh
           chmod +x render_par.sh finish.sh
@@ -80,9 +84,10 @@ jobs:
         run: |
           cd "$APP_DIR"
           # 720x1280 conserva el formato vertical y reduce el tiempo de render en CPU.
-          ./render_par.sh "$TOTAL" 4 720 1280
           python3 scripts/audio.py cues.py
+          ./render_par.sh "$TOTAL" 2 720 1280
           ./finish.sh "$SLUG"
+          test -s "out/$SLUG.mp4"
 
       - name: Enviar vídeo terminado a Telegram
         env:

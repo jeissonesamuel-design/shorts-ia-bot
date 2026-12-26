@@ -2,7 +2,9 @@ import json, os, re, subprocess, sys, urllib.request, urllib.error
 
 TEMA = sys.argv[1]
 APP_DIR = sys.argv[2]
-API_KEY = os.environ["GEMINI_API_KEY"]
+API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
+if not API_KEY:
+    raise RuntimeError("Falta el secreto GEMINI_API_KEY en GitHub Actions")
 
 def get_models():
     url = "https://generativelanguage.googleapis.com/v1beta/models?key=" + API_KEY
@@ -32,36 +34,36 @@ def get_models():
     print("Modelos candidatos:", candidates[:8])
     return candidates
 
-SYSTEM_PROMPT = """Eres un director técnico de videos cortos 3D para un motor Three.js llamado Vaya Historia.
-Dado un tema, responde ÚNICAMENTE un JSON válido (sin markdown, sin ```) con estas 5 claves exactas:
-- "slug": nombre corto sin espacios ni tildes (ej: "guerra_emu")
-- "narration": guion viral en español de 90 a 120 segundos (190-230 palabras, tono dinámico, sin emojis)
-- "sets_js": código completo para web/sets.js
-- "story_js": código completo para web/story.js
-- "cues_py": código completo para cues.py (solo listas/efectos de sonido básicos compatibles con scripts/audio.py)
+SYSTEM_PROMPT = """Eres guionista y director de un short vertical para el proyecto Vaya Historia.
+Devuelve SOLO JSON válido con estas claves: slug, narration, story_js.
+No devuelvas sets_js ni cues_py.
 
-REGLAS DE HISTORIA Y RETENCIÓN (MUY IMPORTANTES):
-- Escribe historias originales de misterio, secretos, suspenso, giros inesperados, leyendas ficticias, sucesos extraños o dramas humanos; evita explicaciones escolares y comienzos lentos.
-- La PRIMERA frase debe ser un gancho inmediato que despierte una pregunta. Puedes usar estructuras como «Todos en este pueblo...», «En este pueblo había una regla...», «Nadie sabía que...», «Cada noche ocurría lo mismo...», adaptándolas al tema y sin repetir siempre la misma fórmula.
-- En los primeros 5 segundos presenta el misterio o peligro principal; no empieces con saludos, contexto largo ni «hoy te voy a contar».
-- Mantén una pregunta abierta durante la historia, añade una revelación o complicación cada pocas escenas y termina con un giro claro y satisfactorio. El final debe cerrar la historia, no cortar la narración a mitad.
-- Usa español latino natural, frases fáciles de escuchar en voz alta, tensión creciente y detalles visuales que puedan representarse en escenas 3D.
-- Si el usuario no indica tema, inventa una historia nueva con un pueblo, una regla extraña, un secreto colectivo o un personaje misterioso. No repitas el mismo argumento.
-- La narración debe tener entre 190 y 230 palabras y corresponder exactamente a lo que muestran las escenas.
+NARRATION:
+- Español natural, 190 a 230 palabras, pensado para 90-120 segundos.
+- Hook inmediato en la primera frase (ej. «Todos en este pueblo...»), misterio creciente, giros y final contundente.
+- Historia concreta con personajes, lugares y acciones visualizables; no tono escolar.
 
-Reglas técnicas estrictas para sets.js y story.js:
-- Importa Three.js con: import * as THREE from "three";
-- Importa el motor con: import { scene, toon, basic, cam } from "./engine.js";
-- Importa personajes con: import { Char, P } from "./char3d.js";
-- Importa tiempos de palabras con: import { WO } from "./data.js";
-- En story.js exporta una función `export function draw(f)` que reciba el frame `f` (30 fps), llame a `Char.hideAll()` al inicio de cada frame, muestre el escenario correspondiente según el segundo `t = f / 30`, posicione personajes con `c.set(f, { pos, rot, pose, expr })` y mueva `cam.position` + `cam.lookAt(...)`.
-- Las poses disponibles en `P` son: `P.idle()`, `P.handsHead()`, `P.shrug()`, `P.point("R")`, `P.point("L")`, `P.hold()`, `P.cheer()`.
-- Las expresiones válidas en `expr` son: `"neutral"`, `"shock"`, `"worried"`, `"sad"`, `"grin"`, `"laugh"`, `"sly"`.
-- Mantén el código simple, colorido y 100% libre de errores de sintaxis o imports inexistentes. Diseña entre 14 y 20 planos distintos, con personajes 3D articulados en pantalla en cada escena relevante. Usa caminar, correr, giros, cambios de pose, gestos de brazos y expresiones faciales; evita personajes planos o imágenes estáticas. El movimiento debe continuar durante todo el plano y la cámara debe variar entre planos.
-- En sets.js exporta los grupos/escenarios y un helper para ocultarlos/mostrarlos.
-- El diseño de los escenarios DEBE reflejar el tema pedido (no uses historias genéricas ni 1964).
+STORY_JS: debe ser JavaScript ES module válido y COMPATIBLE con el motor que ya existe.
+El archivo web/main.js importa EXACTAMENTE estos nombres desde story.js:
+TOTAL, SHOTS, LIGHTS, shotAt, camAt, dofAt, worldAt, actorsAt, flashAt, lightKey.
+No cambies esos nombres ni la interfaz.
+El archivo web/main.js ya crea los escenarios con buildAll() desde sets.js. No generes ni importes sets.js.
+Los escenarios disponibles son W.bd (habitación), W.sr (calle/pueblo, incluye W.sr.sg), W.fr (feria/sala), W.sd (estadio) y W.hp (hospital). Son grupos Three.js ya construidos.
+Importaciones permitidas:
+import { camFromKeys, idle, blinkAt, walk, easeOut, back, ramp, lerp, clamp01, noise1 } from "./motion.js";
+import { person2, A2, textCard, burst2, exclam, bang, qmark2, zzz, clock } from "./cast5.js";
+import { MOUTH, WO } from "./data.js";
+No importes Char ni P ni funciones que no estén en esos módulos.
+
+Usa como referencia de estructura el story.js existente del proyecto: define FPS=30, F(s), norm(), wf(word, after), TOTAL, LIGHTS, helpers de personaje pp(), fx()/hud(), una lista SHOTS y exporta todas las funciones requeridas. Calcula TOTAL dinámicamente a partir de la última palabra de WO (por ejemplo Math.max(30*80, Math.ceil((WO.at(-1)?.[1] || 90)*30)+180)); no uses una duración fija menor que la narración.
+Cada SHOT debe tener a, b, light, cam (lista de claves K(frame,pos,look,fov)), y actors(f) que devuelva tarjetas/personajes. Para personajes usa person2(config), que devuelve [key, draw], y devuelve objetos con id,pos,key,draw,cw:600,ch:1000,height:2.25,s,ground:0.975. Usa expresiones compatibles con cast5.js: neutral, happy, smile, tired, worried, angry, wow, laugh, sad. Para gestos usa A2.wave, A2.point, A2.hold, A2.cheer, A2.up, A2.down, A2.explain, A2.head, A2.hip.
+Para texto usa textCard() y objetos HUD en cámara, como el story.js original.
+Camina/mueve a los personajes con walk()/idle() o animación matemática continua; cambia poses, expresiones, posiciones y cámaras durante cada plano. Crea 12-16 planos y cubre la narración completa.
+LIGHTS debe incluir al menos night, room, fair, stadium y clinic con propiedades top,hor,sky,ground,hemiI,sunCol,sunI,az,el,fog,tint,shadowSize,exposure,sat.
+shotAt(f) selecciona el plano activo; camAt(f) usa camFromKeys; lightKey(f) devuelve la luz del plano; dofAt(f) devuelve {cInf:0} si no hay desenfoque; flashAt(f) devuelve 0 salvo destellos; worldAt(f,W) muestra el grupo de escenario del plano y oculta los demás cuando sea posible; actorsAt(f) devuelve shotAt(f).actors(f).
+No uses rutas externas, fetch, APIs, assets ni imports adicionales. No uses el motor Char/P de char3d.js: main.js no los consume.
+El escenario debe reflejar la historia, especialmente usa la calle/pueblo para historias de pueblo. Código completo, sin markdown ni comentarios con bloques ```.
 """
-
 MODELS = get_models()
 ACTIVE_MODEL = MODELS[0]
 
@@ -102,55 +104,44 @@ def call_gemini(prompt):
             continue
     raise RuntimeError(f"Ningún modelo respondió bien. Último error: {last_err}")
 
-def _as_text(value, field, allow_list=True):
-    """Normaliza respuestas JSON de Gemini antes de escribir archivos."""
+def as_text(value, field):
     if isinstance(value, str):
         return value
-    if isinstance(value, list) and allow_list:
-        # Gemini a veces devuelve el código como una lista de líneas.
-        if all(isinstance(item, str) for item in value):
-            return "\n".join(value)
-        if field == "narration":
-            return " ".join(str(item) for item in value)
-    raise TypeError(f'El campo "{field}" debe ser texto; llegó {type(value).__name__}.')
+    if isinstance(value, list):
+        # Modelos pueden devolver arrays de líneas; convertirlos sin pasar
+        # una lista directamente a file.write() (el fallo anterior).
+        return "\n".join(str(item) for item in value)
+    if value is None:
+        raise ValueError(f"La respuesta no incluye {field}")
+    return str(value)
 
 def write_files(pkg):
-    if not isinstance(pkg, dict):
-        raise TypeError("Gemini no devolvió un objeto JSON para la historia.")
-
-    required = ("sets_js", "story_js", "narration")
-    missing = [key for key in required if key not in pkg]
+    required = ("slug", "narration", "story_js")
+    missing = [k for k in required if k not in pkg]
     if missing:
-        raise ValueError("Faltan campos en la respuesta de Gemini: " + ", ".join(missing))
-
+        raise ValueError("Faltan campos en la respuesta Gemini: " + ", ".join(missing))
     web_dir = os.path.join(APP_DIR, "web")
     os.makedirs(web_dir, exist_ok=True)
-    files = {
-        os.path.join(web_dir, "sets.js"): _as_text(pkg["sets_js"], "sets_js"),
-        os.path.join(web_dir, "story.js"): _as_text(pkg["story_js"], "story_js"),
-        os.path.join(APP_DIR, "narration.txt"): _as_text(pkg["narration"], "narration"),
-    }
-
-    # cues.py es código Python ejecutado por scripts/audio.py. Si Gemini
-    # devuelve una lista de objetos en vez de código, usamos una banda segura.
-    cues = pkg.get("cues_py", "")
-    if isinstance(cues, list) and all(isinstance(item, str) for item in cues):
-        cues = "\n".join(cues)
-    if not isinstance(cues, str) or not cues.strip():
-        print("Aviso: cues_py no llegó como código; usando música base sin efectos.")
-        cues = "SEC = [(0, DUR, 1, 0.7)]\nBRAAMS = []\ndef sfx_cues():\n    return []\n"
-    files[os.path.join(APP_DIR, "cues.py")] = cues
-
-    for path, content in files.items():
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(content)
-
-    slug_value = pkg.get("slug", "short")
-    if isinstance(slug_value, list):
-        slug_value = "_".join(str(x) for x in slug_value)
-    slug = re.sub(r"[^a-zA-Z0-9_]", "_", str(slug_value))[:40] or "short"
+    # sets.js es parte del motor original y no se regenera: así no se rompe
+    # la interfaz de escenarios Three.js entre ejecuciones.
+    story = as_text(pkg["story_js"], "story_js").strip()
+    if not story:
+        raise ValueError("Gemini devolvió story_js vacío")
+    with open(os.path.join(web_dir, "story.js"), "w", encoding="utf-8") as f:
+        f.write(story + "\n")
+    # El modelo solía devolver cues_py como una lista o código incompatible.
+    # Usamos una partitura segura basada en la duración real de la voz.
+    safe_cues = "# Generado automáticamente; duración leída por audio.py\nSEC = [(0.0, DUR, 1, 0.55)]\nBRAAMS = []\ndef sfx_cues():\n    return []\n"
+    with open(os.path.join(APP_DIR, "cues.py"), "w", encoding="utf-8") as f:
+        f.write(safe_cues)
+    narration = as_text(pkg["narration"], "narration").strip()
+    if len(narration.split()) < 100:
+        raise ValueError("La narración generada es demasiado corta (menos de 100 palabras)")
+    with open(os.path.join(APP_DIR, "narration.txt"), "w", encoding="utf-8") as f:
+        f.write(narration + "\n")
+    slug = re.sub(r"[^a-zA-Z0-9_]", "_", pkg.get("slug", "short"))[:40]
     with open(os.path.join(APP_DIR, "slug.txt"), "w", encoding="utf-8") as f:
-        f.write(slug)
+        f.write(slug or "historia")
 
 def check_syntax():
     for fname in ["web/sets.js", "web/story.js"]:
@@ -167,7 +158,7 @@ write_files(pkg)
 err = check_syntax()
 if err:
     print("Corrigiendo error de sintaxis:", err)
-    fix_prompt = f"{SYSTEM_PROMPT}\n\nEl código anterior dio este error:\n{err}\n\nCorrígelo y devuelve el JSON completo.\nAnterior story.js:\n{pkg['story_js']}\nAnterior sets.js:\n{pkg['sets_js']}"
+    fix_prompt = f"{SYSTEM_PROMPT}\n\nEl código anterior dio este error:\n{err}\n\nCorrige y devuelve el JSON completo con story_js compatible.\nAnterior story.js:\n{pkg['story_js']}"
     pkg = call_gemini(fix_prompt)
     write_files(pkg)
     err2 = check_syntax()
