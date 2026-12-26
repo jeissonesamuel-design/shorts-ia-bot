@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import base64
 import io
-import math
 import os
 import random
 import time
@@ -553,7 +552,7 @@ def render_procedural_twilight_png(
     draw.ellipse([int(width * 0.12), ground_y - 18, width + 320, height + 260], fill=(*hill_lit, 110))
 
     # 6. Pinos low-poly en planos (fondo y laterales para dejar respirar el centro)
-    for i in range(9):
+    for _i in range(9):
         tx = rng.randint(10, width - 10)
         ty = int(height * 0.745) + rng.randint(-12, 26)
         th = rng.randint(210, 340)

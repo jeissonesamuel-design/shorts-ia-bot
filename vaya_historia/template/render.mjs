@@ -21,7 +21,13 @@ const t0 = Date.now(); let n = 0;
 for (const f of frames) {
   const file = path.join(outDir, `f${String(f).padStart(5, "0")}.jpg`);
   if (process.env.RESUME && fs.existsSync(file)) continue;
-  const url = await page.evaluate((f) => { window.renderFrame(f); return document.querySelector("canvas").toDataURL("image/jpeg", 0.95); }, f);
+  let url;
+  try {
+    url = await page.evaluate((fr) => { window.renderFrame(fr); return document.querySelector("canvas").toDataURL("image/jpeg", 0.95); }, f);
+  } catch (err) {
+    console.error(`FAIL frame ${f}:`, err?.message || err);
+    throw err;
+  }
   fs.writeFileSync(file, Buffer.from(url.split(",")[1], "base64"));
   n++;
   if (n % 10 === 0 || n === 1) console.log(`frame ${f} done (${n}/${frames.length}) ${((Date.now() - t0) / n / 1000).toFixed(2)} s/frame`);

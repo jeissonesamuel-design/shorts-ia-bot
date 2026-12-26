@@ -80,18 +80,24 @@ scene.fog = new THREE.Fog("#cfe6f7", 30, 300);
 
 /** light = { top, hor, sky, ground, hemiI, sunCol, sunI, az, el, fog:[near,far], tint, exposure, sat } */
 export let LIGHT = null;
-export const applyLight = (L, focus) => {
-  LIGHT = L;
-  skyMat.uniforms.top.value.set(L.top); skyMat.uniforms.hor.value.set(L.hor);
-  hemi.color.set(L.sky); hemi.groundColor.set(L.ground); hemi.intensity = L.hemiI;
-  sun.color.set(L.sunCol); sun.intensity = L.sunI;
-  const az = (L.az * Math.PI) / 180, el = (L.el * Math.PI) / 180, R = 40;
-  sun.target.position.set(...focus);
-  sun.position.set(focus[0] + R * Math.cos(el) * Math.sin(az), focus[1] + R * Math.sin(el), focus[2] + R * Math.cos(el) * Math.cos(az));
-  const s = L.shadowSize || 12, c = sun.shadow.camera;
+export const applyLight = (L, focus = [0, 1, -1.2]) => {
+  const safeL = L && typeof L === "object" ? L : {};
+  const f = Array.isArray(focus) && focus.length >= 3 ? focus : [0, 1, -1.2];
+  LIGHT = safeL;
+  skyMat.uniforms.top.value.set(safeL.top || "#5aa9ee"); skyMat.uniforms.hor.value.set(safeL.hor || "#cfe6f7");
+  hemi.color.set(safeL.sky || "#ffffff"); hemi.groundColor.set(safeL.ground || "#8a7a6a"); hemi.intensity = safeL.hemiI ?? 1.4;
+  sun.color.set(safeL.sunCol || "#fff4e0"); sun.intensity = safeL.sunI ?? 2.2;
+  const az = ((safeL.az ?? -25) * Math.PI) / 180, el = ((safeL.el ?? 55) * Math.PI) / 180, R = 40;
+  sun.target.position.set(f[0], f[1], f[2]);
+  sun.position.set(f[0] + R * Math.cos(el) * Math.sin(az), f[1] + R * Math.sin(el), f[2] + R * Math.cos(el) * Math.cos(az));
+  const s = safeL.shadowSize || 12, c = sun.shadow.camera;
   c.left = -s; c.right = s; c.top = s; c.bottom = -s; c.near = 1; c.far = 90; c.updateProjectionMatrix();
-  scene.fog.color.set(L.hor); scene.fog.near = L.fog[0]; scene.fog.far = L.fog[1];
-  if (L.lamp) { fill.position.set(...L.lamp.pos); fill.color.set(L.lamp.col); fill.intensity = L.lamp.i; fill.distance = L.lamp.d || 12; } else fill.intensity = 0;
+  const fog = Array.isArray(safeL.fog) && safeL.fog.length >= 2 ? safeL.fog : [30, 120];
+  scene.fog.color.set(safeL.hor || "#cfe6f7"); scene.fog.near = fog[0]; scene.fog.far = fog[1];
+  if (safeL.lamp && Array.isArray(safeL.lamp.pos)) {
+    fill.position.set(safeL.lamp.pos[0], safeL.lamp.pos[1], safeL.lamp.pos[2]);
+    fill.color.set(safeL.lamp.col || "#ffd9a0"); fill.intensity = safeL.lamp.i ?? 0; fill.distance = safeL.lamp.d || 12;
+  } else fill.intensity = 0;
 };
 
 // ---------- cards (flat 2D characters / fx on planes) ----------
@@ -130,6 +136,7 @@ export class Card {
     scene.add(this.root);
   }
   draw(key, fn) {
+    if (typeof fn !== "function") return;
     if (key === this.key) return;
     this.key = key;
     const g = this.g;
@@ -144,15 +151,27 @@ const cards = new Map();
  *  cw, ch, height, shadow, blob, opacity, ground, lean:[rx] } */
 export const syncCards = (specs, camPos) => {
   const seen = new Set();
-  for (const s of specs) {
-    const ck = `${s.id}|${s.cw}|${s.ch}|${s.height}|${s.ground}|${s.res}`;
+  if (!Array.isArray(specs)) specs = [];
+  for (const raw of specs) {
+    if (!raw || typeof raw !== "object") continue;
+    let s = raw;
+    if (Array.isArray(s.draw) && typeof s.draw[1] === "function") {
+      s = { ...s, key: s.key ?? s.draw[0], draw: s.draw[1], cw: s.cw ?? s.draw[2] };
+    }
+    if (typeof s.draw !== "function" || !Array.isArray(s.pos) || s.pos.length < 3 || !s.pos.every(Number.isFinite)) continue;
+    const cw = Number.isFinite(s.cw) && s.cw > 0 ? s.cw : DESIGN_W;
+    const ch = Number.isFinite(s.ch) && s.ch > 0 ? s.ch : DESIGN_H;
+    const height = Number.isFinite(s.height) && s.height > 0 ? s.height : 2.25;
+    const ground = Number.isFinite(s.ground) ? s.ground : 0.975;
+    const res = Number.isFinite(s.res) && s.res > 0 ? s.res : 1.8;
+    const ck = `${s.id ?? "card"}|${cw}|${ch}|${height}|${ground}|${res}`;
     let c = cards.get(ck);
-    if (!c) { c = new Card({ cw: s.cw, ch: s.ch, height: s.height, shadow: s.shadow !== false, blob: s.blob !== false, res: s.res, ground: s.ground }); cards.set(ck, c); }
+    if (!c) { c = new Card({ cw, ch, height, shadow: s.shadow !== false, blob: s.blob !== false, res, ground }); cards.set(ck, c); }
     seen.add(ck);
     c.root.visible = true;
-    c.draw(s.key, s.draw);
-    c.root.position.set(...s.pos);
-    const sc = s.s ?? 1;
+    c.draw(s.key ?? ck, s.draw);
+    c.root.position.set(s.pos[0], s.pos[1], s.pos[2]);
+    const sc = Number.isFinite(s.s) ? s.s : 1;
     c.root.scale.set(sc, sc, sc);
     c.mesh.scale.x = s.flip ? -1 : 1;
     c.root.rotation.set(0, 0, 0);
@@ -161,7 +180,7 @@ export const syncCards = (specs, camPos) => {
     else if (s.yaw !== undefined) c.root.rotation.y = s.yaw;
     else c.root.rotation.y = Math.atan2(camPos.x - s.pos[0], camPos.z - s.pos[2]);
     if (c.blob) { c.blob.visible = s.blob !== false; c.blob.rotation.z = -c.root.rotation.y; }
-    c.mat.color.set(s.tint || (LIGHT ? LIGHT.tint : "#ffffff"));
+    c.mat.color.set(s.tint || (LIGHT && LIGHT.tint) || "#ffffff");
   }
   for (const [id, c] of cards) if (!seen.has(id)) c.root.visible = false;
 };

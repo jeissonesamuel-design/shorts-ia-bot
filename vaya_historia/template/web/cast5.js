@@ -121,7 +121,8 @@ const drawPerson = (p, c) => {
   const S = B.S, Wa = B.Wa, tx = cx + facing * 6;
   const shoulder = (side) => [tx + side * (S - 14), shY + 18];
   const armPts = (side, A) => { const s0 = shoulder(side), dx = side; return [s0, [s0[0] + dx * A[0], s0[1] + A[1]], [s0[0] + dx * A[2], s0[1] + A[3]]]; };
-  const armL = c.cuffed ? A2.cuffed : c.armL || A2.down, armR = c.cuffed ? A2.cuffed : c.armR || A2.down;
+  const normArm = (v) => (Array.isArray(v) && v.length === 4 && v.every(Number.isFinite) ? v : typeof v === "string" && A2[v] ? A2[v] : A2.down);
+  const armL = c.cuffed ? A2.cuffed : normArm(c.armL), armR = c.cuffed ? A2.cuffed : normArm(c.armR);
   const arms = [{ side: -1, A: armL, front: c.cuffed || (c.frontL ?? true), prop: c.propL }, { side: 1, A: armR, front: c.cuffed || (c.frontR ?? true), prop: c.propR }];
   const armW = c.build === "big" ? 42 : c.build === "woman" ? 30 : 36;
   const hand = (h, side) => { p.ell(h[0], h[1], 19, 18, skin, 4.5); p.ell(h[0] - side * 13, h[1] - 8, 8, 10, skin, 4); if (c.tattoo === "hand") { p.stroke([[h[0] - 8, h[1] - 4], [h[0] + 8, h[1] + 4]], 2.5, "#3a4a7a"); p.stroke([[h[0] + 8, h[1] - 4], [h[0] - 8, h[1] + 4]], 2.5, "#3a4a7a"); } };
@@ -144,8 +145,9 @@ const drawPerson = (p, c) => {
   p.gradFill(tp, tc, shade(tc, 0.72), rad(-130), 0.3);
   p.clip(tp, () => clothes(p, c, tx, top, bot, S, Wa, skin, tc));
   p.poly(tp, null, 6);
-  if (c.skirt) { const y0 = hipY - 6; p.poly([[tx - Wa - 4, y0], [tx + Wa + 4, y0], [tx + Wa + 30, y0 + (legs === "sit" ? 70 : 120)], [tx - Wa - 30, y0 + (legs === "sit" ? 70 : 120)]], c.skirt, 5); if (c.top === "cheer") for (let i = -3; i <= 3; i++) p.stroke([[tx + i * 24, y0 + 8], [tx + i * 30, y0 + 112]], 3, shade(c.skirt, 0.7)); }
-  if (c.tag) { p.poly([[tx + 26, top + 70], [tx + 74, top + 70], [tx + 74, top + 104], [tx + 26, top + 104]], c.tag, 3.5); p.stroke([[tx + 34, top + 86], [tx + 66, top + 86]], 3, "rgba(0,0,0,0.45)"); }
+  const skirtC = c.skirt ? toHex(c.skirt, "#3a3d48") : null;
+  if (skirtC) { const y0 = hipY - 6; p.poly([[tx - Wa - 4, y0], [tx + Wa + 4, y0], [tx + Wa + 30, y0 + (legs === "sit" ? 70 : 120)], [tx - Wa - 30, y0 + (legs === "sit" ? 70 : 120)]], skirtC, 5); if (c.top === "cheer") for (let i = -3; i <= 3; i++) p.stroke([[tx + i * 24, y0 + 8], [tx + i * 30, y0 + 112]], 3, shade(skirtC, 0.7)); }
+  if (c.tag) { const tagC = toHex(c.tag, "#f2c13a"); p.poly([[tx + 26, top + 70], [tx + 74, top + 70], [tx + 74, top + 104], [tx + 26, top + 104]], tagC, 3.5); p.stroke([[tx + 34, top + 86], [tx + 66, top + 86]], 3, "rgba(0,0,0,0.45)"); }
   // neck + head
   const neckTop = top - 20, hc = [tx + facing * 8, neckTop - 84 * B.head];
   p.poly([[tx - 22, top + 6], [tx + 22, top + 6], [tx + 20, neckTop - 10], [tx - 20, neckTop - 10]], shade(skin, 0.86), 4.5);
@@ -166,16 +168,16 @@ const clothes = (p, c, tx, top, bot, S, Wa, skin, tc) => {
       const sc = c.shirtCol || "#fff";
       p.poly([[tx - 34, top - 4], [tx + 34, top - 4], [tx, top + H * 0.5]], sc, 3);
       for (const s of [-1, 1]) p.poly([[tx + s * 34, top - 4], [tx + s * 8, top + H * 0.52], [tx + s * 54, top + H * 0.3], [tx + s * 44, top + 26]], shade(tc, c.top === "tux" ? 0.6 : 0.8), 3.5);
-      if (c.tie) p.poly([[tx - 8, top + 10], [tx + 8, top + 10], [tx + 12, top + H * 0.44], [tx, top + H * 0.52], [tx - 12, top + H * 0.44]], c.tie, 3);
-      if (c.bowtie) { const y = top + 14; p.poly([[tx, y], [tx - 26, y - 13], [tx - 26, y + 13]], c.bowtie, 3); p.poly([[tx, y], [tx + 26, y - 13], [tx + 26, y + 13]], c.bowtie, 3); p.ell(tx, y, 7, 7, shade(c.bowtie, 0.8), 2.5); }
+      if (c.tie) { const tieC = toHex(c.tie, "#2f3f6a"); p.poly([[tx - 8, top + 10], [tx + 8, top + 10], [tx + 12, top + H * 0.44], [tx, top + H * 0.52], [tx - 12, top + H * 0.44]], tieC, 3); }
+      if (c.bowtie) { const bowC = toHex(c.bowtie, "#b5302a"); const y = top + 14; p.poly([[tx, y], [tx - 26, y - 13], [tx - 26, y + 13]], bowC, 3); p.poly([[tx, y], [tx + 26, y - 13], [tx + 26, y + 13]], bowC, 3); p.ell(tx, y, 7, 7, shade(bowC, 0.8), 2.5); }
       for (let i = 0; i < 2; i++) p.dot(tx + 4, top + H * (0.62 + i * 0.16), 6, shade(tc, 0.5));
-      if (c.top === "tux" && c.topCol !== "#1d1b22") p.poly([[tx - 64, top + H * 0.3], [tx - 40, top + H * 0.3], [tx - 40, top + H * 0.36], [tx - 64, top + H * 0.36]], "#ffffff", 2);
+      if (c.top === "tux" && tc !== "#1d1b22") p.poly([[tx - 64, top + H * 0.3], [tx - 40, top + H * 0.3], [tx - 40, top + H * 0.36], [tx - 64, top + H * 0.36]], "#ffffff", 2);
       break;
     }
     case "shirt": {
       p.stroke([[tx, top + 30], [tx, bot]], 3, shade(tc, 0.8));
       for (let i = 0; i < 4; i++) p.dot(tx + 6, top + 50 + i * 55, 4.5, shade(tc, 0.7));
-      if (c.tie) p.poly([[tx - 9, top + 8], [tx + 9, top + 8], [tx + 14, top + H * 0.55], [tx + 2, top + H * 0.64], [tx - 10, top + H * 0.55]], c.tie, 3);
+      if (c.tie) { const tieC = toHex(c.tie, "#2f3f6a"); p.poly([[tx - 9, top + 8], [tx + 9, top + 8], [tx + 14, top + H * 0.55], [tx + 2, top + H * 0.64], [tx - 10, top + H * 0.55]], tieC, 3); }
       for (const s of [-1, 1]) p.poly([[tx + s * 8, top - 6], [tx + s * 40, top - 6], [tx + s * 30, top + 26]], shade(tc, 0.9), 3);
       if (c.holster) for (const s of [-1, 1]) { p.band([[tx + s * (S - 30), top + 4], [tx + s * (Wa - 18), top + H * 0.62]], "#5a3420", 11, 2.5); }
       if (c.holster) p.poly([[tx + Wa - 44, top + H * 0.5], [tx + Wa - 6, top + H * 0.5], [tx + Wa - 10, top + H * 0.8], [tx + Wa - 40, top + H * 0.8]], "#4a2a18", 3);
@@ -183,8 +185,8 @@ const clothes = (p, c, tx, top, bot, S, Wa, skin, tc) => {
       break;
     }
     case "sweater": {
-      p.poly([[tx - 30, top - 4], [tx + 30, top - 4], [tx, top + 52]], c.shirtCol, 3);
-      if (c.tie) p.poly([[tx - 7, top + 6], [tx + 7, top + 6], [tx + 6, top + 50], [tx - 6, top + 50]], c.tie, 2.5);
+      p.poly([[tx - 30, top - 4], [tx + 30, top - 4], [tx, top + 52]], toHex(c.shirtCol, "#ffffff"), 3);
+      if (c.tie) p.poly([[tx - 7, top + 6], [tx + 7, top + 6], [tx + 6, top + 50], [tx - 6, top + 50]], toHex(c.tie, "#2f3f6a"), 2.5);
       for (let y = top + 70; y < bot; y += 22) p.stroke([[tx - Wa - 10, y], [tx + Wa + 10, y + 4]], 2, shade(tc, 0.88));
       p.stroke([[tx - Wa, bot - 14], [tx + Wa, bot - 14]], 14, shade(tc, 0.8));
       break;
@@ -223,10 +225,11 @@ const clothes = (p, c, tx, top, bot, S, Wa, skin, tc) => {
       break;
     }
     case "cheer": {
+      const chC = toHex(c.shirtCol, "#f2c13a");
       p.poly([[tx - S - 10, top + H * 0.42], [tx + S + 10, top + H * 0.42], [tx + S + 10, bot + 10], [tx - S - 10, bot + 10]], skin, 3);
-      p.poly([[tx - 26, top - 4], [tx, top + 40], [tx + 26, top - 4]], c.shirtCol, 3);
-      p.stroke([[tx - S, top + H * 0.38], [tx + S, top + H * 0.38]], 12, c.shirtCol);
-      p.g.fillStyle = c.shirtCol; p.g.font = "bold 46px 'DejaVu Sans', sans-serif"; p.g.textAlign = "center"; p.g.textBaseline = "middle"; p.g.fillText("W", tx, top + H * 0.2);
+      p.poly([[tx - 26, top - 4], [tx, top + 40], [tx + 26, top - 4]], chC, 3);
+      p.stroke([[tx - S, top + H * 0.38], [tx + S, top + H * 0.38]], 12, chC);
+      p.g.fillStyle = chC; p.g.font = "bold 46px 'DejaVu Sans', sans-serif"; p.g.textAlign = "center"; p.g.textBaseline = "middle"; p.g.fillText("W", tx, top + H * 0.2);
       break;
     }
     case "swat": {
@@ -258,13 +261,16 @@ const drawHead = (p, c, hx, hy, k, skin, facing) => {
   const a = 76 * k, b = 90 * k, jaw = c.jaw || "normal", F = FX[c.expr || "neutral"] || FX.neutral;
   const fx = facing * a * 0.2, look = (c.look || 0) + facing * 0.4;
   const hp = jaw === "square" ? sq(hx, hy, a * 1.04, b, 2.3, 3.4, 64, 0.08) : jaw === "long" ? sq(hx, hy, a * 0.92, b * 1.06, 2.2, 2.4, 64, 0.22) : jaw === "round" ? sq(hx, hy, a * 1.02, b * 0.97, 2.2, 2.2) : sq(hx, hy, a, b, 2.2, 2.7, 64, 0.12);
-  const hair = c.hair || { style: "short", col: "#3a2a22" };
+  const hair = typeof c.hair === "string"
+    ? { style: c.hair, col: "#3a2a22" }
+    : { style: c.hair?.style || "short", col: toHex(c.hair?.col, "#3a2a22") };
   // hair behind the head (long / ponytail / bob)
   if (hair.style === "long") p.poly([[hx - a * 1.12, hy - b * 0.3], [hx + a * 1.12, hy - b * 0.3], [hx + a * 1.2, hy + b * 1.25], [hx - a * 1.2, hy + b * 1.25]].map((q, i) => q), hair.col, 5);
   if (hair.style === "bob") p.ell(hx, hy + b * 0.1, a * 1.18, b * 1.0, hair.col, 5);
   if (hair.style === "ponytail") { p.ell(hx - facing * a * 0.9 + a * 0.6, hy - b * 0.6, a * 0.42, b * 0.75, hair.col, 5, 0, 360); }
   // ears
-  for (const s of [-1, 1]) { const ex = hx + s * a * (0.98 - 0.2 * s * facing) + fx * 0.3; p.ell(ex, hy + b * 0.08, a * 0.2, b * 0.22, c.hat === "balaclava" ? (c.hatCol || "#1c1c22") : shade(skin, 0.95), 4.5); p.arc(ex, hy + b * 0.08, a * 0.09, b * 0.11, s > 0 ? -70 : 110, s > 0 ? 70 : 250, 3, shade(skin, 0.75)); if (c.earring && s === 1) p.ell(ex + s * 4, hy + b * 0.3, 6, 6, null, 3.5, 0, 360); }
+  const earCol = c.hat === "balaclava" ? toHex(c.hatCol, "#1c1c22") : shade(skin, 0.95);
+  for (const s of [-1, 1]) { const ex = hx + s * a * (0.98 - 0.2 * s * facing) + fx * 0.3; p.ell(ex, hy + b * 0.08, a * 0.2, b * 0.22, earCol, 4.5); p.arc(ex, hy + b * 0.08, a * 0.09, b * 0.11, s > 0 ? -70 : 110, s > 0 ? 70 : 250, 3, shade(skin, 0.75)); if (c.earring && s === 1) p.ell(ex + s * 4, hy + b * 0.3, 6, 6, null, 3.5, 0, 360); }
   p.shadedFill(hp, skin, shade(skin, 0.88), rad(-120), a, 0.4);
   p.poly(hp, null, 6);
   const masked = c.hat === "balaclava", mk = toHex(c.hatCol, "#1c1c22");
@@ -385,12 +391,13 @@ export const chicken = (ph = 0, expr = "happy") => [`CH|${Math.round(ph * 16) % 
 
 // --------------------------------------------------------------------------------------------------- fx & graphics
 export const textCard = (txt, { size = 120, col = "#ffffff", stroke = INK, sw = 16, font = "bold", bg = null, w = 600, h = 300 } = {}) => {
-  const W = Math.min(1500, Math.max(w, Math.round(size * 0.66 * [...txt].length + (bg ? 140 : 60))));
-  return [`TX|${txt}|${size}|${col}|${bg}|${W}`, (p) => {
+  const s = String(txt ?? "");
+  const W = Math.min(1500, Math.max(w, Math.round(size * 0.66 * [...s].length + (bg ? 140 : 60))));
+  return [`TX|${s}|${size}|${col}|${bg}|${W}`, (p) => {
     const g = p.g; g.font = `${font} ${size}px 'DejaVu Sans', sans-serif`; g.textAlign = "center"; g.textBaseline = "middle";
-    while (g.measureText(txt).width > W - (bg ? 110 : 40) && size > 12) { size -= 2; g.font = `${font} ${size}px 'DejaVu Sans', sans-serif`; }
-    if (bg) { const m = g.measureText(txt).width; p.poly([[W / 2 - m / 2 - 40, h / 2 - size * 0.75], [W / 2 + m / 2 + 40, h / 2 - size * 0.75], [W / 2 + m / 2 + 40, h / 2 + size * 0.75], [W / 2 - m / 2 - 40, h / 2 + size * 0.75]], bg, 10); }
-    g.lineJoin = "round"; g.strokeStyle = stroke; g.lineWidth = sw; g.strokeText(txt, W / 2, h / 2); g.fillStyle = col; g.fillText(txt, W / 2, h / 2);
+    while (g.measureText(s).width > W - (bg ? 110 : 40) && size > 12) { size -= 2; g.font = `${font} ${size}px 'DejaVu Sans', sans-serif`; }
+    if (bg) { const m = g.measureText(s).width; p.poly([[W / 2 - m / 2 - 40, h / 2 - size * 0.75], [W / 2 + m / 2 + 40, h / 2 - size * 0.75], [W / 2 + m / 2 + 40, h / 2 + size * 0.75], [W / 2 - m / 2 - 40, h / 2 + size * 0.75]], bg, 10); }
+    g.lineJoin = "round"; g.strokeStyle = stroke; g.lineWidth = sw; g.strokeText(s, W / 2, h / 2); g.fillStyle = col; g.fillText(s, W / 2, h / 2);
   }, W];
 };
 export const envelope = (open = 0, label = true) => [`EN|${Math.round(open * 10)}|${label}`, (p) => {
@@ -424,7 +431,7 @@ export const cuffsFx = () => ["CF", (p) => { p.ell(100, 160, 60, 50, null, 22); 
 export const qmark2 = () => ["QM2", (p) => { const g = p.g; g.font = "bold 240px 'DejaVu Sans', sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.lineWidth = 18; g.strokeStyle = INK; g.strokeText("?", 150, 160); g.fillStyle = "#ffffff"; g.fillText("?", 150, 160); }];
 export const exclam = () => ["EX2", (p) => { const g = p.g; g.font = "bold 240px 'DejaVu Sans', sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.lineWidth = 18; g.strokeStyle = INK; g.strokeText("!", 150, 160); g.fillStyle = "#ffd23a"; g.fillText("!", 150, 160); }];
 export const zzz = () => ["ZZ", (p) => { const g = p.g; g.font = "bold 90px 'DejaVu Sans', sans-serif"; g.lineWidth = 10; g.strokeStyle = INK; g.fillStyle = "#ffffff"; [["Z", 80, 220], ["Z", 150, 150], ["Z", 220, 80]].forEach(([t, x, y]) => { g.strokeText(t, x, y); g.fillText(t, x, y); }); }];
-export const speech = (txt, w = 600, h = 300) => [`SB|${txt}`, (p) => {
+export const speech = (txt, w = 600, h = 300) => { const s = String(txt ?? ""); return [`SB|${s}`, (p) => {
   p.poly([...ellP(300, 130, 270, 110, 0, 360, 48)], "#ffffff", 9); p.poly([[200, 220], [150, 290], [260, 228]], "#ffffff", 0); p.stroke([[200, 230], [150, 290], [262, 232]], 9);
-  const g = p.g; g.fillStyle = INK; g.font = "bold 64px 'DejaVu Sans', sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(txt, 300, 132);
-}];
+  const g = p.g; g.fillStyle = INK; g.font = "bold 64px 'DejaVu Sans', sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(s, 300, 132);
+}]; };

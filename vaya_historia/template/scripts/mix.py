@@ -13,13 +13,13 @@ def grms(x, blk=0.4):
 v, mu, sf = (load(p) for p in sys.argv[1:4])
 ref = load(sys.argv[4]) if len(sys.argv) > 4 else None  # optional: lock the music gain from a reference stem
 L = len(v); mu = np.pad(mu, (0, max(0, L - len(mu))))[:L]; sf = np.pad(sf, (0, max(0, L - len(sf))))[:L]
-rv, pv = grms(v), np.abs(v).max()
+rv, pv = grms(v), max(np.abs(v).max(), 1e-9)
 gm = 0.075 * rv / grms(mu)   # music ~ -20 dB under the voice: audible but never covering it (user feedback)
 gs = 0.28 * rv / grms(sf)
 if np.abs(sf).max() * gs > 0.45 * pv: gs = 0.45 * pv / np.abs(sf).max()
 m, s = mu * gm, sf * gs
-db = lambda a, b: 20 * np.log10(a / b)
-print(f"voice gated RMS {20*np.log10(rv):.1f} dBFS, peak {20*np.log10(pv):.1f} dBFS")
+db = lambda a, b: 20 * np.log10(max(a, 1e-12) / max(b, 1e-12))
+print(f"voice gated RMS {20*np.log10(max(rv, 1e-12)):.1f} dBFS, peak {20*np.log10(pv):.1f} dBFS")
 print(f"music vs voice: {db(grms(m), rv):+.1f} dB (target about -20)")
 print(f"sfx   vs voice: {db(grms(s), rv):+.1f} dB (target about -11), sfx peak / voice peak = {np.abs(s).max()/pv:.2f}")
 mix = v + m + s

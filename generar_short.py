@@ -703,7 +703,7 @@ def main() -> None:
 
         try:
             for i, (sc, img_path, (wav_path, dur, words)) in enumerate(
-                zip(escenas, image_paths, scene_audio_info), start=1
+                zip(escenas, image_paths, scene_audio_info, strict=False), start=1
             ):
                 html_str = build_scene_html(
                     scene=sc,

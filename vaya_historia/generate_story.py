@@ -56,8 +56,12 @@ import { MOUTH, WO } from "./data.js";
 No importes Char ni P ni funciones que no estén en esos módulos.
 
 Usa como referencia de estructura el story.js existente del proyecto: define FPS=30, F(s), norm(), wf(word, after), TOTAL, LIGHTS, helpers de personaje pp(), fx()/hud(), una lista SHOTS y exporta todas las funciones requeridas. Calcula TOTAL dinámicamente a partir de la última palabra de WO (por ejemplo Math.max(30*80, Math.ceil((WO.at(-1)?.[1] || 90)*30)+180)); no uses una duración fija menor que la narración.
-Cada SHOT debe tener a, b, light, cam (lista de claves K(frame,pos,look,fov)), y actors(f) que devuelva tarjetas/personajes. Para personajes usa person2(config), que devuelve [key, draw], y devuelve objetos con id,pos,key,draw,cw:600,ch:1000,height:2.25,s,ground:0.975. Los valores válidos de build son "normal", "big", "slim", "woman". TODOS los colores (skin, topCol, shirtCol, pants, shoes, hatCol, hair.col, beardCol) deben ser strings hexadecimales "#rrggbb" (o SKINS.light/tan/olive/brown/dark/pale), NUNCA números como 0xffccaa ni objetos. Usa expresiones compatibles con cast5.js: neutral, happy, smile, tired, worried, angry, wow, laugh, sad. Para gestos usa A2.wave, A2.point, A2.hold, A2.cheer, A2.up, A2.down, A2.explain, A2.head, A2.hip.
-Para texto usa textCard() y objetos HUD en cámara, como el story.js original.
+Cada SHOT debe tener a, b, light, cam (lista de claves K(frame,pos,look,fov)), y actors(f) que devuelva tarjetas/personajes.
+IMPORTANTE: person2(config), textCard(txt, opts), burst2(), exclam(), bang(), qmark2(), zzz(), clock() devuelven una TUPLA [key, drawFn, width?].
+Desestructura SIEMPRE const [key, draw] = person2(config) y devuelve { id, pos: [x,y,z], key, draw, cw: 600, ch: 1000, height: 2.25, s: 0.85, ground: 0.975 }.
+NUNCA pongas draw: textCard(...) ni draw: person2(...) sin extraer [0] y [1], y NUNCA devuelvas draw undefined.
+Los valores válidos de build son "normal", "big", "slim", "woman". TODOS los colores (skin, topCol, shirtCol, pants, shoes, hatCol, hair.col, beardCol) deben ser strings hexadecimales "#rrggbb" (o SKINS.light/tan/olive/brown/dark/pale), NUNCA números como 0xffccaa ni objetos. Usa expresiones compatibles con cast5.js: neutral, happy, smile, tired, worried, angry, wow, laugh, sad. Para gestos usa A2.wave, A2.point, A2.hold, A2.cheer, A2.up, A2.down, A2.explain, A2.head, A2.hip.
+Para texto usa textCard(String(txt), opts) y objetos HUD en cámara, como el story.js original.
 Camina/mueve a los personajes con walk()/idle() o animación matemática continua; cambia poses, expresiones, posiciones y cámaras durante cada plano. Crea 12-16 planos y cubre la narración completa.
 LIGHTS debe incluir al menos night, room, fair, stadium y clinic con propiedades top,hor,sky,ground,hemiI,sunCol,sunI,az,el,fog,tint,shadowSize,exposure,sat.
 shotAt(f) selecciona el plano activo; camAt(f) usa camFromKeys; lightKey(f) devuelve la luz del plano; dofAt(f) devuelve {cInf:0} si no hay desenfoque; flashAt(f) devuelve 0 salvo destellos; worldAt(f,W) muestra el grupo de escenario del plano y oculta los demás cuando sea posible; actorsAt(f) devuelve shotAt(f).actors(f).
@@ -97,7 +101,7 @@ def call_gemini(prompt):
             last_err = f"{model} HTTP {e.code}: {err_body[:300]}"
             if e.code in (404, 429, 500, 503):
                 continue
-            raise RuntimeError(last_err)
+            raise RuntimeError(last_err) from e
         except Exception as e:
             print(f"Saltando {model} ({e})")
             last_err = f"{model}: {e}"
@@ -149,6 +153,60 @@ def check_syntax():
         res = subprocess.run(["node", "--check", path], capture_output=True, text=True)
         if res.returncode != 0:
             return f"Error en {fname}: {res.stderr}"
+    story_url = "file://" + os.path.abspath(os.path.join(APP_DIR, "web/story.js"))
+    smoke = r"""
+const url = process.argv[1];
+const mod = await import(url);
+const req = ["TOTAL","SHOTS","LIGHTS","shotAt","camAt","dofAt","worldAt","actorsAt","flashAt","lightKey"];
+for (const k of req) {
+  if (!(k in mod)) throw new Error("Falta export requerido en story.js: " + k);
+}
+if (!Array.isArray(mod.SHOTS) || mod.SHOTS.length === 0) throw new Error("SHOTS vacío o no es array");
+if (!mod.LIGHTS || typeof mod.LIGHTS !== "object" || !Object.keys(mod.LIGHTS).length) throw new Error("LIGHTS vacío");
+const noop = () => {};
+const mockG = new Proxy({
+  measureText: (s) => ({ width: String(s || "").length * 20 }),
+  createLinearGradient: () => ({ addColorStop: noop }),
+  createRadialGradient: () => ({ addColorStop: noop }),
+}, { get: (t, p) => (p in t ? t[p] : noop), set: () => true });
+const mockPen = new Proxy({ g: mockG, rot: null, clip: (_pts, fn) => { if (typeof fn === "function") fn(); } }, { get: (t, p) => (p in t ? t[p] : noop), set: () => true });
+const mockW = {
+  bd: { visible: true, mG: { rotation: { z: 0 } }, hG: { rotation: { z: 0 } } },
+  sr: { visible: true, sg: { visible: true } },
+  fr: { visible: true }, sd: { visible: true }, hp: { visible: true },
+};
+const frames = new Set([0, 1, Math.max(0, Math.floor((mod.TOTAL || 60) / 2))]);
+for (const s of mod.SHOTS) {
+  if (Number.isFinite(s?.a)) frames.add(Math.max(0, Math.floor(s.a)));
+  if (Number.isFinite(s?.a) && Number.isFinite(s?.b)) frames.add(Math.max(0, Math.floor((s.a + s.b) / 2)));
+}
+for (const f of frames) {
+  mod.shotAt(f);
+  const lk = mod.lightKey(f);
+  if (!mod.LIGHTS[lk]) throw new Error(`lightKey(${f}) = ${lk} no existe en LIGHTS`);
+  const c = mod.camAt(f);
+  if (!c || !Array.isArray(c.pos) || c.pos.length < 3 || !Array.isArray(c.look) || c.look.length < 3) {
+    throw new Error(`camAt(${f}) inválido`);
+  }
+  mod.dofAt(f);
+  mod.flashAt(f);
+  mod.worldAt(f, mockW);
+  const actors = mod.actorsAt(f);
+  if (!Array.isArray(actors)) throw new Error(`actorsAt(${f}) no devolvió array`);
+  for (const a of actors) {
+    if (!a || typeof a !== "object") continue;
+    const fn = typeof a.draw === "function" ? a.draw : (Array.isArray(a.draw) ? a.draw[1] : null);
+    if (typeof fn !== "function") throw new Error(`Actor ${a.id} en frame ${f} no tiene draw función`);
+    if (!Array.isArray(a.pos) || a.pos.length < 3) throw new Error(`Actor ${a.id} en frame ${f} sin pos válida`);
+    fn(mockPen, mockG);
+  }
+}
+console.log("STORY SMOKE OK", mod.SHOTS.length, "shots,", frames.size, "frames");
+"""
+    res = subprocess.run(["node", "--input-type=module", "-e", smoke, story_url], capture_output=True, text=True)
+    if res.returncode != 0:
+        return f"Error en validación runtime de story.js:\n{res.stderr or res.stdout}"
+    print(res.stdout.strip())
     return None
 
 prompt = f"{SYSTEM_PROMPT}\n\nTema del video: {TEMA}"
@@ -157,7 +215,7 @@ write_files(pkg)
 
 err = check_syntax()
 if err:
-    print("Corrigiendo error de sintaxis:", err)
+    print("Corrigiendo error de sintaxis/runtime:", err)
     fix_prompt = f"{SYSTEM_PROMPT}\n\nEl código anterior dio este error:\n{err}\n\nCorrige y devuelve el JSON completo con story_js compatible.\nAnterior story.js:\n{pkg['story_js']}"
     pkg = call_gemini(fix_prompt)
     write_files(pkg)

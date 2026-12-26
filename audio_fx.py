@@ -29,7 +29,7 @@ def _write_stereo_wav(path: Path, left: List[float], right: List[float]) -> None
     path.parent.mkdir(parents=True, exist_ok=True)
     frames = bytearray(len(left) * 4)
     pack = struct.pack_into
-    for i, (lv, rv) in enumerate(zip(left, right)):
+    for i, (lv, rv) in enumerate(zip(left, right, strict=False)):
         pack("<hh", frames, i * 4, _clamp16(lv), _clamp16(rv))
     with wave.open(str(path), "wb") as wf:
         wf.setnchannels(2)

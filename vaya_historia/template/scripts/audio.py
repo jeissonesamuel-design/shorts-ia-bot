@@ -25,7 +25,6 @@ def lpf(x, fc, passes=2):  # fast one-pole via cumulative filter (scipy-free) us
     from numpy.lib.stride_tricks import sliding_window_view  # noqa
     a = np.exp(-2 * np.pi * fc / SR)
     for _ in range(passes):
-        y = np.empty_like(x); s = 0.0
         # vectorized by blocks with exponential kernel convolution
         k = int(min(len(x), max(64, 6 * SR / (2 * np.pi * fc))))
         ker = (1 - a) * a ** np.arange(k)
@@ -241,7 +240,7 @@ for s_, sig, g in C:
     if sig is not None and 0 <= float(s_) < DUR:
         put(sfx, float(s_), sig, float(g))
 sfx[-int(0.25 * SR):] *= np.linspace(1, 0, int(0.25 * SR))
-music /= np.abs(music).max() / 0.8; sfx /= max(1e-9, np.abs(sfx).max()) / 0.8
+music /= max(1e-9, np.abs(music).max()) / 0.8; sfx /= max(1e-9, np.abs(sfx).max()) / 0.8
 def wr(path, x):
     x = np.clip(x, -1, 1); w = wave.open(path, "wb"); w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR); w.writeframes((x * 32767).astype(np.int16).tobytes()); w.close()
 wr("audio/music.wav", music); wr("audio/sfx.wav", sfx); print("ok", DUR, len(C))

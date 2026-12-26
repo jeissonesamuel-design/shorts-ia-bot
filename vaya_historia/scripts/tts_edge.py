@@ -63,7 +63,7 @@ async def synth(name: str, text: str, voice: str = "es-MX-JorgeNeural", rate: st
             weights = [max(len(clean_word(t)), 1) for t in toks]
             total_w = sum(weights)
             cursor = start_s
-            for tok, wt in zip(toks, weights):
+            for tok, wt in zip(toks, weights, strict=False):
                 w_dur = dur_s * (wt / total_w)
                 words.append({
                     "raw": tok,

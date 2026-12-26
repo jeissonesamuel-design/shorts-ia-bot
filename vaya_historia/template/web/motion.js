@@ -8,7 +8,7 @@ export const easeOut = (x) => 1 - (1 - clamp01(x)) ** 3;
 export const easeIn = (x) => clamp01(x) ** 3;
 export const back = (x, s = 1.70158) => { const u = clamp01(x) - 1; return 1 + u * u * ((s + 1) * u + s); };
 export const spring = (x, k = 4) => { const u = Math.max(0, x); return 1 - Math.exp(-k * u) * Math.cos(2.4 * Math.PI * u); };
-export const ramp = (f, a, b) => clamp01((f - a) / (b - a));
+export const ramp = (f, a, b) => (b === a ? (f >= b ? 1 : 0) : clamp01((f - a) / (b - a)));
 export const hash = (n) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
 export const noise1 = (t, seed = 0) => {
   const i = Math.floor(t), fr = t - i, u = fr * fr * (3 - 2 * fr);
@@ -24,27 +24,36 @@ const catmull = (p0, p1, p2, p3, t) => p1.map((_, i) => {
 /** keys: [{f, pos, look, fov, roll, dur?, ease?, via?:[[x,y,z]...]}]; the move INTO key i runs over keys[i].dur frames ending at keys[i].f
  *  (default: the whole gap). Holds creep. */
 export const camFromKeys = (keys, f, { creep = 0.035, kicks = [] } = {}) => {
+  if (!Array.isArray(keys) || keys.length === 0) return { pos: [0, 1.5, 2.2], look: [0, 1.2, -1.2], fov: 40, roll: 0 };
   let i = 0;
   while (i < keys.length - 1 && f >= keys[i + 1].f) i++;
-  const A = keys[i], B = keys[Math.min(i + 1, keys.length - 1)];
-  let pos = A.pos, look = A.look, fov = A.fov ?? 40, roll = A.roll ?? 0;
+  const A = keys[i] || {}, B = keys[Math.min(i + 1, keys.length - 1)] || A;
+  const aPos = Array.isArray(A.pos) && A.pos.length >= 3 ? A.pos : [0, 1.5, 2.2];
+  const aLook = Array.isArray(A.look) && A.look.length >= 3 ? A.look : [0, 1.2, -1.2];
+  let pos = aPos, look = aLook, fov = A.fov ?? 40, roll = A.roll ?? 0;
   if (B !== A) {
-    const dur = B.dur ?? B.f - A.f, s = B.f - dur;
+    const bPos = Array.isArray(B.pos) && B.pos.length >= 3 ? B.pos : aPos;
+    const bLook = Array.isArray(B.look) && B.look.length >= 3 ? B.look : aLook;
+    const dur = B.dur ?? (B.f - A.f), s = B.f - dur;
     const ez = B.ease === "out" ? easeOut : B.ease === "in" ? easeIn : B.ease === "lin" ? clamp01 : glide;
-    const t = ez((f - s) / dur);
-    if (B.via) {
-      const pts = [A.pos, ...B.via, B.pos], n = pts.length - 1, x = t * n, k = Math.min(n - 1, Math.floor(x));
+    const t = dur > 0 ? ez((f - s) / dur) : (f >= B.f ? 1 : 0);
+    if (Array.isArray(B.via) && B.via.length > 0) {
+      const pts = [aPos, ...B.via, bPos], n = pts.length - 1, x = t * n, k = Math.min(n - 1, Math.floor(x));
       pos = catmull(pts[Math.max(0, k - 1)], pts[k], pts[k + 1], pts[Math.min(n, k + 2)], x - k);
-    } else pos = lerp3(A.pos, B.pos, t);
-    look = lerp3(A.look, B.look, t); fov = lerp(A.fov ?? 40, B.fov ?? 40, t); roll = lerp(A.roll ?? 0, B.roll ?? 0, t);
+    } else pos = lerp3(aPos, bPos, t);
+    look = lerp3(aLook, bLook, t); fov = lerp(A.fov ?? 40, B.fov ?? 40, t); roll = lerp(A.roll ?? 0, B.roll ?? 0, t);
   }
   // creep: slow push along the view axis + a breathing drift, so nothing is ever static
   const dir = [look[0] - pos[0], look[1] - pos[1], look[2] - pos[2]], L = Math.hypot(...dir) || 1;
-  const c = creep * (f - keys[0].f) / 30;
+  const f0 = Number.isFinite(keys[0]?.f) ? keys[0].f : 0;
+  const c = creep * (f - f0) / 30;
   pos = [pos[0] + (dir[0] / L) * c + 0.012 * noise1(f / 40, 1), pos[1] + 0.01 * noise1(f / 45, 2), pos[2] + (dir[2] / L) * c + 0.012 * noise1(f / 50, 3)];
-  for (const k of kicks) {
-    const u = (f - k.f) / 7;
-    if (u >= 0 && u < 1) { const a = k.a * (1 - u) * Math.sin(u * Math.PI * 3); pos = [pos[0] + a * 0.03, pos[1] + a * 0.05, pos[2]]; roll += a * 1.2; }
+  if (Array.isArray(kicks)) {
+    for (const k of kicks) {
+      if (!k || !Number.isFinite(k.f)) continue;
+      const u = (f - k.f) / 7;
+      if (u >= 0 && u < 1) { const a = (k.a || 0) * (1 - u) * Math.sin(u * Math.PI * 3); pos = [pos[0] + a * 0.03, pos[1] + a * 0.05, pos[2]]; roll += a * 1.2; }
+    }
   }
   return { pos, look, fov, roll };
 };
