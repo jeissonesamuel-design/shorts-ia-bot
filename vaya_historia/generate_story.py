@@ -102,18 +102,53 @@ def call_gemini(prompt):
             continue
     raise RuntimeError(f"Ningún modelo respondió bien. Último error: {last_err}")
 
+def _as_text(value, field, allow_list=True):
+    """Normaliza respuestas JSON de Gemini antes de escribir archivos."""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, list) and allow_list:
+        # Gemini a veces devuelve el código como una lista de líneas.
+        if all(isinstance(item, str) for item in value):
+            return "\n".join(value)
+        if field == "narration":
+            return " ".join(str(item) for item in value)
+    raise TypeError(f'El campo "{field}" debe ser texto; llegó {type(value).__name__}.')
+
 def write_files(pkg):
+    if not isinstance(pkg, dict):
+        raise TypeError("Gemini no devolvió un objeto JSON para la historia.")
+
+    required = ("sets_js", "story_js", "narration")
+    missing = [key for key in required if key not in pkg]
+    if missing:
+        raise ValueError("Faltan campos en la respuesta de Gemini: " + ", ".join(missing))
+
     web_dir = os.path.join(APP_DIR, "web")
     os.makedirs(web_dir, exist_ok=True)
-    with open(os.path.join(web_dir, "sets.js"), "w", encoding="utf-8") as f:
-        f.write(pkg["sets_js"])
-    with open(os.path.join(web_dir, "story.js"), "w", encoding="utf-8") as f:
-        f.write(pkg["story_js"])
-    with open(os.path.join(APP_DIR, "cues.py"), "w", encoding="utf-8") as f:
-        f.write(pkg["cues_py"])
-    with open(os.path.join(APP_DIR, "narration.txt"), "w", encoding="utf-8") as f:
-        f.write(pkg["narration"])
-    slug = re.sub(r"[^a-zA-Z0-9_]", "_", pkg.get("slug", "short"))[:40]
+    files = {
+        os.path.join(web_dir, "sets.js"): _as_text(pkg["sets_js"], "sets_js"),
+        os.path.join(web_dir, "story.js"): _as_text(pkg["story_js"], "story_js"),
+        os.path.join(APP_DIR, "narration.txt"): _as_text(pkg["narration"], "narration"),
+    }
+
+    # cues.py es código Python ejecutado por scripts/audio.py. Si Gemini
+    # devuelve una lista de objetos en vez de código, usamos una banda segura.
+    cues = pkg.get("cues_py", "")
+    if isinstance(cues, list) and all(isinstance(item, str) for item in cues):
+        cues = "\n".join(cues)
+    if not isinstance(cues, str) or not cues.strip():
+        print("Aviso: cues_py no llegó como código; usando música base sin efectos.")
+        cues = "SEC = [(0, DUR, 1, 0.7)]\nBRAAMS = []\ndef sfx_cues():\n    return []\n"
+    files[os.path.join(APP_DIR, "cues.py")] = cues
+
+    for path, content in files.items():
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(content)
+
+    slug_value = pkg.get("slug", "short")
+    if isinstance(slug_value, list):
+        slug_value = "_".join(str(x) for x in slug_value)
+    slug = re.sub(r"[^a-zA-Z0-9_]", "_", str(slug_value))[:40] or "short"
     with open(os.path.join(APP_DIR, "slug.txt"), "w", encoding="utf-8") as f:
         f.write(slug)
 
