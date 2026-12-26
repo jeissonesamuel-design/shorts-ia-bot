@@ -122,7 +122,9 @@ def gtr(fs, d):  # distorted power chord
     t = np.arange(int(d * SR)) / SR; x = sum(tone(f * (1 + 0.004 * q), d, "saw") for q, f in enumerate(fs))
     x = np.tanh(x * 3.0) * 0.5; return lpf(x, 3000, 1) * np.minimum(1, t * 200) * np.exp(-t * 1.6)
 BRAAMS = []
-exec(open(CUES).read(), globals())        # may override PROG / BPM (then recompute beat & bar there)
+# Fallback seguro: si cues.py no define SEC, generar una base musical durante todo el audio.
+SEC = [(0.0, DUR, 1, 0.7)]
+exec(open(CUES).read(), globals())        # cues.py puede reemplazar SEC/PROG/BPM
 for a_, b_, l, g in SEC: section(a_, b_, l, g)
 for t_ in BRAAMS: put(music, t_, braam(PROG[0][0] - 12, 2.0), 0.35)
 music[-int(1.2 * SR):] *= np.linspace(1, 0, int(1.2 * SR))
