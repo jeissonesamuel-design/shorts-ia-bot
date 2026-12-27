@@ -71,24 +71,31 @@ def procesar_actualizacion(data):
         tema = partes[1].strip() if len(partes) > 1 else ""
 
         if comando == "/start":
-            enviar_mensaje(chat_id, "🎬 ¡Vamos a crear una historia animada! Estoy eligiendo una idea con gancho y preparando el vídeo. Puede tardar bastante porque priorizamos calidad.")
-            ok, detalle = disparar_github_action(chat_id, "", "auto", False)
+            enviar_mensaje(chat_id, "🎬 ¡Vamos a crear un short 3D estilo «En este pueblo…»! Con personajes articulados, pueblo 3D, voz neuronal, música de misterio y subtítulos karaoke palabra por palabra.")
+            ok, detalle = disparar_github_action(chat_id, "", "En este pueblo 3D articulado", False)
             if ok:
-                enviar_mensaje(chat_id, "🚀 ¡Producción iniciada! Te enviaré el MP4 por aquí cuando esté terminado. También puedes mandarme el tema de otra historia.")
+                enviar_mensaje(chat_id, "🚀 ¡Producción iniciada! Te enviaré el MP4 con título y hashtags apenas termine. También puedes escribir `/pueblo tu idea` o cualquier tema directo.")
             else:
                 enviar_mensaje(chat_id, f"❌ No pude iniciar la producción: {detalle}")
-        elif comando in ("/short", "/clay", "/subir"):
-            estilo = "clay" if comando == "/clay" else ("low_poly" if comando == "/short" else "auto")
+        elif comando in ("/pueblo", "/short", "/clay", "/subir"):
+            if comando == "/pueblo":
+                estilo = "En este pueblo 3D articulado"
+            elif comando == "/clay":
+                estilo = "clay"
+            elif comando == "/short":
+                estilo = "low_poly"
+            else:
+                estilo = "En este pueblo 3D articulado"
             subir_yt = (comando == "/subir")
             ok, detalle = disparar_github_action(chat_id, tema, estilo, subir_yt)
             if ok:
-                enviar_mensaje(chat_id, f"🚀 Producción iniciada. Tema: {tema or 'historia sorpresa'}")
+                enviar_mensaje(chat_id, f"🚀 Producción 3D iniciada ({estilo}). Tema: {tema or 'historia sorpresa de pueblo'}")
             else:
                 enviar_mensaje(chat_id, f"❌ No pude iniciar la producción: {detalle}")
         elif not comando.startswith("/"):
-            ok, detalle = disparar_github_action(chat_id, texto, "auto", False)
+            ok, detalle = disparar_github_action(chat_id, texto, "En este pueblo 3D articulado", False)
             if ok:
-                enviar_mensaje(chat_id, f"🎥 ¡Recibido! Voy a crear una historia animada sobre: {texto}. Te enviaré el vídeo al terminar.")
+                enviar_mensaje(chat_id, f"🎥 ¡Recibido! Voy a crear una historia 3D estilo «En este pueblo…» sobre: {texto}. Te enviaré el vídeo al terminar.")
             else:
                 enviar_mensaje(chat_id, f"❌ No pude iniciar la producción: {detalle}")
     except Exception as exc:

@@ -15,7 +15,7 @@ on:
       estilo:
         description: "Estilo visual"
         required: false
-        default: "3D cartoon cinematográfico con personajes articulados"
+        default: "En este pueblo 3D articulado"
         type: string
       subir_yt:
         description: "Subir tambien a YouTube (true/false)"
@@ -30,12 +30,12 @@ concurrency:
 jobs:
   build_short:
     runs-on: ubuntu-latest
-    timeout-minutes: 360
+    timeout-minutes: 180
     steps:
       - name: Clonar repositorio
         uses: actions/checkout@v4
 
-      - name: Instalar herramientas de render 3D
+      - name: Instalar herramientas de render 3D y subtítulos
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ffmpeg fonts-noto-core fonts-liberation fonts-dejavu-core
@@ -45,52 +45,60 @@ jobs:
           APP_DIR="vaya_historia/template"
           test -f "$APP_DIR/web/char3d.js"
           test -f "$APP_DIR/web/engine.js"
+          test -f "$APP_DIR/web/sets.js"
           test -f "$APP_DIR/render.mjs"
           # Copiar tts_edge.py porque vive en vaya_historia/scripts/, fuera de template/.
           test -f "vaya_historia/scripts/tts_edge.py"
           cp -f "vaya_historia/scripts/tts_edge.py" "$APP_DIR/scripts/tts_edge.py"
           test -f "$APP_DIR/scripts/audio.py"
           test -f "$APP_DIR/scripts/assemble.py"
-          test -f "$APP_DIR/scripts/tts_edge.py"
+          test -f "$APP_DIR/scripts/make_subtitles.py"
           test -f "$APP_DIR/web/main.js"
           cd "$APP_DIR"
           bash setup.sh
           chmod +x render_par.sh finish.sh
           echo "APP_DIR=$GITHUB_WORKSPACE/$APP_DIR" >> "$GITHUB_ENV"
 
-      - name: Generar historia y escenas 3D articuladas
+      - name: Generar historia y escenas 3D (multi-IA 100% gratis)
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
-          python3 vaya_historia/generate_story.py "${{ inputs.tema }}" "$APP_DIR"
+          python3 vaya_historia/generate_story.py "${{ inputs.tema }}" "$APP_DIR" "${{ inputs.estilo }}"
 
-      - name: Generar narración y sincronización labial
+      - name: Generar narración, marcas de tiempo y sincronización
         run: |
           cd "$APP_DIR"
           NARR=$(cat narration.txt)
           SLUG=$(cat slug.txt)
           echo "SLUG=$SLUG" >> "$GITHUB_ENV"
-          python3 scripts/tts_edge.py narr "$NARR" narr "+5%"
+          python3 scripts/tts_edge.py narr "$NARR" narr "+6%"
           python3 scripts/assemble.py plan.json > assemble.log
           cat assemble.log
           TOTAL=$(grep -oP 'TOTAL =\s*\K\d+' assemble.log | tail -n1)
           if [ -z "$TOTAL" ]; then echo "No se pudo calcular la duración del audio"; exit 1; fi
           DUR_SEC=$((TOTAL / 30))
-          if [ "$DUR_SEC" -lt 45 ] || [ "$DUR_SEC" -gt 150 ]; then
-            echo "Duración de narración fuera del rango permitido (45-150s): ${DUR_SEC}s"
+          if [ "$DUR_SEC" -lt 35 ] || [ "$DUR_SEC" -gt 155 ]; then
+            echo "Duración de narración fuera del rango permitido (35-155s): ${DUR_SEC}s"
             exit 1
           fi
-          if [ "$DUR_SEC" -lt 80 ] || [ "$DUR_SEC" -gt 130 ]; then
-            echo "::warning::Duración de narración (${DUR_SEC}s) fuera del objetivo ideal (80-130s); continuando."
+          if [ "$DUR_SEC" -lt 55 ] || [ "$DUR_SEC" -gt 115 ]; then
+            echo "::warning::Duración de narración (${DUR_SEC}s) fuera del objetivo viral (55-115s); continuando."
           fi
           echo "TOTAL=$TOTAL" >> "$GITHUB_ENV"
 
-      - name: Renderizar personajes y escenarios 3D
+      - name: Renderizar personajes 3D, música/SFX y subtítulos karaoke
         run: |
           cd "$APP_DIR"
-          # 720x1280 conserva el formato vertical y reduce el tiempo de render en CPU.
           python3 scripts/audio.py cues.py
-          ./render_par.sh "$TOTAL" 2 720 1280
+          WORKERS=$(nproc 2>/dev/null || echo 2)
+          if [ "$WORKERS" -gt 4 ]; then WORKERS=4; fi
+          echo "Usando $WORKERS procesos de render Chromium/SwiftShader"
+          ./render_par.sh "$TOTAL" "$WORKERS" 720 1280
           ./finish.sh "$SLUG"
           test -s "out/$SLUG.mp4"
 
@@ -100,18 +108,37 @@ jobs:
           CHAT_ID: ${{ inputs.chat_id }}
         run: |
           test -s "$APP_DIR/out/$SLUG.mp4"
+          CAPTION=$(python3 - "$APP_DIR/metadata.json" "${{ inputs.tema }}" <<'PY'
+          import json, sys
+          meta_path, tema = sys.argv[1], sys.argv[2]
+          try:
+              m = json.load(open(meta_path, encoding="utf-8"))
+              tags = " ".join("#" + h for h in (m.get("hashtags") or [])[:5])
+              parts = [
+                  f"🎬 {m.get('title') or tema or 'En este pueblo…'}",
+                  m.get("description", ""),
+                  tags,
+              ]
+              text = "\n\n".join(p for p in parts if p).strip()
+          except Exception:
+              text = f"🎬 Historia 3D terminada: {tema or 'En este pueblo…'}"
+          print(text[:1000])
+          PY
+          )
           curl --fail-with-body -sS -X POST "https://api.telegram.org/bot${BOT_TOKEN}/sendVideo" \
             -F "chat_id=${CHAT_ID}" \
             -F "supports_streaming=true" \
-            -F "caption=🎬 Historia 3D terminada: ${{ inputs.tema }}" \
+            -F "caption=${CAPTION}" \
             -F "video=@$APP_DIR/out/$SLUG.mp4"
 
-      - name: Guardar vídeo como artefacto
+      - name: Guardar vídeo y metadata como artefacto
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: video-3d-${{ github.run_number }}
-          path: ${{ github.workspace }}/vaya_historia/template/out/*.mp4
+          path: |
+            ${{ github.workspace }}/vaya_historia/template/out/*.mp4
+            ${{ github.workspace }}/vaya_historia/template/metadata.json
           retention-days: 7
           if-no-files-found: ignore
 

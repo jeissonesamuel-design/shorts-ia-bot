@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { renderer, scene, camera, applyLight, syncCards, render } from "./engine.js";
 import { buildAll } from "./sets.js";
+import { Char } from "./char3d.js";
 import { TOTAL, SHOTS, LIGHTS, shotAt, camAt, dofAt, worldAt, actorsAt, flashAt, lightKey } from "./story.js";
 const LFOCUS = {};
 
@@ -16,6 +17,7 @@ window.renderFrame = (f) => {
   const lk = typeof lightKey === "function" ? lightKey(f) : s.light;
   const L = (LIGHTS && LIGHTS[lk]) || (LIGHTS && Object.values(LIGHTS)[0]) || DEFAULT_LIGHT;
   applyLight(L, s.focus || [0, 1, -1.2]);
+  if (typeof Char?.hideAll === "function") Char.hideAll();
   if (typeof worldAt === "function") worldAt(f, W);
   const c = (typeof camAt === "function" ? camAt(f) : null) || {};
   const pos = Array.isArray(c.pos) && c.pos.length >= 3 && c.pos.every(Number.isFinite) ? c.pos : [0, 1.5, 2.2];

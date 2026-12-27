@@ -123,10 +123,32 @@ def gtr(fs, d):  # distorted power chord
 BRAAMS = []
 # Load optional generated cues defensively. A bad/missing cues file must not
 # prevent the soundtrack from being produced.
+MOOD = "mystery"
 try:
     exec(compile(open(CUES, encoding="utf-8").read(), CUES, "exec"), globals())
 except Exception as exc:
     print("WARNING: cues.py inválido; usando música base:", exc)
+
+MOOD = str(globals().get("MOOD") or "mystery").lower()
+if "MOOD_APPLIED" not in globals():
+    if MOOD == "mystery":
+        BPM = int(globals().get("BPM", 92))
+        PROG = [(50, [57, 62, 65]), (46, [58, 62, 65]), (43, [55, 58, 62]), (45, [57, 61, 64])]  # Dm Bb Gm A
+    elif MOOD == "suspense":
+        BPM = int(globals().get("BPM", 84))
+        PROG = [(48, [55, 60, 63]), (44, [56, 60, 63]), (41, [53, 56, 60]), (43, [55, 59, 62])]  # Cm Ab Fm G
+    elif MOOD == "epic":
+        BPM = int(globals().get("BPM", 112))
+        PROG = [(45, [57, 60, 64]), (43, [55, 59, 62]), (41, [53, 57, 60]), (40, [52, 56, 59])]  # Am G F E
+    beat = 60 / BPM
+    bar = 4 * beat
+
+def pad_drone(fs, d):
+    t = np.arange(int(d * SR)) / SR
+    x = sum(tone(f * (1 + 0.004 * k), d, "tri") for k, f in enumerate(fs)) / max(1, len(fs))
+    x = lpf(x, 650, 2)
+    e = np.minimum(1, t / 0.35) * np.minimum(1, (d - t) / 0.45)
+    return x * e
 
 # Safe defaults also cover older generated files that omit these variables.
 SEC = globals().get("SEC") or [(0.0, DUR, 1, 0.55)]
@@ -136,9 +158,18 @@ for a_, b_, l, g in SEC:
     b_ = max(a_, min(float(b_), DUR))
     if b_ > a_:
         section(a_, b_, int(max(0, min(2, l))), float(g))
+        if MOOD in ("mystery", "suspense"):
+            t = a_
+            b_idx = 0
+            while t < b_ - 0.5:
+                _, ch = PROG[b_idx % len(PROG)]
+                d = min(bar, b_ - t)
+                put(music, t, pad_drone([NOTE(n - 12) for n in ch], d), (0.18 if l == 0 else 0.28) * float(g))
+                t += bar
+                b_idx += 1
 for t_ in BRAAMS:
     if 0 <= float(t_) < DUR:
-        put(music, float(t_), braam(PROG[0][0] - 12, 2.0), 0.35)
+        put(music, float(t_), braam(PROG[0][0] - 12, 2.0), 0.38)
 music[-int(1.2 * SR):] *= np.linspace(1, 0, int(1.2 * SR))
 def whoosh(d=0.45, up=True):
     n = int(d * SR); x = noise(n); t = np.arange(n) / n
