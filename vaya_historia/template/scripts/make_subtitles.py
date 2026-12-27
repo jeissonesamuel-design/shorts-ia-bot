@@ -101,16 +101,18 @@ def chunk_words(words: list[dict], max_words: int = 4, max_chars: int = 24) -> l
 
 
 def build_ass(words: list[dict], width: int, height: int) -> str:
-    # Scale comfortably for both 720x1280 and 1080x1920 vertical videos.
+    import os
+    style_mode = os.environ.get("SUBTITLE_STYLE", "word").strip().lower()
     scale = width / 720.0
-    font_size = max(32, int(round(52 * scale)))
-    outline = max(3, int(round(5 * scale)))
-    shadow = max(1, int(round(3 * scale)))
-    # Lower third safe zone (above TikTok / Shorts / Reels buttons & captions).
-    margin_v = int(round(235 * (height / 1280.0)))
-    margin_lr = int(round(48 * scale))
 
-    header = f"""[Script Info]
+    if style_mode == "chunk":
+        # Optional legacy lower-third karaoke chunk mode
+        font_size = max(32, int(round(52 * scale)))
+        outline = max(3, int(round(5 * scale)))
+        shadow = max(1, int(round(3 * scale)))
+        margin_v = int(round(235 * (height / 1280.0)))
+        margin_lr = int(round(48 * scale))
+        header = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: {width}
 PlayResY: {height}
@@ -124,25 +126,61 @@ Style: Default,DejaVu Sans,{font_size},&H00FFFFFF,&H004CC8F6,&H00120E18,&H800000
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
+        lines = []
+        for ch in chunk_words(words):
+            chunk_end = ch[-1]["e"]
+            for active_idx, active_w in enumerate(ch):
+                start_t = active_w["s"]
+                end_t = ch[active_idx + 1]["s"] if active_idx + 1 < len(ch) else chunk_end + 0.08
+                if end_t <= start_t:
+                    end_t = start_t + 0.08
+                parts = []
+                for j, w in enumerate(ch):
+                    txt = esc_ass(w["disp"].upper())
+                    if j == active_idx:
+                        parts.append(r"{\c&H004CC8F6&\fscx108\fscy108}" + txt + r"{\c&H00FFFFFF&\fscx100\fscy100}")
+                    else:
+                        parts.append(txt)
+                lines.append(f"Dialogue: 0,{ass_time(start_t)},{ass_time(end_t)},Default,,0,0,0,,{' '.join(parts)}")
+        return header + "\n".join(lines) + "\n"
+
+    # Default: Viral TikTok "En este pueblo..." word-by-word centered captions
+    # Bold white rounded sans text with thick black outline & soft drop shadow,
+    # centered right in the middle of the frame (matching reference screenshot).
+    font_size = max(48, int(round(82 * scale)))
+    outline = max(5, int(round(7 * scale)))
+    shadow = max(2, int(round(3 * scale)))
+    margin_lr = int(round(40 * scale))
+
+    header = f"""[Script Info]
+ScriptType: v4.00+
+PlayResX: {width}
+PlayResY: {height}
+WrapStyle: 0
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Default,DejaVu Sans,{font_size},&H00FFFFFF,&H00FFFFFF,&H0008080C,&H80000000,-1,0,0,0,100,100,0,0,1,{outline},{shadow},5,{margin_lr},{margin_lr},0,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+"""
     lines = []
-    # Highlight active spoken word in bright golden amber (&H004CC8F6 in BGR)
-    # with subtle pop scale so it reads like viral TikTok storytelling captions.
-    for ch in chunk_words(words):
-        chunk_end = ch[-1]["e"]
-        for active_idx, active_w in enumerate(ch):
-            start_t = active_w["s"]
-            end_t = ch[active_idx + 1]["s"] if active_idx + 1 < len(ch) else chunk_end + 0.08
-            if end_t <= start_t:
-                end_t = start_t + 0.08
-            parts = []
-            for j, w in enumerate(ch):
-                txt = esc_ass(w["disp"].upper())
-                if j == active_idx:
-                    parts.append(r"{\c&H004CC8F6&\fscx108\fscy108}" + txt + r"{\c&H00FFFFFF&\fscx100\fscy100}")
-                else:
-                    parts.append(txt)
-            line_text = " ".join(parts)
-            lines.append(f"Dialogue: 0,{ass_time(start_t)},{ass_time(end_t)},Default,,0,0,0,,{line_text}")
+    for i, w in enumerate(words):
+        start_t = w["s"]
+        next_s = words[i + 1]["s"] if i + 1 < len(words) else w["e"] + 0.14
+        end_t = min(next_s, w["e"] + 0.18) if i + 1 < len(words) else w["e"] + 0.18
+        if end_t <= start_t:
+            end_t = start_t + 0.08
+        # Keep clean natural lowercase word (strip trailing lone commas/semicolons for punchy look)
+        raw_disp = w["disp"].strip().lower()
+        txt = esc_ass(re.sub(r"[,;:]+$", "", raw_disp))
+        if not txt:
+            continue
+        # Subtle snappy pop scale-in (112% -> 100% over 75ms)
+        anim = r"{\fscx114\fscy114\t(0,75,\fscx100\fscy100)}"
+        lines.append(f"Dialogue: 0,{ass_time(start_t)},{ass_time(end_t)},Default,,0,0,0,,{anim}{txt}")
     return header + "\n".join(lines) + "\n"
 
 

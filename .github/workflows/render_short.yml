@@ -15,7 +15,7 @@ on:
       estilo:
         description: "Estilo visual"
         required: false
-        default: "En este pueblo 3D articulado"
+        default: "En este pueblo Roblox R6 3D"
         type: string
       subir_yt:
         description: "Subir tambien a YouTube (true/false)"

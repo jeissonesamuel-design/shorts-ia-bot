@@ -27,6 +27,24 @@ export const toon = (color = "#ffffff", map = null, extra = {}) => {
   if (!m) { m = new THREE.MeshToonMaterial({ color, map, gradientMap: grad, ...extra }); mcache.set(k, m); }
   return m;
 };
+const rcache = new Map();
+/** Clean matte-plastic 3D material for pastel Roblox R6 style (soft shadows, vivid colors). */
+export const rbx = (color = "#ffffff", map = null, extra = {}) => {
+  const k = "r|" + color + "|" + (map ? map.uuid : "") + "|" + JSON.stringify(extra);
+  let m = rcache.get(k);
+  if (!m) {
+    m = new THREE.MeshStandardMaterial({
+      color,
+      map,
+      roughness: extra.roughness ?? 0.78,
+      metalness: extra.metalness ?? 0.02,
+      flatShading: extra.flatShading ?? false,
+      ...extra,
+    });
+    rcache.set(k, m);
+  }
+  return m;
+};
 export const basic = (color, extra = {}) => new THREE.MeshBasicMaterial({ color, ...extra });
 
 // world-space texel density: tile = metres per texture repeat
@@ -292,20 +310,23 @@ export const render = (post) => {
   sky.position.copy(camera.position);
   gradeMat.uniforms.cN.value = dofMat.uniforms.cN.value = camera.near;
   gradeMat.uniforms.cF.value = dofMat.uniforms.cF.value = camera.far;
+  const useInk = post.ink !== false;
+  const dof = (post.cInf || 0) > 0.5;
   // colour
   renderer.setRenderTarget(rtColor); renderer.setClearColor("#000000", 1); renderer.clear(); renderer.render(scene, camera);
-  // normals + depth (world only; cards as alpha-0 masks)
-  const fog = scene.fog; scene.fog = null; renderer.shadowMap.autoUpdate = false;
-  toNormal();
-  renderer.setRenderTarget(rtNorm); renderer.setClearColor(new THREE.Color(0.5, 0.5, 1), 1); renderer.clear(); renderer.render(scene, camera);
-  fromNormal();
-  scene.fog = fog; renderer.shadowMap.autoUpdate = true;
+  // normals + depth (only needed when comic ink outlines are enabled)
+  if (useInk) {
+    const fog = scene.fog; scene.fog = null; renderer.shadowMap.autoUpdate = false;
+    toNormal();
+    renderer.setRenderTarget(rtNorm); renderer.setClearColor(new THREE.Color(0.5, 0.5, 1), 1); renderer.clear(); renderer.render(scene, camera);
+    fromNormal();
+    scene.fog = fog; renderer.shadowMap.autoUpdate = true;
+  }
   // ink + grade
   const u = gradeMat.uniforms;
   u.flash.value = post.flash || 0; u.exposure.value = post.exposure ?? 1; u.sat.value = post.sat ?? 1.12; u.vig.value = post.vig ?? 0.22;
-  u.inkOn.value = post.ink === false ? 0 : 1;
+  u.inkOn.value = useInk ? 1 : 0;
   u.lift.value.set(post.lift || "#000000"); u.gain.value.set(post.gain || "#ffffff");
-  const dof = (post.cInf || 0) > 0.5;
   fsq.material = gradeMat;
   renderer.setRenderTarget(dof ? rtGrade : null); renderer.render(fsScene, fsCam);
   if (dof) {

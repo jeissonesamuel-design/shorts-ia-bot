@@ -1,6 +1,6 @@
 // Sets for "¿Qué pasa si no duermes 11 días?": bedroom 1964 (x=0), night street (x=100), science fair (x=200), stadium (x=300), hospital (x=400)
 import * as THREE from "three";
-import { scene, toon, add, tbox, cyl, basic } from "./engine.js";
+import { scene, toon, rbx, add, tbox, cyl, basic } from "./engine.js";
 import * as T from "./paint2.js";
 import { ctex } from "./paint2.js";
 
@@ -91,68 +91,250 @@ const buildHospital = () => {
   return { g, X };
 };
 
+const makeSkyscraperTex = (key, baseCol, winCol, borderCol, cols = 4, rows = 12) =>
+  ctex(key, 256, 512, (c) => {
+    c.fillStyle = baseCol;
+    c.fillRect(0, 0, 256, 512);
+    const padX = 24, padY = 26;
+    const cellW = (256 - padX * 2) / cols;
+    const cellH = (512 - padY * 2) / rows;
+    const ww = cellW * 0.62, wh = cellH * 0.62;
+    for (let r = 0; r < rows; r++) {
+      for (let q = 0; q < cols; q++) {
+        const x = padX + q * cellW + (cellW - ww) * 0.5;
+        const y = padY + r * cellH + (cellH - wh) * 0.5;
+        c.fillStyle = borderCol;
+        c.fillRect(x - 3, y - 3, ww + 6, wh + 6);
+        c.fillStyle = winCol;
+        c.fillRect(x, y, ww, wh);
+      }
+    }
+  });
+
+const makeGableRoofGeo = (width, depth, height) => {
+  const shape = new THREE.Shape();
+  shape.moveTo(-width / 2, 0);
+  shape.lineTo(0, height);
+  shape.lineTo(width / 2, 0);
+  shape.closePath();
+  const geo = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false });
+  geo.translate(0, 0, -depth / 2);
+  geo.computeVertexNormals();
+  return geo;
+};
+
+const makeCar = (bodyCol, roofCol = "#eef4fb") => {
+  const car = new THREE.Group();
+  const m = (col, extra = {}) => rbx(col, null, { roughness: 0.62, ...extra });
+  tbox(car, 1.35, 0.48, 2.35, m(bodyCol), 0, 0.22, 0);
+  tbox(car, 1.18, 0.44, 1.25, m(bodyCol), 0, 0.68, -0.08);
+  tbox(car, 1.1, 0.3, 1.29, m("#c7e4f8", { roughness: 0.25 }), 0, 0.74, -0.08);
+  tbox(car, 1.22, 0.08, 1.3, m(roofCol), 0, 1.1, -0.08);
+  for (const wx of [-0.66, 0.66]) {
+    for (const wz of [-0.72, 0.72]) {
+      add(car, new THREE.CylinderGeometry(0.24, 0.24, 0.16, 12), rbx("#262830"), wx, 0.24, wz, { rz: Math.PI / 2 });
+    }
+  }
+  return car;
+};
+
 const buildTown = () => {
   const X = 1000, g = group(X);
-  // Wide cobblestone plaza and main street kept well inside the 1000 m gap.
-  tbox(g, 90, 0.1, 90, toon("#454856"), 0, -0.1, -12, 2);
-  tbox(g, 90, 0.08, 22, toon("#707382"), 0, 0, -14, 2);
-  // Road lane & crosswalk markings
-  tbox(g, 90, 0.02, 7.5, toon("#2b2d38"), 0, 0, -0.5, 2);
-  for (let i = -8; i <= 8; i++) tbox(g, 1.8, 0.015, 0.18, basic("#f2df9e"), i * 4.2, 0.02, -0.5);
-  for (let i = 0; i < 6; i++) tbox(g, 0.45, 0.015, 6.2, basic("#e8e4da"), -1.8 + i * 0.72, 0.022, -0.5);
+  const M = (col, extra = {}) => rbx(col, null, extra);
 
-  // Stylized colorful houses lining both sides of the town square
-  const housePalette = [
-    ["#e6c38e", "#8f3c32"],
-    ["#b7d3e3", "#364d63"],
-    ["#e8a898", "#5f3644"],
-    ["#c8d8a8", "#3f5d42"],
-    ["#dfd0f0", "#4b3863"],
-    ["#f0d8a0", "#7c4c28"],
+  // Outer pastel ground plane (well inside 1000m gap)
+  tbox(g, 160, 0.2, 160, M("#b9c4cf", { roughness: 0.92 }), 0, -0.2, -32, 1, { cast: false });
+
+  // Central straight asphalt avenue running from foreground (+20) to skyline (-56)
+  const roadW = 7.4, roadLen = 84, roadCZ = -18;
+  tbox(g, roadW, 0.04, roadLen, M("#52545c", { roughness: 0.9 }), 0, -0.02, roadCZ, 1, { cast: false });
+
+  // Dashed yellow center line markings (matching reference!)
+  for (let z = 14; z >= -48; z -= 4.2) {
+    tbox(g, 0.22, 0.016, 2.0, basic("#f6cb46"), 0, 0.02, z, 1, { cast: false, kind: "noink" });
+  }
+
+  // Crisp white zebra crosswalks across the avenue
+  for (const cz of [-6.0, -24.5]) {
+    for (let i = -3; i <= 3; i++) {
+      tbox(g, 0.56, 0.018, 2.8, basic("#f5f7fa"), i * 0.95, 0.022, cz, 1, { cast: false, kind: "noink" });
+    }
+  }
+
+  // Raised concrete sidewalks & crisp white curbs on both sides
+  for (const s of [-1, 1]) {
+    tbox(g, 4.4, 0.14, roadLen, M("#d0d5de", { roughness: 0.88 }), s * (roadW / 2 + 2.2), 0, roadCZ, 1, { cast: false });
+    tbox(g, 0.18, 0.15, roadLen, M("#ebeff5", { roughness: 0.85 }), s * (roadW / 2 + 0.09), 0, roadCZ, 1, { cast: false });
+  }
+
+  // Pastel colorful houses lining both sides of the avenue with true triangular gable roofs
+  const leftHouses = [
+    ["#f2dc84", "#d15646", 4.6, 4.2],
+    ["#f0a888", "#be4c3c", 4.4, 3.8],
+    ["#8ec8c0", "#466e98", 4.6, 4.0],
+    ["#f4e29a", "#b84f42", 4.8, 3.9],
+    ["#a8cde6", "#50649e", 4.6, 4.2],
+    ["#f0b6c2", "#724e92", 4.5, 3.8],
+    ["#bde0b4", "#cc6844", 4.6, 4.1],
+    ["#e6d0f4", "#55689e", 4.6, 4.0],
   ];
-  const makeHouse = (x, z, w, h, d, wallCol, roofCol, lit) => {
+  const rightHouses = [
+    ["#8fc8a8", "#5078a8", 4.6, 4.0],
+    ["#f2a8b8", "#c84e48", 4.5, 4.2],
+    ["#c8b0e6", "#6c4b94", 4.6, 3.9],
+    ["#f2cc88", "#3e70a6", 4.8, 4.1],
+    ["#96c8e8", "#c85242", 4.6, 3.8],
+    ["#f4b898", "#5d4c90", 4.5, 4.2],
+    ["#b4dcb6", "#c45c3c", 4.6, 4.0],
+    ["#e8d0f2", "#4668a0", 4.6, 3.9],
+  ];
+
+  const makeAvenueHouse = (side, z, wallCol, roofCol, w, h, hasSign = false) => {
     const hGrp = new THREE.Group();
-    hGrp.position.set(x, 0, z);
+    const d = 5.4;
+    // Rotate so house front (+z local) faces inward toward the central avenue
+    hGrp.position.set(side * (roadW / 2 + 4.4 + d / 2 - 0.8), 0.14, z);
+    hGrp.rotation.y = side < 0 ? Math.PI / 2 : -Math.PI / 2;
     g.add(hGrp);
-    tbox(hGrp, w, h, d, toon(wallCol), 0, 0, 0, 2);
-    // Pitched stylized roof
-    const roof = new THREE.Mesh(new THREE.ConeGeometry(Math.max(w, d) * 0.78, 1.8, 4), toon(roofCol));
-    roof.position.set(0, h + 0.9, 0);
-    roof.rotation.y = Math.PI / 4;
-    roof.castShadow = true; roof.receiveShadow = true;
+
+    // Main pastel box body
+    tbox(hGrp, w, h, d, M(wallCol, { roughness: 0.82 }), 0, 0, 0);
+    // Pitched triangular gable roof overhanging slightly
+    const roofGeo = makeGableRoofGeo(w + 0.5, d + 0.6, 1.95);
+    const roof = new THREE.Mesh(roofGeo, M(roofCol, { roughness: 0.78 }));
+    roof.position.set(0, h, 0);
+    roof.castShadow = true;
+    roof.receiveShadow = true;
     hGrp.add(roof);
     // Door
-    tbox(hGrp, 0.9, 1.65, 0.08, toon("#4a2d1c"), 0, 0, d / 2 + 0.02);
-    // Glowing or dark windows
-    const winCol = lit ? "#ffe296" : "#242c44";
-    for (const wx of [-w * 0.28, w * 0.28]) {
-      plane(hGrp, 0.72, 0.85, basic(winCol), wx, h * 0.62, d / 2 + 0.03, { kind: "noink" });
-      if (h > 4.2) plane(hGrp, 0.68, 0.75, basic(lit ? "#ffd166" : "#1f2538"), wx, h * 0.34, d / 2 + 0.03, { kind: "noink" });
+    tbox(hGrp, 0.9, 1.65, 0.1, M("#583c2c"), -w * 0.18, 0, d / 2 + 0.03);
+    // Framed pastel windows
+    for (const wx of [w * 0.22]) {
+      tbox(hGrp, 1.02, 1.02, 0.08, M("#f5f7fa"), wx, 1.05, d / 2 + 0.02);
+      tbox(hGrp, 0.82, 0.82, 0.1, M("#c4e4fa", { roughness: 0.25 }), wx, 1.15, d / 2 + 0.03);
     }
-    return hGrp;
+    for (const wx of [-w * 0.24, w * 0.24]) {
+      if (h > 3.9) {
+        tbox(hGrp, 0.9, 0.9, 0.08, M("#f5f7fa"), wx, h - 1.45, d / 2 + 0.02);
+        tbox(hGrp, 0.7, 0.7, 0.1, M("#b9dff8", { roughness: 0.25 }), wx, h - 1.35, d / 2 + 0.03);
+      }
+    }
+    // Optional shop awning/signboard
+    if (hasSign) {
+      tbox(hGrp, w * 0.78, 0.42, 0.14, M("#40485c"), 0, 2.05, d / 2 + 0.16);
+      tbox(hGrp, w * 0.82, 0.16, 0.65, M("#f5f7fa"), 0, 1.85, d / 2 + 0.34);
+    }
   };
-  makeHouse(-11.5, -13, 5.2, 4.4, 4.8, ...housePalette[0], true);
-  makeHouse(-6.0, -14.2, 4.6, 5.6, 4.8, ...housePalette[1], true);
-  makeHouse(6.0, -14.2, 4.8, 5.2, 4.8, ...housePalette[2], false);
-  makeHouse(11.6, -13, 5.4, 4.5, 4.8, ...housePalette[3], true);
-  makeHouse(-16.5, -11.5, 4.8, 4.0, 4.6, ...housePalette[4], false);
-  makeHouse(16.8, -11.5, 4.8, 4.2, 4.6, ...housePalette[5], true);
 
-  // Central Clock Tower (iconic landmark for "En este pueblo...")
+  leftHouses.forEach(([wc, rc, w, h], i) => {
+    makeAvenueHouse(-1, 3.0 - i * 5.6, wc, rc, w, h, i === 2 || i === 5);
+  });
+  rightHouses.forEach(([wc, rc, w, h], i) => {
+    makeAvenueHouse(1, 3.0 - i * 5.6, wc, rc, w, h, i === 1 || i === 4);
+  });
+
+  // Black lampposts with glowing white spherical globes lining BOTH sidewalks
+  for (let z = 3.5; z >= -39; z -= 5.4) {
+    for (const s of [-1, 1]) {
+      const lx = s * (roadW / 2 + 0.62);
+      cyl(g, 0.06, 0.08, 2.85, M("#252832", { roughness: 0.55 }), lx, 0.14, z, 8);
+      add(g, new THREE.SphereGeometry(0.24, 14, 12), basic("#ffffff"), lx, 3.08, z, { cast: false, kind: "noink" });
+    }
+  }
+
+  // Bright low-poly faceted green trees along both sidewalks
+  const makeTree = (tx, tz, sc = 1) => {
+    const tr = new THREE.Group();
+    tr.position.set(tx, 0.14, tz);
+    tr.scale.setScalar(sc);
+    g.add(tr);
+    cyl(tr, 0.18, 0.24, 1.25, M("#845c3c", { roughness: 0.9 }), 0, 0, 0, 7);
+    const leafMat1 = M("#60be4e", { flatShading: true, roughness: 0.84 });
+    const leafMat2 = M("#7ad45a", { flatShading: true, roughness: 0.84 });
+    add(tr, new THREE.IcosahedronGeometry(0.92, 0), leafMat1, 0, 1.78, 0);
+    add(tr, new THREE.IcosahedronGeometry(0.62, 0), leafMat2, 0.34, 2.25, 0.16);
+    add(tr, new THREE.IcosahedronGeometry(0.56, 0), leafMat1, -0.38, 2.1, -0.1);
+  };
+  for (let z = 1.0; z >= -36; z -= 6.8) {
+    makeTree(-(roadW / 2 + 2.3), z, 0.92 + ((Math.abs(z) * 13) % 3) * 0.08);
+    makeTree(roadW / 2 + 2.3, z - 2.6, 0.95 + ((Math.abs(z) * 7) % 3) * 0.08);
+  }
+
+  // Tall Pastel Skyscraper Skyline (unclipped, balanced with blue sky, clouds & snowy peaks!)
+  const towers = [
+    { x: -16.8, z: -56, w: 5.8, h: 13.5, d: 5.6, col: "#f6d878", win: "#ffffff", bdr: "#e8c45a", cols: 4, rows: 7 },
+    { x: -10.8, z: -58, w: 6.2, h: 19.5, d: 5.8, col: "#b69ae8", win: "#c8d6f6", bdr: "#f4f2fc", cols: 4, rows: 9 },
+    { x: -2.0,  z: -62, w: 5.6, h: 25.0, d: 5.6, col: "#f2f5fa", win: "#d4e6f8", bdr: "#b8cce2", cols: 4, rows: 12 },
+    { x: 5.6,   z: -57, w: 6.0, h: 17.5, d: 5.8, col: "#7dbbe8", win: "#b8e0fa", bdr: "#eef7fe", cols: 4, rows: 8 },
+    { x: 12.6,  z: -59, w: 6.2, h: 22.0, d: 5.8, col: "#f099a2", win: "#f9c6cc", bdr: "#fef2f4", cols: 4, rows: 10 },
+    { x: 18.8,  z: -56, w: 5.6, h: 14.5, d: 5.6, col: "#8ad4b2", win: "#ccf2df", bdr: "#f0fcf6", cols: 4, rows: 7 },
+  ];
+  towers.forEach((tw, i) => {
+    const tex = makeSkyscraperTex(`skyT${i}`, tw.col, tw.win, tw.bdr, tw.cols, tw.rows);
+    const matTw = rbx("#ffffff", tex, { roughness: 0.72 });
+    const box = new THREE.Mesh(new THREE.BoxGeometry(tw.w, tw.h, tw.d), matTw);
+    box.position.set(tw.x, tw.h / 2, tw.z);
+    box.castShadow = false;
+    box.receiveShadow = true;
+    g.add(box);
+    // Subtle roof cap
+    tbox(g, tw.w + 0.25, 0.42, tw.d + 0.25, M("#f8fafc", { roughness: 0.65 }), tw.x, tw.h, tw.z, 1, { cast: false });
+  });
+
+  // Distant Snow-Capped Low-Poly Mountains peeking clearly between skyscrapers
+  const makeMountain = (mx, mz, rad, h) => {
+    const mt = new THREE.Group();
+    mt.position.set(mx, 0, mz);
+    g.add(mt);
+    add(mt, new THREE.ConeGeometry(rad, h, 4), M("#d0dae8", { flatShading: true, roughness: 0.92 }), 0, h / 2, 0, { ry: Math.PI * 0.22, cast: false });
+    add(mt, new THREE.ConeGeometry(rad * 0.48, h * 0.48, 4), M("#ffffff", { flatShading: true, roughness: 0.9 }), 0, h * 0.76, 0, { ry: Math.PI * 0.22, cast: false });
+  };
+  makeMountain(-20.5, -72, 13.5, 25);
+  makeMountain(2.4, -74, 15.0, 27);
+  makeMountain(22.5, -72, 14.0, 24);
+
+  // Fluffy White Low-Poly Clouds hovering right behind the skyscraper tops
+  const makeCloud = (cx, cy, cz, sc = 1) => {
+    const cl = new THREE.Group();
+    cl.position.set(cx, cy, cz);
+    cl.scale.setScalar(sc);
+    g.add(cl);
+    const cm = basic("#ffffff");
+    for (const [ox, oy, r] of [[-1.9, -0.2, 1.3], [-0.5, 0.5, 1.75], [1.1, 0.25, 1.5], [2.3, -0.25, 1.1]]) {
+      add(cl, new THREE.SphereGeometry(r, 12, 10), cm, ox, oy, 0, { cast: false, kind: "noink" });
+    }
+  };
+  makeCloud(-10.2, 20.6, -61, 1.25);
+  makeCloud(12.2, 23.0, -62, 1.2);
+  makeCloud(-19, 15.8, -64, 0.95);
+  makeCloud(3.5, 19.2, -64, 0.9);
+
+  // Low-poly cars driving along the avenue (animated in story.js via W.tw.cars)
+  const car1 = makeCar("#f2ca44");
+  car1.position.set(-1.6, 0.02, -26);
+  g.add(car1);
+  const car2 = makeCar("#4e84dc");
+  car2.position.set(1.6, 0.02, -33);
+  g.add(car2);
+  const car3 = makeCar("#e86670");
+  car3.position.set(-1.6, 0.02, -41);
+  g.add(car3);
+  const cars = [car1, car2, car3];
+
+  // ---------------- Optional / Backwards-Compatible Story Props ----------------
+  // Compact town clock tower set slightly off-center (behind left house row) so it never blocks the skyline
   const tower = new THREE.Group();
-  tower.position.set(0, 0, -16);
+  tower.position.set(-13.5, 0, -34);
   g.add(tower);
-  tbox(tower, 4.2, 10.5, 4.2, toon("#d6cbb8"), 0, 0, 0, 2);
-  tbox(tower, 4.6, 0.5, 4.6, toon("#4b4358"), 0, 10.5, 0, 1);
-  const spire = new THREE.Mesh(new THREE.ConeGeometry(3.1, 4.2, 4), toon("#38324a"));
-  spire.position.set(0, 13.1, 0);
+  tbox(tower, 3.6, 10.5, 3.6, M("#ece6dc"), 0, 0, 0);
+  tbox(tower, 4.0, 0.45, 4.0, M("#4e5a78"), 0, 10.5, 0);
+  const spire = new THREE.Mesh(new THREE.ConeGeometry(2.7, 3.6, 4), M("#485c88"));
+  spire.position.set(0, 12.5, 0);
   spire.rotation.y = Math.PI / 4;
-  spire.castShadow = true;
   tower.add(spire);
-  tbox(tower, 1.4, 2.5, 0.14, toon("#3a2318"), 0, 0, 2.12);
   const clkFace = ctex("twClk", 256, 256, (c) => {
-    c.fillStyle = "#fff8e8"; c.beginPath(); c.arc(128, 128, 118, 0, 7); c.fill();
-    c.lineWidth = 14; c.strokeStyle = "#2b2232"; c.stroke();
+    c.fillStyle = "#fffdf6"; c.beginPath(); c.arc(128, 128, 118, 0, 7); c.fill();
+    c.lineWidth = 14; c.strokeStyle = "#2b3040"; c.stroke();
     for (let i = 0; i < 12; i++) {
       const a = (i / 12) * Math.PI * 2;
       c.lineWidth = i % 3 === 0 ? 10 : 5;
@@ -160,68 +342,52 @@ const buildTown = () => {
       c.lineTo(128 + Math.cos(a) * 108, 128 + Math.sin(a) * 108); c.stroke();
     }
   });
-  plane(tower, 2.3, 2.3, new THREE.MeshBasicMaterial({ map: clkFace, transparent: true }), 0, 8.2, 2.14, { kind: "noink" });
-  const hands = new THREE.Group(); hands.position.set(0, 8.2, 2.18); tower.add(hands);
+  plane(tower, 2.0, 2.0, new THREE.MeshBasicMaterial({ map: clkFace, transparent: true }), 0, 8.2, 1.84, { kind: "noink" });
+  const hands = new THREE.Group(); hands.position.set(0, 8.2, 1.88); tower.add(hands);
   const hG = new THREE.Group(), mG = new THREE.Group();
   hands.add(hG, mG);
-  add(hG, new THREE.BoxGeometry(0.11, 0.62, 0.03), basic("#1d1420"), 0, 0.25, 0, { cast: false, kind: "noink" });
-  add(mG, new THREE.BoxGeometry(0.07, 0.88, 0.03), basic("#c2302a"), 0, 0.36, 0.01, { cast: false, kind: "noink" });
+  add(hG, new THREE.BoxGeometry(0.11, 0.56, 0.03), basic("#1d1420"), 0, 0.22, 0, { cast: false, kind: "noink" });
+  add(mG, new THREE.BoxGeometry(0.07, 0.78, 0.03), basic("#c2302a"), 0, 0.32, 0.01, { cast: false, kind: "noink" });
 
-  // Central Plaza Fountain
+  // Toggleable fountain prop (hidden by default so central avenue stays clean)
   const fountain = new THREE.Group();
-  fountain.position.set(0, 0, -8.5);
+  fountain.position.set(0, 0, -14);
+  fountain.visible = false;
   g.add(fountain);
-  cyl(fountain, 1.9, 2.1, 0.48, toon("#a8adb8"), 0, 0, 0, 16);
-  cyl(fountain, 1.65, 1.65, 0.14, basic("#5bb2d6"), 0, 0.4, 0, 16, { kind: "noink", cast: false });
-  cyl(fountain, 0.32, 0.42, 1.35, toon("#969ca8"), 0, 0.42, 0, 12);
-  cyl(fountain, 0.85, 0.4, 0.24, toon("#a8adb8"), 0, 1.6, 0, 14);
+  cyl(fountain, 1.7, 1.9, 0.46, M("#cfd4de"), 0, 0, 0, 14);
+  cyl(fountain, 1.48, 1.48, 0.14, basic("#68c4ec"), 0, 0.4, 0, 14, { kind: "noink", cast: false });
+  cyl(fountain, 0.28, 0.38, 1.2, M("#bcc4d0"), 0, 0.42, 0, 12);
+  cyl(fountain, 0.78, 0.35, 0.22, M("#cfd4de"), 0, 1.48, 0, 12);
 
-  // Town Banner Sign ("BIENVENIDOS")
-  const signGrp = new THREE.Group(); signGrp.position.set(-4.6, 0, -4.4); g.add(signGrp);
-  cyl(signGrp, 0.06, 0.06, 2.6, toon("#3a3a44"), -1.1, 0, 0, 8);
-  cyl(signGrp, 0.06, 0.06, 2.6, toon("#3a3a44"), 1.1, 0, 0, 8);
-  plane(signGrp, 2.6, 0.8, toon("#ffffff", SIGN("PUEBLO", "#1f2438", "#f6c84c", 768, 256, "bold 120px 'DejaVu Sans', sans-serif")), 0, 2.25, 0.05, { kind: "noink" });
+  // Town signboard tucked cleanly along left sidewalk (toggleable)
+  const signGrp = new THREE.Group();
+  signGrp.position.set(-5.3, 0.14, -13.5);
+  signGrp.rotation.y = 0.28;
+  signGrp.visible = false;
+  g.add(signGrp);
+  cyl(signGrp, 0.06, 0.06, 2.3, M("#3a3f4e"), -1.0, 0, 0, 8);
+  cyl(signGrp, 0.06, 0.06, 2.3, M("#3a3f4e"), 1.0, 0, 0, 8);
+  plane(signGrp, 2.4, 0.76, rbx("#ffffff", SIGN("PUEBLO", "#3f6fd5", "#ffffff", 768, 256, "bold 116px 'DejaVu Sans', sans-serif")), 0, 2.0, 0.05, { kind: "noink" });
 
-  // Street lamps casting a dramatic moody town feel
-  for (const lx of [-8.2, -3.4, 3.4, 8.2]) {
-    cyl(g, 0.06, 0.08, 3.8, toon("#1f2029"), lx, 0, -4.3, 8);
-    add(g, new THREE.SphereGeometry(0.24, 12, 10), basic("#ffea9e"), lx, 3.92, -4.3, { cast: false, kind: "noink" });
-  }
+  // Mystery bus prop (hidden by default; toggle/move via W.tw.bus)
+  const bus = new THREE.Group();
+  bus.position.set(-22, 0.02, -6.0);
+  bus.visible = false;
+  g.add(bus);
+  tbox(bus, 5.8, 2.3, 2.0, M("#e05a47"), 0, 0.42, 0);
+  tbox(bus, 5.9, 0.2, 2.06, M("#f8f4e8"), 0, 2.72, 0);
+  for (let i = -2; i <= 2; i++) plane(bus, 0.85, 0.68, basic("#d8f0ff"), i * 1.06, 1.9, 1.02, { kind: "noink" });
+  for (const wx of [-1.85, 1.85]) for (const wz of [-1.0, 1.0]) add(bus, new THREE.CylinderGeometry(0.4, 0.4, 0.22, 12), M("#252830"), wx, 0.4, wz, { rx: Math.PI / 2 });
 
-  // Stylized low-poly trees
-  const makeTree = (tx, tz, sc = 1) => {
-    const tr = new THREE.Group(); tr.position.set(tx, 0, tz); tr.scale.setScalar(sc); g.add(tr);
-    cyl(tr, 0.16, 0.24, 1.5, toon("#6a4228"), 0, 0, 0, 8);
-    add(tr, new THREE.IcosahedronGeometry(0.95, 0), toon("#3d7c47"), 0, 2.1, 0);
-    add(tr, new THREE.IcosahedronGeometry(0.65, 0), toon("#4c9253"), 0.35, 2.55, 0.18);
-  };
-  makeTree(-8.6, -9.2, 1.15);
-  makeTree(8.6, -9.2, 1.1);
-  makeTree(-13.8, -6.5, 0.95);
-  makeTree(13.8, -6.5, 1.0);
+  // Mystery glowing portal / door (hidden by default; toggle via W.tw.door)
+  const door = new THREE.Group();
+  door.position.set(0, 0, -14.5);
+  door.visible = false;
+  g.add(door);
+  tbox(door, 1.5, 2.5, 0.22, M("#5c40a8"), 0, 0, 0);
+  plane(door, 1.15, 2.2, basic("#7ceeff"), 0, 1.18, 0.13, { kind: "noink" });
 
-  // Bus stop & bench
-  const busStop = new THREE.Group(); busStop.position.set(4.8, 0, -4.2); g.add(busStop);
-  cyl(busStop, 0.06, 0.06, 2.4, toon("#2e323d"), -1.2, 0, 0, 8);
-  cyl(busStop, 0.06, 0.06, 2.4, toon("#2e323d"), 1.2, 0, 0, 8);
-  tbox(busStop, 2.8, 0.12, 1.3, toon("#454b5c"), 0, 2.4, -0.2);
-  tbox(busStop, 1.9, 0.1, 0.52, toon("#7a4a2a"), 0, 0.44, -0.2);
-  tbox(busStop, 0.12, 0.44, 0.46, toon("#22252e"), -0.8, 0, -0.2);
-  tbox(busStop, 0.12, 0.44, 0.46, toon("#22252e"), 0.8, 0, -0.2);
-
-  // Mystery bus (stories can toggle/animate bus.position.x and bus.visible)
-  const bus = new THREE.Group(); bus.position.set(-22, 0, -0.5); bus.visible = false; g.add(bus);
-  tbox(bus, 6.2, 2.4, 2.1, toon("#c84b31"), 0, 0.45, 0);
-  tbox(bus, 6.3, 0.2, 2.16, toon("#f6e5c3"), 0, 2.85, 0);
-  for (let i = -2; i <= 2; i++) plane(bus, 0.9, 0.72, basic("#ffe699"), i * 1.12, 2.0, 1.07, { kind: "noink" });
-  for (const wx of [-2.0, 2.0]) for (const wz of [-1.05, 1.05]) add(bus, new THREE.CylinderGeometry(0.42, 0.42, 0.22, 14), toon("#1d1b22"), wx, 0.42, wz, { rx: Math.PI / 2 });
-
-  // Mystery glowing portal / door (optional story prop)
-  const door = new THREE.Group(); door.position.set(0, 0, -6.2); door.visible = false; g.add(door);
-  tbox(door, 1.4, 2.35, 0.18, toon("#2d1b42"), 0, 0, 0);
-  plane(door, 1.08, 2.08, basic("#8be9fd"), 0, 1.12, 0.11, { kind: "noink" });
-
-  return { g, X, hG, mG, bus, door, fountain, signGrp };
+  return { g, X, hG, mG, bus, door, fountain, signGrp, tower, cars };
 };
 
 export const buildAll = () => ({ bd: buildBedroom(), sr: buildStreet(), fr: buildFair(), sd: buildStadium(), hp: buildHospital(), tw: buildTown() });

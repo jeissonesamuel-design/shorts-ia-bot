@@ -16,12 +16,12 @@ window.renderFrame = (f) => {
   const s = (typeof shotAt === "function" ? shotAt(f) : null) || safeShots[0] || {};
   const lk = typeof lightKey === "function" ? lightKey(f) : s.light;
   const L = (LIGHTS && LIGHTS[lk]) || (LIGHTS && Object.values(LIGHTS)[0]) || DEFAULT_LIGHT;
-  applyLight(L, s.focus || [0, 1, -1.2]);
-  if (typeof Char?.hideAll === "function") Char.hideAll();
-  if (typeof worldAt === "function") worldAt(f, W);
   const c = (typeof camAt === "function" ? camAt(f) : null) || {};
   const pos = Array.isArray(c.pos) && c.pos.length >= 3 && c.pos.every(Number.isFinite) ? c.pos : [0, 1.5, 2.2];
   const look = Array.isArray(c.look) && c.look.length >= 3 && c.look.every(Number.isFinite) ? c.look : [0, 1.2, -1.2];
+  applyLight(L, s.focus || look);
+  if (typeof Char?.hideAll === "function") Char.hideAll();
+  if (typeof worldAt === "function") worldAt(f, W);
   camera.position.set(pos[0], pos[1], pos[2]);
   camera.fov = Number.isFinite(c.fov) && c.fov > 1 && c.fov < 170 ? c.fov : 40;
   camera.up.set(0, 1, 0);
@@ -37,7 +37,7 @@ window.renderFrame = (f) => {
     focus = Math.max(0.3, _v.set(d.focus[0], d.focus[1], d.focus[2]).sub(camera.position).dot(_f));
   }
   const flash = typeof flashAt === "function" ? (Number.isFinite(flashAt(f)) ? flashAt(f) : 0) : 0;
-  render({ flash, exposure: L.exposure, sat: L.sat, lift: L.lift, cInf: d.cInf || 0, focus, ink: true });
+  render({ flash, exposure: L.exposure, sat: L.sat, lift: L.lift, vig: L.vig, cInf: d.cInf || 0, focus, ink: L.ink !== false });
   return true;
 };
 window.ready = true;

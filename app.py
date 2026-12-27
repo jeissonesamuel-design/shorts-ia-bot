@@ -71,21 +71,21 @@ def procesar_actualizacion(data):
         tema = partes[1].strip() if len(partes) > 1 else ""
 
         if comando == "/start":
-            enviar_mensaje(chat_id, "🎬 ¡Vamos a crear un short 3D estilo «En este pueblo…»! Con personajes articulados, pueblo 3D, voz neuronal, música de misterio y subtítulos karaoke palabra por palabra.")
-            ok, detalle = disparar_github_action(chat_id, "", "En este pueblo 3D articulado", False)
+            enviar_mensaje(chat_id, "🎬 ¡Vamos a crear un short 3D estilo «En este pueblo…» (Roblox R6 pastel)! Con personajes cúbicos articulados, avenida colorida, voz neuronal, música de misterio y subtítulos centrados palabra por palabra.")
+            ok, detalle = disparar_github_action(chat_id, "", "En este pueblo Roblox R6 3D", False)
             if ok:
                 enviar_mensaje(chat_id, "🚀 ¡Producción iniciada! Te enviaré el MP4 con título y hashtags apenas termine. También puedes escribir `/pueblo tu idea` o cualquier tema directo.")
             else:
                 enviar_mensaje(chat_id, f"❌ No pude iniciar la producción: {detalle}")
         elif comando in ("/pueblo", "/short", "/clay", "/subir"):
             if comando == "/pueblo":
-                estilo = "En este pueblo 3D articulado"
+                estilo = "En este pueblo Roblox R6 3D"
             elif comando == "/clay":
                 estilo = "clay"
             elif comando == "/short":
                 estilo = "low_poly"
             else:
-                estilo = "En este pueblo 3D articulado"
+                estilo = "En este pueblo Roblox R6 3D"
             subir_yt = (comando == "/subir")
             ok, detalle = disparar_github_action(chat_id, tema, estilo, subir_yt)
             if ok:
@@ -93,9 +93,9 @@ def procesar_actualizacion(data):
             else:
                 enviar_mensaje(chat_id, f"❌ No pude iniciar la producción: {detalle}")
         elif not comando.startswith("/"):
-            ok, detalle = disparar_github_action(chat_id, texto, "En este pueblo 3D articulado", False)
+            ok, detalle = disparar_github_action(chat_id, texto, "En este pueblo Roblox R6 3D", False)
             if ok:
-                enviar_mensaje(chat_id, f"🎥 ¡Recibido! Voy a crear una historia 3D estilo «En este pueblo…» sobre: {texto}. Te enviaré el vídeo al terminar.")
+                enviar_mensaje(chat_id, f"🎥 ¡Recibido! Voy a crear una historia 3D estilo «En este pueblo…» (Roblox R6) sobre: {texto}. Te enviaré el vídeo al terminar.")
             else:
                 enviar_mensaje(chat_id, f"❌ No pude iniciar la producción: {detalle}")
     except Exception as exc:
