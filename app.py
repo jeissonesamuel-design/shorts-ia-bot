@@ -1,3 +1,5 @@
+import hashlib
+import hmac
 import os
 import threading
 import requests
@@ -11,6 +13,22 @@ DEFAULT_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
 GH_TOKEN = os.environ.get("GH_TOKEN", "").strip()
 GH_REPO = os.environ.get("GH_REPO", "").strip()  # Ejemplo: tuusuario/shorts-ia-bot
 AUTO_SHORT_SECRET = os.environ.get("AUTO_SHORT_SECRET", "").strip()
+
+# Secreto del webhook derivado del token (no hay que configurar nada)
+PUBLIC_URL = (os.environ.get("PUBLIC_URL") or os.environ.get("RENDER_EXTERNAL_URL") or "").strip().rstrip("/")
+WEBHOOK_SECRET = hashlib.sha256(f"webhook:{BOT_TOKEN}".encode()).hexdigest()
+
+
+def registrar_webhook():
+    if not (BOT_TOKEN and PUBLIC_URL):
+        print("AVISO: sin PUBLIC_URL el webhook no queda protegido.", flush=True)
+        return
+    try:
+        r = requests.post(f"{TELEGRAM_API}/setWebhook",
+                          json={"url": f"{PUBLIC_URL}/webhook", "secret_token": WEBHOOK_SECRET}, timeout=12)
+        print("Webhook registrado:", r.json().get("ok"), flush=True)
+    except (requests.RequestException, ValueError) as e:
+        print("No se pudo registrar el webhook:", type(e).__name__, flush=True)
 
 
 def enviar_mensaje(chat_id, texto):
@@ -64,6 +82,10 @@ def procesar_actualizacion(data):
         chat_id = (msg.get("chat") or {}).get("id")
         texto = (msg.get("text") or "").strip()
         if not chat_id or not texto:
+            return
+
+        if str(chat_id) != DEFAULT_CHAT_ID:
+            enviar_mensaje(chat_id, f"Bot privado. Tu ID de chat es {chat_id}. Si eres el dueño, ponlo en TELEGRAM_CHAT_ID en Render.")
             return
 
         partes = texto.split(None, 1)
@@ -122,6 +144,9 @@ def auto_short():
 
 @app.route("/webhook", methods=["POST"])
 def webhook():
+    recibido = request.headers.get("X-Telegram-Bot-Api-Secret-Token", "")
+    if PUBLIC_URL and not hmac.compare_digest(recibido.encode(), WEBHOOK_SECRET.encode()):
+        return jsonify({"ok": False}), 403
     data = request.get_json(silent=True) or {}
     threading.Thread(target=procesar_actualizacion, args=(data,), daemon=True).start()
     return jsonify({"ok": True}), 200
@@ -132,6 +157,8 @@ def manejar_error(exc):
     app.logger.exception("Error interno de la aplicación", exc_info=exc)
     return jsonify({"ok": False, "error": "internal_error"}), 200
 
+
+registrar_webhook()
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 10000))
