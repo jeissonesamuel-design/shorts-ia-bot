@@ -39,8 +39,9 @@ Devuelve SOLO un objeto JSON válido con estas claves exactas:
 - description: 2-3 frases con intriga sin revelar el giro + pregunta para comentarios
 - hashtags: lista de 5 hashtags simples en ASCII sin tildes ni espacios
 - mood: uno de "mystery", "suspense", "epic", "upbeat" (para «En este pueblo…» usa "mystery" o "suspense")
-- narration: guion hablado en español natural, 165 a 225 palabras (objetivo 65-95 segundos a velocidad +6%).
+- narration: guion hablado en español natural, 95 a 125 palabras (objetivo 35-45 segundos a velocidad +6%).
   REGLAS DEL GUION:
+  0. Frases cortas (máximo 10 palabras). Sin saludos ni introducción. Algo nuevo pasa en cada frase. La última frase conecta con la primera para que se vea en bucle.
   1. Gancho brutal en la PRIMERA frase (primeros 2 segundos): empieza con «En este pueblo…» o la premisa del tema con una regla surrealista/misteriosa.
   2. Estructura de retención: Regla del pueblo → prueba/consecuencia → escalada → giro inesperado («Pero aquí viene lo raro…» o «Excepto yo…») → cierre redondo o bucle.
   3. Escribe números en letras para TTS («tres de la mañana», «mil novecientos noventa»). Usa «…» para pausas dramáticas.
@@ -100,8 +101,9 @@ ESTILO VISUAL & ILUMINACIÓN (OBLIGATORIO):
 - El video YA tiene subtítulos grandes centrados palabra por palabra (ej. "en", "este", "pueblo"): devuelve [] en actors(f) la mayoría de los planos y solo pon 0 o 1 badge muy breve ARRIBA (dy ≈ +0.38) en momentos clave si hace falta.
 - Calcula TOTAL dinámicamente desde WO:
   const lastSec = WO.length ? WO[WO.length - 1][1] : 75;
-  export const TOTAL = Math.max(30 * 48, Math.ceil((lastSec + 1.2) * 30));
-- Construye 12 a 15 SHOTS continuos desde 0 hasta TOTAL sin huecos. Cada shot con movimiento de cámara (2 keys mínimo en cam).
+  export const TOTAL = Math.max(30 * 28, Math.ceil((lastSec + 1.2) * 30));
+- Cambia de plano cada 2 a 3 segundos, alternando planos generales y primeros planos.
+- Construye 14 a 18 SHOTS continuos desde 0 hasta TOTAL sin huecos. Cada shot con movimiento de cámara (2 keys mínimo en cam).
 - Código JS puro, limpio, sin markdown ni backticks."""
 
 
@@ -218,7 +220,7 @@ import {{ Char, P, makePhoneProp }} from "./char3d.js";
 import {{ WO }} from "./data.js";
 
 const lastSec = WO.length ? WO[WO.length - 1][1] : 75;
-export const TOTAL = Math.max(30 * 48, Math.ceil((lastSec + 1.2) * 30));
+export const TOTAL = Math.max(30 * 28, Math.ceil((lastSec + 1.2) * 30));
 const T = 1000;
 const K = (f, pos, look, fov = 48, o = {{}}) => ({{ f, pos, look, fov, ...o }});
 const pop = (f, a, d = 10) => back(ramp(f, a, a + d), 2.0);
@@ -389,11 +391,15 @@ export const actorsAt = (f) => (shotAt(f).actors ? shotAt(f).actors(f) : []);
 """
 
 
+def env_sin_claves() -> dict[str, str]:
+    return {k: os.environ[k] for k in ("PATH", "HOME") if k in os.environ}
+
+
 def smoke_test_story(story_path: Path) -> str | None:
     """Syntax-check sets.js & story.js and execute story.js against lightweight mocks."""
     sets_path = Path(APP_DIR) / "web" / "sets.js"
     for p in (sets_path, story_path):
-        res = subprocess.run(["node", "--check", str(p)], capture_output=True, text=True)
+        res = subprocess.run(["node", "--check", str(p)], capture_output=True, text=True, env=env_sin_claves())
         if res.returncode != 0:
             return f"Error de sintaxis en {p.name}: {res.stderr}"
 
@@ -472,7 +478,7 @@ for (const f of frames) {
 console.log("STORY SMOKE OK", mod.SHOTS.length, "shots,", frames.size, "frames");
 """
         (td / "smoke.mjs").write_text(runner, encoding="utf-8")
-        res = subprocess.run(["node", "smoke.mjs"], cwd=str(td), capture_output=True, text=True)
+        res = subprocess.run(["node", "smoke.mjs"], cwd=str(td), capture_output=True, text=True, env=env_sin_claves())
         if res.returncode != 0:
             return f"Error en validación runtime de story.js:\n{res.stderr or res.stdout}"
         print(res.stdout.strip())
@@ -493,11 +499,11 @@ def main() -> None:
     # Stage 1: Script, viral metadata, music mood & SFX beats
     script_pkg, writer_used = router.call_json(WRITER_SYSTEM, user_writer, role="writer", temperature=0.8)
     narration = as_text(script_pkg.get("narration"), "narration").strip()
-    if len(narration.split()) < 90:
+    if len(narration.split()) < 80:
         print("Narración corta; reintentando guionista...")
         script_pkg, writer_used = router.call_json(
             WRITER_SYSTEM,
-            user_writer + "\nIMPORTANTE: la narración debe tener entre 165 y 225 palabras.",
+            user_writer + "\nIMPORTANTE: la narración debe tener entre 95 y 125 palabras.",
             role="writer",
             temperature=0.8,
         )

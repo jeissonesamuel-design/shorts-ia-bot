@@ -10,6 +10,8 @@ on:
 jobs:
   build_and_send:
     runs-on: ubuntu-latest
+    env:
+      TEMA: ${{ inputs.tema }}
     steps:
       - uses: actions/checkout@v4
 
@@ -17,7 +19,7 @@ jobs:
         run: |
           RESP=$(curl -sS -X POST "https://api.telegram.org/bot${{ secrets.TELEGRAM_BOT_TOKEN }}/sendMessage" \
             --data-urlencode chat_id="${{ secrets.TELEGRAM_CHAT_ID }}" \
-            --data-urlencode text="🎬 Empezando video: ${{ inputs.tema }}")
+            --data-urlencode text="🎬 Empezando video: ${TEMA}")
           echo "Respuesta Telegram (inicio): $RESP"
           echo "$RESP" | grep -q '"ok":true'
 
@@ -41,7 +43,7 @@ jobs:
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
-          python3 vaya_historia/generate_story.py "${{ inputs.tema }}" "$APP_DIR"
+          python3 vaya_historia/generate_story.py "${TEMA}" "$APP_DIR"
 
       - name: Generar voz, tiempos y renderizar (720x1280, 4 workers)
         run: |
@@ -60,7 +62,7 @@ jobs:
       - name: Enviar video a Telegram
         run: |
           RESP=$(curl -sS -F chat_id="${{ secrets.TELEGRAM_CHAT_ID }}" \
-            -F caption="✅ Listo: ${{ inputs.tema }}" \
+            --form-string caption="✅ Listo: ${TEMA}" \
             -F video=@"${{ env.APP_DIR }}/out/${{ env.SLUG }}.mp4" \
             "https://api.telegram.org/bot${{ secrets.TELEGRAM_BOT_TOKEN }}/sendVideo")
           echo "Respuesta Telegram (video): $RESP"
@@ -71,5 +73,5 @@ jobs:
         run: |
           RESP=$(curl -sS -X POST "https://api.telegram.org/bot${{ secrets.TELEGRAM_BOT_TOKEN }}/sendMessage" \
             --data-urlencode chat_id="${{ secrets.TELEGRAM_CHAT_ID }}" \
-            --data-urlencode text="❌ Falló el render de: ${{ inputs.tema }}. Revisa el log en GitHub Actions.")
+            --data-urlencode text="❌ Falló el render de: ${TEMA}. Revisa el log en GitHub Actions.")
           echo "Respuesta Telegram (error): $RESP"

@@ -67,8 +67,10 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          TEMA: ${{ inputs.tema }}
+          ESTILO: ${{ inputs.estilo }}
         run: |
-          python3 vaya_historia/generate_story.py "${{ inputs.tema }}" "$APP_DIR" "${{ inputs.estilo }}"
+          python3 vaya_historia/generate_story.py "$TEMA" "$APP_DIR" "$ESTILO"
 
       - name: Generar narración, marcas de tiempo y sincronización
         run: |
@@ -82,12 +84,12 @@ jobs:
           TOTAL=$(grep -oP 'TOTAL =\s*\K\d+' assemble.log | tail -n1)
           if [ -z "$TOTAL" ]; then echo "No se pudo calcular la duración del audio"; exit 1; fi
           DUR_SEC=$((TOTAL / 30))
-          if [ "$DUR_SEC" -lt 35 ] || [ "$DUR_SEC" -gt 155 ]; then
-            echo "Duración de narración fuera del rango permitido (35-155s): ${DUR_SEC}s"
+          if [ "$DUR_SEC" -lt 25 ] || [ "$DUR_SEC" -gt 155 ]; then
+            echo "Duración de narración fuera del rango permitido (25-155s): ${DUR_SEC}s"
             exit 1
           fi
-          if [ "$DUR_SEC" -lt 55 ] || [ "$DUR_SEC" -gt 115 ]; then
-            echo "::warning::Duración de narración (${DUR_SEC}s) fuera del objetivo viral (55-115s); continuando."
+          if [ "$DUR_SEC" -lt 30 ] || [ "$DUR_SEC" -gt 55 ]; then
+            echo "::warning::Duración de narración (${DUR_SEC}s) fuera del objetivo viral (30-55s); continuando."
           fi
           echo "TOTAL=$TOTAL" >> "$GITHUB_ENV"
 
@@ -106,9 +108,10 @@ jobs:
         env:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
           CHAT_ID: ${{ inputs.chat_id }}
+          TEMA: ${{ inputs.tema }}
         run: |
           test -s "$APP_DIR/out/$SLUG.mp4"
-          CAPTION=$(python3 - "$APP_DIR/metadata.json" "${{ inputs.tema }}" <<'PY'
+          CAPTION=$(python3 - "$APP_DIR/metadata.json" "$TEMA" <<'PY'
           import json, sys
           meta_path, tema = sys.argv[1], sys.argv[2]
           try:
@@ -128,7 +131,7 @@ jobs:
           curl --fail-with-body -sS -X POST "https://api.telegram.org/bot${BOT_TOKEN}/sendVideo" \
             -F "chat_id=${CHAT_ID}" \
             -F "supports_streaming=true" \
-            -F "caption=${CAPTION}" \
+            --form-string "caption=${CAPTION}" \
             -F "video=@$APP_DIR/out/$SLUG.mp4"
 
       - name: Guardar vídeo y metadata como artefacto
