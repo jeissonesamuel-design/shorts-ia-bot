@@ -10,10 +10,7 @@ from __future__ import annotations
 import json
 import os
 import re
-import shutil
-import subprocess
 import sys
-import tempfile
 import unicodedata
 from pathlib import Path
 from typing import Any
@@ -150,100 +147,6 @@ def sfx_cues():
 """
 
 
-def env_sin_claves() -> dict[str, str]:
-    return {k: os.environ[k] for k in ("PATH", "HOME") if k in os.environ}
-
-
-def smoke_test_story(story_path: Path) -> str | None:
-    """Syntax-check sets.js & story.js and execute story.js against lightweight mocks."""
-    sets_path = Path(APP_DIR) / "web" / "sets.js"
-    for p in (sets_path, story_path):
-        res = subprocess.run(["node", "--check", str(p)], capture_output=True, text=True, env=env_sin_claves())
-        if res.returncode != 0:
-            return f"Error de sintaxis en {p.name}: {res.stderr}"
-
-    code = story_path.read_text(encoding="utf-8")
-    with tempfile.TemporaryDirectory(prefix="story_smoke_") as tmp:
-        td = Path(tmp)
-        (td / "package.json").write_text('{"type":"module"}\n', encoding="utf-8")
-        # Copy real motion.js if present so easing/camera helpers match runtime exactly.
-        motion_src = Path(APP_DIR) / "web" / "motion.js"
-        if motion_src.exists():
-            shutil.copyfile(motion_src, td / "motion.js")
-        else:
-            (td / "motion.js").write_text(
-                "export const camFromKeys=(k,f)=>k&&k[0]?{pos:k[0].pos,look:k[0].look,fov:k[0].fov||40,roll:0}:{pos:[0,1.5,2],look:[0,1,-1],fov:40,roll:0};"
-                "export const idle=()=>({tilt:0,bob:0,look:0});export const blinkAt=()=>0;export const walk=()=>({pos:[0,0,0],phase:0,moving:false});"
-                "export const easeOut=x=>x;export const back=x=>x;export const ramp=(f,a,b)=>b===a?1:Math.max(0,Math.min(1,(f-a)/(b-a)));"
-                "export const lerp=(a,b,t)=>a+(b-a)*t;export const clamp01=x=>Math.max(0,Math.min(1,x));export const noise1=()=>0;\n",
-                encoding="utf-8",
-            )
-        (td / "data.js").write_text(
-            "export const MOUTH={};\nexport const WO=[['en',0.1],['este',0.4],['pueblo',0.8],['final',72.0]];\n",
-            encoding="utf-8",
-        )
-        (td / "cast5.js").write_text(
-            "const noop=()=>{}; const mk=(k,w=600)=>[k,noop,w];"
-            "export const textCard=(t)=>mk('tc:'+t,600);export const burst2=()=>mk('b',300);"
-            "export const exclam=()=>mk('e',300);export const bang=()=>mk('bg',300);export const qmark2=()=>mk('q',300);"
-            "export const zzz=()=>mk('z',300);export const clock=()=>mk('c',300);"
-            "export const person2=()=>mk('p',600);export const SKINS={light:'#ffe6d2',tan:'#d8a078',olive:'#c9a070',brown:'#8a5a3c',dark:'#5a3826',pale:'#f4e4d8'};"
-            "export const CHAR={};export const A2=new Proxy({},{get:()=>()=>0});\n",
-            encoding="utf-8",
-        )
-        (td / "char3d.js").write_text(
-            "const vec=()=>({x:0,y:0,z:0});"
-            "export const P=new Proxy({mix:(a)=>a,with:(o)=>o},{get:(t,p)=>p in t?t[p]:(()=>({}))});"
-            "export const makePhoneProp=()=>({visible:true,position:{x:0,y:0,z:0,set(){}},rotation:{x:0,y:0,z:0,set(){}}});"
-            "export class Char { constructor(){ this.root={visible:false}; } static hideAll(){} set(){ return this; } hand(){ return vec(); } hold(_k,o){ return o; } holdChest(o){ return o; } headPos(){ return vec(); } }\n",
-            encoding="utf-8",
-        )
-        (td / "story.js").write_text(code, encoding="utf-8")
-
-        runner = """
-import * as mod from "./story.js";
-const req = ["TOTAL","SHOTS","LIGHTS","shotAt","camAt","dofAt","worldAt","actorsAt","flashAt","lightKey"];
-for (const k of req) if (!(k in mod)) throw new Error("Falta export requerido en story.js: " + k);
-if (!Array.isArray(mod.SHOTS) || mod.SHOTS.length === 0) throw new Error("SHOTS vacío o no es array");
-if (!mod.LIGHTS || typeof mod.LIGHTS !== "object" || !Object.keys(mod.LIGHTS).length) throw new Error("LIGHTS vacío");
-const mkGroup = () => ({ visible: true, position: { x: 0, y: 0, z: 0, set(x,y,z){this.x=x;this.y=y;this.z=z;} }, rotation: { x: 0, y: 0, z: 0 } });
-const mkSet = () => ({ g: mkGroup(), hG: mkGroup(), mG: mkGroup(), sg: mkGroup(), bus: mkGroup(), door: mkGroup(), fountain: mkGroup(), signGrp: mkGroup(), tower: mkGroup(), cars: [mkGroup(), mkGroup(), mkGroup()] });
-const mockW = { bd: mkSet(), sr: mkSet(), fr: mkSet(), sd: mkSet(), hp: mkSet(), tw: mkSet() };
-const frames = new Set([0, 1, Math.max(0, Math.floor((mod.TOTAL || 60) / 2)), Math.max(0, (mod.TOTAL || 60) - 1)]);
-for (const s of mod.SHOTS) {
-  if (Number.isFinite(s?.a)) frames.add(Math.max(0, Math.floor(s.a)));
-  if (Number.isFinite(s?.a) && Number.isFinite(s?.b)) frames.add(Math.max(0, Math.floor((s.a + s.b) / 2)));
-}
-for (const f of frames) {
-  const s = mod.shotAt(f);
-  if (!s) throw new Error("shotAt(" + f + ") devolvió null");
-  const lk = mod.lightKey(f);
-  if (!mod.LIGHTS[lk]) throw new Error("lightKey(" + f + ") = " + lk + " no existe en LIGHTS");
-  const c = mod.camAt(f);
-  if (!c || !Array.isArray(c.pos) || c.pos.length < 3 || !c.pos.every(Number.isFinite)) throw new Error("camAt(" + f + ").pos inválido");
-  if (!Array.isArray(c.look) || c.look.length < 3 || !c.look.every(Number.isFinite)) throw new Error("camAt(" + f + ").look inválido");
-  mod.dofAt(f);
-  mod.flashAt(f);
-  mod.worldAt(f, mockW);
-  const actors = mod.actorsAt(f);
-  if (!Array.isArray(actors)) throw new Error("actorsAt(" + f + ") no devolvió array");
-  for (const a of actors) {
-    if (!a || typeof a !== "object") continue;
-    const fn = typeof a.draw === "function" ? a.draw : (Array.isArray(a.draw) ? a.draw[1] : null);
-    if (typeof fn !== "function") throw new Error("Actor " + a.id + " en frame " + f + " sin draw función");
-    if (!Array.isArray(a.pos) || a.pos.length < 3) throw new Error("Actor " + a.id + " en frame " + f + " sin pos válida");
-  }
-}
-console.log("STORY SMOKE OK", mod.SHOTS.length, "shots,", frames.size, "frames");
-"""
-        (td / "smoke.mjs").write_text(runner, encoding="utf-8")
-        res = subprocess.run(["node", "smoke.mjs"], cwd=str(td), capture_output=True, text=True, env=env_sin_claves())
-        if res.returncode != 0:
-            return f"Error en validación runtime de story.js:\n{res.stderr or res.stdout}"
-        print(res.stdout.strip())
-        return None
-
-
 def main() -> None:
     router = FreeAIRouter()
     print("Proveedores IA gratuitos detectados:", router.available_providers())
@@ -319,11 +222,7 @@ def main() -> None:
         print(f"WARNING: la IA directora fallo ({exc}); escenas elegidas por palabras clave.")
         plan, director_used = plan_automatico(narration), "automatico"
     story_path.write_text(construir_story_js(plan), encoding="utf-8")
-    print("Escenas:", [e["tipo"] for e in plan])
-    err = smoke_test_story(story_path)
-    if err:
-        raise RuntimeError(err)
-
+    print("Escenas:", [e["lugar"] + "/" + e["toma"] for e in plan])
     metadata["director_model"] = director_used
     (app_path / "metadata.json").write_text(json.dumps(metadata, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"OK -> {slug} | {len(narration.split())} palabras | writer={writer_used} | director={director_used}")

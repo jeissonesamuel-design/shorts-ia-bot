@@ -16,7 +16,9 @@ VH=${DIM#*x}
 VF_ARGS=()
 if [[ -f scripts/make_subtitles.py && -s work/words_out.json ]]; then
   python3 scripts/make_subtitles.py "$VW" "$VH" work/subs.ass || true
-  if [[ -s work/subs.ass ]] && ffmpeg -hide_banner -filters 2>/dev/null | grep -qE ' (ass|subtitles) '; then
+  # Sin tuberia: con pipefail, "grep -q" cortaba a ffmpeg y los subtitulos se omitian.
+  FILTROS=$(ffmpeg -hide_banner -filters 2>/dev/null || true)
+  if [[ -s work/subs.ass ]] && grep -qE ' (ass|subtitles) ' <<<"$FILTROS"; then
     VF_ARGS=(-vf "ass=work/subs.ass")
   else
     echo "WARNING: libass no disponible o subs.ass vacío; codificando sin subtítulos quemados."
