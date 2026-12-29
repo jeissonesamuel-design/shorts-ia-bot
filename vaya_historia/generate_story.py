@@ -24,6 +24,7 @@ if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
 from ai_router import FreeAIRouter  # noqa: E402
+from director import DIRECTOR_SYSTEM, construir_story_js, limpiar_plan, plan_automatico  # noqa: E402
 
 TEMA = sys.argv[1].strip() if len(sys.argv) > 1 else ""
 APP_DIR = sys.argv[2] if len(sys.argv) > 2 else str(SCRIPT_DIR / "template")
@@ -50,62 +51,6 @@ Devuelve SOLO un objeto JSON válido con estas claves exactas:
 - braam_words: lista de 2 a 4 palabras clave (minúsculas, sin tildes) para golpes dramáticos (hook y giro).
 - dialogue: opcional, lista de 0 o 1 frase muy corta {"speaker": "vecino", "voice": "joven|mujer|grave", "text": "..."} si un personaje reacciona. Si no hace falta, [].
 No incluyas markdown ni texto fuera del JSON."""
-
-DIRECTOR_SYSTEM = """Eres director de animación 3D para un Short vertical estilo viral TikTok «En este pueblo…» (Roblox R6 pastel 3D, Three.js).
-Devuelve SOLO un objeto JSON válido con la clave exacta: {"story_js": "<código ES module completo>"}.
-
-Usa OBLIGATORIAMENTE personajes 3D BLOQUEADOS estilo Roblox R6 de ./char3d.js (NO uses person2 de cast5.js para personajes).
-Importaciones permitidas en story.js:
-import { camFromKeys, idle, walk, easeOut, back, ramp, lerp, clamp01, noise1 } from "./motion.js";
-import { textCard, burst2, qmark2, zzz } from "./cast5.js";
-import { Char, P, makePhoneProp } from "./char3d.js";
-import { MOUTH, WO } from "./data.js";
-
-Exports OBLIGATORIOS (exactamente estos nombres):
-TOTAL, SHOTS, LIGHTS, shotAt, camAt, dofAt, worldAt, actorsAt, flashAt, lightKey.
-
-Escenario principal W.tw (AVENIDA PASTEL ROBLOX, X=1000):
-- Avenida recta de asfalto gris a lo largo del eje Z (x de 996.3 a 1003.7, y=0), con líneas amarillas discontinuas y pasos de cebra blancos en z=-6 y z=-24.5.
-- Aceras elevadas (y=0.14) a izquierda (x=992.5 a 996.0) y derecha (x=1004.0 a 1007.5). ¡Si pones un personaje en la acera usa pos[1]=0.14!
-- Casas coloridas pastel con techos a dos aguas a ambos lados, farolas negras con globos blancos, árboles low-poly verdes.
-- Rascacielos pastel al fondo (lila, blanco, azul cielo, rosa coral, menta, amarillo) en z=-50..-54, nubes blancas y montañas nevadas detrás.
-- Autos low-poly animados: W.tw.cars (array de 3 autos; muévelos con car.position.z).
-- Props opcionales (ocultos por defecto): W.tw.bus (autobús), W.tw.door (portal brillante), W.tw.fountain (fuente), W.tw.signGrp (cartel PUEBLO), W.tw.hG / W.tw.mG (manecillas del reloj en torre lateral).
-Otros sets secundarios: W.bd (habitación, X=0), W.sr (calle, X=100), W.fr (feria, X=200), W.sd (estadio, X=300), W.hp (hospital, X=400).
-
-REGLAS CRÍTICAS DE char3d.js (Roblox R6):
-- Crea un elenco variado (héroe + 5 a 9 vecinos de pueblo en camisas pastel amarillo/azul/rosa/verde/lila/naranja) con lazy init dentro de worldAt:
-  let CAST = null;
-  const getCast = () => {
-    if (CAST) return CAST;
-    CAST = {
-      hero: new Char({ skin:"#ecc29b", topCol:"#f4cb42", pants:"#3a4575", hair:{style:"short", col:"#b88a44"} }),
-      vec1: new Char({ skin:"#ecc29b", topCol:"#4da6e8", pants:"#2d3654", hair:{style:"short", col:"#4c3020"} }),
-      vec2: new Char({ skin:"#f0c8a4", topCol:"#f28da2", pants:"#3e4270", hair:{style:"fringe", col:"#c89a50"} }),
-      vec3: new Char({ skin:"#e6b892", topCol:"#88d45c", pants:"#2e3240", hair:{style:"short", col:"#2c2420"} }),
-      vec4: new Char({ skin:"#ecc29b", topCol:"#4da6e8", pants:"#2a2d3a", hair:{style:"side", col:"#282830"} }),
-      vec5: new Char({ skin:"#f2cba6", topCol:"#f6d458", pants:"#384266", hair:{style:"bob", col:"#b88c48"} }),
-    };
-    return CAST;
-  };
-- Puedes darles un teléfono con pantalla de la ciudad: c.holdChest(makePhoneProp()) (solo una vez en lazy init) y usar pose P.holdFront(f, 0.8).
-- Poses válidas de P: P.idle(f), P.walk(f), P.run(f), P.holdFront(f, walkSpeed), P.sit(), P.lie(), P.point("R"), P.up(), P.cheer(), P.wave(f), P.hold(), P.holdUp(), P.headScratch(), P.handsHead(), P.shrug(), P.kick(), P.hammer(f), P.mix(a,b,t).
-- Expresiones válidas: neutral, smile, happy, grin, laugh, shock, wow, worried, sad, angry, scream, sly, sleep, tired, cold.
-- rot = 0 mira hacia +z (a la cámara en +z), rot = Math.PI muestra la espalda, ±Math.PI/2 perfil.
-
-ESTILO VISUAL & ILUMINACIÓN (OBLIGATORIO):
-- Para el look viral pastel Roblox brillante usa light: "townDay" (con ink: false, vig: 0.04, sat: 1.08, exposure: 0.96).
-- En el plano 0 (hook) haz un plano general elevado desde [1000, 3.6, 5.8] mirando hacia [1000, 2.2, -16] (fov 50) mostrando toda la avenida pastel, rascacielos, montañas nevadas, autos y varios vecinos caminando hacia la cámara!
-- Reserva "townSunset" y "townNight" solo para tensión o giro dramático (siempre con ink: false para mantener el acabado 3D suave Roblox).
-- LIGHTS debe incluir: townDay, townSunset, townNight, night, room, fair, stadium, clinic con top, hor, sky, ground, hemiI, sunCol, sunI, az, el, fog, tint, shadowSize, exposure, sat, vig, ink.
-- El video YA tiene subtítulos grandes centrados palabra por palabra (ej. "en", "este", "pueblo"): devuelve [] en actors(f) la mayoría de los planos y solo pon 0 o 1 badge muy breve ARRIBA (dy ≈ +0.38) en momentos clave si hace falta.
-- Calcula TOTAL dinámicamente desde WO:
-  const lastSec = WO.length ? WO[WO.length - 1][1] : 75;
-  export const TOTAL = Math.max(30 * 28, Math.ceil((lastSec + 1.2) * 30));
-- Cambia de plano cada 2 a 3 segundos, alternando planos generales y primeros planos.
-- Construye 14 a 18 SHOTS continuos desde 0 hasta TOTAL sin huecos. Cada shot con movimiento de cámara (2 keys mínimo en cam).
-- Código JS puro, limpio, sin markdown ni backticks."""
-
 
 def norm_word(text: str) -> str:
     nfkd = unicodedata.normalize("NFKD", str(text).lower())
@@ -202,192 +147,6 @@ def sfx_cues():
         if 0.1 < t < DUR - 0.3 and sfx_name in fns:
             out.append((t, fns[sfx_name](), gain))
     return out
-"""
-
-
-def build_fallback_story_js(title: str, mood: str) -> str:
-    """Guaranteed-working bright pastel Roblox R6 avenue story matching the reference style."""
-    safe_hook = re.sub(r"[^A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9¿?¡!.,… ]", "", title or "EN ESTE PUEBLO…").upper().strip()
-    if len(safe_hook) > 26:
-        safe_hook = " ".join(safe_hook.split()[:4])
-    if not safe_hook:
-        safe_hook = "EN ESTE PUEBLO…"
-    twist_light = "townSunset" if mood in ("mystery", "suspense") else "townDay"
-    return f"""// Fallback 3D Roblox R6 pastel avenue ("En este pueblo...") synced dynamically to WO
-import {{ camFromKeys, back, ramp }} from "./motion.js";
-import {{ textCard }} from "./cast5.js";
-import {{ Char, P, makePhoneProp }} from "./char3d.js";
-import {{ WO }} from "./data.js";
-
-const lastSec = WO.length ? WO[WO.length - 1][1] : 75;
-export const TOTAL = Math.max(30 * 28, Math.ceil((lastSec + 1.2) * 30));
-const T = 1000;
-const K = (f, pos, look, fov = 48, o = {{}}) => ({{ f, pos, look, fov, ...o }});
-const pop = (f, a, d = 10) => back(ramp(f, a, a + d), 2.0);
-const tx = (id, pos, kd, h, o = {{}}) => ({{ id, pos, key: kd[0], draw: kd[1], cw: kd[2] || 600, ch: 300, height: 1, s: Math.max(0.001, h), ground: 0.5, shadow: false, blob: false, face: true, res: 2.2, ...o }});
-const hud = (id, f, kd, dy, wfrac = 0.80, t = 1, o = {{}}) => {{
-  const c = camAt(f), d = [c.look[0] - c.pos[0], c.look[1] - c.pos[1], c.look[2] - c.pos[2]], n = Math.hypot(...d) || 1, Dd = 1.2;
-  const fh = 2 * Dd * Math.tan(((c.fov || 46) * Math.PI) / 360), fw = fh * 0.5625, Wd = kd[2] || 600, h = (wfrac * fw * 300) / Wd;
-  const dn = [d[0] / n, d[1] / n, d[2] / n], u0 = [-dn[1] * dn[0], 1 - dn[1] * dn[1], -dn[1] * dn[2]], un = Math.hypot(...u0) || 1, up = u0.map((v) => v / un);
-  return tx(id, [c.pos[0] + dn[0] * Dd + up[0] * dy * fh, c.pos[1] + dn[1] * Dd + up[1] * dy * fh, c.pos[2] + dn[2] * Dd + up[2] * dy * fh], kd, h * t, o);
-}};
-const TC = (s, bg = "#1c2234", col = "#ffffff") => textCard(String(s), {{ size: 80, col, bg }});
-
-export const LIGHTS = {{
-  townDay:    {{ top: "#69b9ff", hor: "#c8e8ff", sky: "#f4f9ff", ground: "#b2bbc6", hemiI: 1.48, sunCol: "#fffaf0", sunI: 1.80, az: -22, el: 56, fog: [78, 190], tint: "#ffffff", shadowSize: 24, exposure: 0.93, sat: 1.14, vig: 0.02, ink: false }},
-  townSunset: {{ top: "#6f86d6", hor: "#ffbe9a", sky: "#ffe6d4", ground: "#9aa0b4", hemiI: 1.30, sunCol: "#ffd2a2", sunI: 1.65, az: -36, el: 30, fog: [65, 160], tint: "#fff4eb", shadowSize: 24, exposure: 0.94, sat: 1.15, vig: 0.05, ink: false }},
-  townNight:  {{ top: "#203060", hor: "#4a649c", sky: "#9cb4e8", ground: "#464a64", hemiI: 1.15, sunCol: "#b8d0ff", sunI: 1.35, az: 30,  el: 44, fog: [50, 130], tint: "#e8f0ff", shadowSize: 22, exposure: 0.95, sat: 1.10, vig: 0.08, ink: false }},
-  night:      {{ top: "#1e284e", hor: "#3a4a78", sky: "#b8c8ff", ground: "#38384c", hemiI: 1.15, sunCol: "#c8d8ff", sunI: 1.4,  az: 28,  el: 48, fog: [24, 80],  tint: "#e8ecff", shadowSize: 12, exposure: 0.98, sat: 1.06, vig: 0.12, ink: false }},
-  room:       {{ top: "#e8d8b8", hor: "#e8d8b8", sky: "#fff4e4", ground: "#9a6a40", hemiI: 1.45, sunCol: "#fff0d8", sunI: 2.0,  az: -30, el: 58, fog: [30, 90],  tint: "#fff9f2", shadowSize: 8,  exposure: 0.96, sat: 1.10, vig: 0.08, ink: false }},
-  fair:       {{ top: "#dfe6ee", hor: "#dfe6ee", sky: "#ffffff", ground: "#c9c3b8", hemiI: 1.5,  sunCol: "#fff4e0", sunI: 2.1,  az: -20, el: 60, fog: [30, 90],  tint: "#fffaf4", shadowSize: 10, exposure: 0.98, sat: 1.10, vig: 0.06, ink: false }},
-  stadium:    {{ top: "#5aa6e8", hor: "#cfe6f8", sky: "#fff6e0", ground: "#3f8a3a", hemiI: 1.35, sunCol: "#fff0d0", sunI: 2.2,  az: -30, el: 50, fog: [50, 160], tint: "#fffaf2", shadowSize: 14, exposure: 0.98, sat: 1.14, vig: 0.04, ink: false }},
-  clinic:     {{ top: "#eef4f2", hor: "#eef4f2", sky: "#ffffff", ground: "#c9d4d2", hemiI: 1.5,  sunCol: "#f4fbff", sunI: 1.9,  az: -25, el: 60, fog: [30, 90],  tint: "#f8fcff", shadowSize: 8,  exposure: 0.98, sat: 1.04, vig: 0.05, ink: false }},
-}};
-
-const CROWD_DEFS = [
-  {{ x: -2.0,  y: 0.0,  z: -2.2,  top: "#f6d24e", pants: "#3f4678", hair: "#c29448", st: "short",  skin: "#e8bb92", phone: true }},
-  {{ x:  1.8,  y: 0.0,  z: -3.4,  top: "#f28ea4", pants: "#3e4272", hair: "#ca9c50", st: "fringe", skin: "#f0c8a4", phone: true }},
-  {{ x: -0.75, y: 0.0,  z: -6.2,  top: "#50ace8", pants: "#2e3c5c", hair: "#4a3020", st: "short",  skin: "#ecc29b", phone: true }},
-  {{ x:  4.25, y: 0.14, z: -1.8,  top: "#86d85e", pants: "#2a2e3a", hair: "#2b2420", st: "short",  skin: "#e8be96", phone: true }},
-  {{ x: -4.25, y: 0.14, z: -4.2,  top: "#56a6e6", pants: "#282c38", hair: "#262630", st: "side",   skin: "#ecc29b", phone: true }},
-  {{ x:  0.85, y: 0.0,  z: -9.8,  top: "#f6d45a", pants: "#3c446a", hair: "#c09248", st: "bob",    skin: "#f2cba6", phone: true }},
-  {{ x:  4.25, y: 0.14, z: -8.2,  top: "#82d462", pants: "#2f3444", hair: "#4f3220", st: "short",  skin: "#e6b892", phone: true }},
-  {{ x: -4.25, y: 0.14, z: -9.5,  top: "#4da2e2", pants: "#2f3a5c", hair: "#2e2824", st: "short",  skin: "#ecc29b", phone: true }},
-  {{ x: -1.45, y: 0.0,  z: -13.2, top: "#8ad464", pants: "#383c54", hair: "#5a3a22", st: "fringe", skin: "#ecc29b", phone: true }},
-  {{ x:  2.75, y: 0.0,  z: -15.6, top: "#c494e8", pants: "#2f3246", hair: "#32241c", st: "short",  skin: "#f0c8a4", phone: true }},
-];
-
-let CAST = null;
-const getCast = () => {{
-  if (CAST) return CAST;
-  const crowd = CROWD_DEFS.map((d) => {{
-    const ch = new Char({{ skin: d.skin, topCol: d.top, pants: d.pants, hair: {{ style: d.st, col: d.hair }} }});
-    if (d.phone && typeof makePhoneProp === "function") ch.holdChest(makePhoneProp(), [0, 0.25, 0.34], [0, 0, 0]);
-    return ch;
-  }});
-  CAST = {{ crowd, hero: crowd[0], chica: crowd[1], vecino: crowd[2] }};
-  return CAST;
-}};
-
-const showTown = (W) => {{
-  W.tw.g.visible = true; W.bd.g.visible = false; W.sr.g.visible = false; W.fr.g.visible = false; W.sd.g.visible = false; W.hp.g.visible = false;
-  if (W.tw.bus) W.tw.bus.visible = false;
-  if (W.tw.door) W.tw.door.visible = false;
-  if (W.tw.fountain) W.tw.fountain.visible = false;
-  if (W.tw.signGrp) W.tw.signGrp.visible = false;
-}};
-
-const animateCars = (W, f) => {{
-  if (!Array.isArray(W.tw.cars)) return;
-  const speeds = [0.06, -0.05, 0.045];
-  const bases = [-24, -34, -44];
-  W.tw.cars.forEach((car, i) => {{
-    if (!car) return;
-    const z = bases[i % bases.length] + ((f * speeds[i % speeds.length]) % 18);
-    car.position.z = z;
-  }});
-}};
-
-const placeCrowd = (C, f, walkAmp = 0.7, drift = 0, expr = "smile") => {{
-  C.crowd.forEach((ch, i) => {{
-    const d = CROWD_DEFS[i];
-    const dz = drift * ((i % 2 === 0 ? 1 : 0.75));
-    const phase = f + i * 11;
-    ch.set(phase, {{
-      pos: [T + d.x, d.y, d.z + dz],
-      rot: i % 3 === 0 ? 0.05 : i % 3 === 1 ? -0.05 : 0,
-      pose: d.phone ? P.holdFront(phase, walkAmp) : P.walk(phase, walkAmp),
-      expr: i === 0 ? expr : (i % 4 === 0 ? "happy" : "smile"),
-    }});
-  }});
-}};
-
-const S = (i, n = 10) => Math.round((TOTAL * i) / n);
-export const SHOTS = [
-  // 0: Iconic high establishing avenue shot (dead-ringer framing for viral reference!)
-  {{ a: S(0), b: S(1), light: "townDay",
-    cam: [K(S(0), [T, 4.1, 7.6], [T, 3.0, -24], 50), K(S(1), [T, 3.4, 5.6], [T, 2.5, -20], 48)],
-    world(f, W) {{ showTown(W); animateCars(W, f); const C = getCast(); placeCrowd(C, f, 0.65, ramp(f, S(0), S(1)) * 0.9, "smile"); }},
-    actors() {{ return []; }} }},
-  // 1: Push in closer to the yellow-shirt hero & townsfolk crossing
-  {{ a: S(1), b: S(2), light: "townDay",
-    cam: [K(S(1), [T - 2.3, 2.1, 3.4], [T - 1.6, 1.35, -3.5], 44), K(S(2), [T - 1.2, 1.85, 2.0], [T - 0.9, 1.35, -4.8], 42)],
-    world(f, W) {{ showTown(W); animateCars(W, f); const C = getCast(); placeCrowd(C, f, 0.85, ramp(f, S(1), S(2)) * 1.2, "wow"); }},
-    actors() {{ return []; }} }},
-  // 2: Side angle across the colorful gabled houses
-  {{ a: S(2), b: S(3), light: "townDay",
-    cam: [K(S(2), [T + 3.2, 2.2, 2.4], [T - 1.2, 1.4, -5.0], 46), K(S(3), [T + 1.8, 1.9, 1.2], [T - 0.6, 1.4, -6.0], 42)],
-    world(f, W) {{ showTown(W); animateCars(W, f); const C = getCast(); placeCrowd(C, f, 0.5, 0.4, "smile"); }},
-    actors() {{ return []; }} }},
-  // 3: Mystery bus rolls into the pastel avenue
-  {{ a: S(3), b: S(4), light: "{twist_light}",
-    cam: [K(S(3), [T - 1.6, 2.6, 4.8], [T + 0.4, 1.7, -8.0], 48), K(S(4), [T + 0.8, 2.1, 3.6], [T, 1.6, -7.5], 44)],
-    world(f, W) {{
-      showTown(W); animateCars(W, f);
-      const t = ramp(f, S(3), S(4));
-      if (W.tw.bus) {{ W.tw.bus.visible = true; W.tw.bus.position.x = -18 + 20 * t; }}
-      const C = getCast(); placeCrowd(C, f, 0, 0, "shock");
-    }},
-    actors() {{ return []; }} }},
-  // 4: Glowing portal appears in the center of the avenue
-  {{ a: S(4), b: S(5), light: "{twist_light}",
-    cam: [K(S(4), [T + 1.0, 2.6, 3.4], [T, 1.6, -14.5], 46), K(S(5), [T + 0.4, 2.1, -0.8], [T, 1.5, -14.5], 42)],
-    kicks: [{{ f: S(4) + 10, a: 0.7 }}],
-    world(f, W) {{
-      showTown(W); animateCars(W, f);
-      if (W.tw.door) W.tw.door.visible = true;
-      const C = getCast(); placeCrowd(C, f, 0.2, 0, "shock");
-      C.hero.set(f, {{ pos: [T - 1.6, 0, -5.8], rot: Math.PI - 0.35, pose: P.handsHead(), expr: "shock" }});
-    }},
-    actors() {{ return []; }} }},
-  // 5: Dynamic low-angle reaction of the hero
-  {{ a: S(5), b: S(6), light: "townDay",
-    cam: [K(S(5), [T - 2.6, 1.5, -1.2], [T - 1.0, 1.35, -5.5], 40), K(S(6), [T - 1.8, 1.45, -2.0], [T - 1.0, 1.35, -5.5], 36)],
-    world(f, W) {{
-      showTown(W); animateCars(W, f);
-      const C = getCast(); placeCrowd(C, f, 0.6, 0, "worried");
-      C.hero.set(f, {{ pos: [T - 1.0, 0, -5.5], rot: 0.2, pose: P.point("R"), expr: "wow" }});
-    }},
-    actors() {{ return []; }} }},
-  // 6: Wide avenue view looking straight up at the pastel skyscrapers & snowy peaks
-  {{ a: S(6), b: S(7), light: "townDay",
-    cam: [K(S(6), [T, 2.2, 5.2], [T, 7.5, -48], 52), K(S(7), [T, 2.8, 3.0], [T, 9.0, -52], 50)],
-    world(f, W) {{ showTown(W); animateCars(W, f); W.tw.mG.rotation.z = -f * 0.14; const C = getCast(); placeCrowd(C, f, 0.8, 0.3, "wow"); }},
-    actors() {{ return []; }} }},
-  // 7: Sunset dramatic beat along the crosswalk
-  {{ a: S(7), b: S(8), light: "townSunset",
-    cam: [K(S(7), [T + 2.8, 1.9, 1.8], [T, 1.35, -5.2], 42), K(S(8), [T + 1.2, 1.75, 0.8], [T, 1.35, -5.0], 38)],
-    world(f, W) {{ showTown(W); animateCars(W, f); const C = getCast(); placeCrowd(C, f, 0.3, 0, "sly"); }},
-    actors() {{ return []; }} }},
-  // 8: Hero walks toward camera smiling/waving
-  {{ a: S(8), b: S(9), light: "townDay",
-    cam: [K(S(8), [T - 1.0, 1.9, 3.8], [T, 1.35, -4.0], 42), K(S(9), [T + 0.6, 1.85, 2.8], [T, 1.35, -3.6], 38)],
-    world(f, W) {{
-      showTown(W); animateCars(W, f);
-      const C = getCast(); placeCrowd(C, f, 0.75, 0.4, "grin");
-      C.hero.set(f, {{ pos: [T, 0, -2.5 + ramp(f, S(8), S(9)) * 1.4], rot: 0, pose: P.wave(f), expr: "grin" }});
-    }},
-    actors() {{ return []; }} }},
-  // 9: Clean loop back to the iconic establishing avenue shot
-  {{ a: S(9), b: TOTAL, light: "townDay",
-    cam: [K(S(9), [T, 3.1, 4.6], [T, 2.0, -16], 48), K(TOTAL, [T, 3.8, 6.2], [T, 2.3, -18], 50)],
-    world(f, W) {{ showTown(W); animateCars(W, f); const C = getCast(); placeCrowd(C, f, 0.65, 0, "smile"); }},
-    actors(f) {{ return [hud("end", f, TC({safe_hook!r}), 0.38, 0.76, pop(f, S(9) + 6))]; }} }},
-];
-
-export const shotAt = (f) => SHOTS.filter((s) => f >= s.a && f < s.b).pop() || SHOTS[SHOTS.length - 1];
-export const camAt = (f) => camFromKeys(shotAt(f).cam, f, {{ kicks: shotAt(f).kicks || [] }});
-export const lightKey = (f) => shotAt(f).light || "townDay";
-export const dofAt = () => ({{ cInf: 0 }});
-export const flashAt = (f) => {{
-  for (const fl of [S(4)]) {{
-    const d = f - fl;
-    if (d >= 0 && d < 5) return [0.35, 0.22, 0.12, 0.06, 0.02][d];
-  }}
-  return 0;
-}};
-export const worldAt = (f, W) => {{ const s = shotAt(f); if (s.world) s.world(f, W); }};
-export const actorsAt = (f) => (shotAt(f).actors ? shotAt(f).actors(f) : []);
 """
 
 
@@ -549,45 +308,21 @@ def main() -> None:
     }
     (app_path / "metadata.json").write_text(json.dumps(metadata, ensure_ascii=False, indent=2), encoding="utf-8")
 
-    # Stage 2: 3D Director generates web/story.js with real articulated Char/P characters
-    director_prompt = (
-        f"Título: {title}\n"
-        f"Mood: {mood}\n"
-        f"Narración completa:\n{narration}\n\n"
-        "Genera el archivo web/story.js completo usando personajes 3D articulados (Char, P de ./char3d.js) "
-        "y el escenario de pueblo W.tw (y otros sets W.bd/W.sr/W.hp solo si encajan). "
-        "Recuerda devolver SOLO JSON con clave story_js."
-    )
+    # Etapa 2: la IA elige escenas; el codigo 3D es fijo (director.py)
     story_path = web_dir / "story.js"
-    director_used = "fallback"
     try:
-        dir_pkg, director_used = router.call_json(DIRECTOR_SYSTEM, director_prompt, role="director", temperature=0.5)
-        story_js = as_text(dir_pkg.get("story_js"), "story_js").strip()
-        story_path.write_text(story_js + "\n", encoding="utf-8")
-        err = smoke_test_story(story_path)
-        if err:
-            print("Smoke test falló en intento 1; reparando con otra IA si hay disponible:", err)
-            writer_prov = director_used.split(":")[0]
-            fix_prompt = (
-                f"{director_prompt}\n\n"
-                f"El código anterior dio este error:\n{err}\n\n"
-                f"Corrige y devuelve SOLO JSON con story_js válido.\nCódigo anterior:\n{story_js}"
-            )
-            fix_pkg, director_used = router.call_json(
-                DIRECTOR_SYSTEM, fix_prompt, role="fixer", temperature=0.35, exclude_provider=writer_prov
-            )
-            story_js = as_text(fix_pkg.get("story_js"), "story_js").strip()
-            story_path.write_text(story_js + "\n", encoding="utf-8")
-            err2 = smoke_test_story(story_path)
-            if err2:
-                raise RuntimeError(err2)
+        resp, director_used = router.call_json(
+            DIRECTOR_SYSTEM, f"Titulo: {title}\nNarracion:\n{narration}", role="director", temperature=0.5
+        )
+        plan = limpiar_plan(resp)
     except Exception as exc:
-        print(f"WARNING: director 3D dinámico falló ({exc}); usando director 3D de respaldo en W.tw.")
-        story_path.write_text(build_fallback_story_js(title, mood), encoding="utf-8")
-        fb_err = smoke_test_story(story_path)
-        if fb_err:
-            raise RuntimeError(f"Incluso el fallback 3D falló: {fb_err}") from exc
-        director_used = "fallback_3d_town"
+        print(f"WARNING: la IA directora fallo ({exc}); escenas elegidas por palabras clave.")
+        plan, director_used = plan_automatico(narration), "automatico"
+    story_path.write_text(construir_story_js(plan), encoding="utf-8")
+    print("Escenas:", [e["tipo"] for e in plan])
+    err = smoke_test_story(story_path)
+    if err:
+        raise RuntimeError(err)
 
     metadata["director_model"] = director_used
     (app_path / "metadata.json").write_text(json.dumps(metadata, ensure_ascii=False, indent=2), encoding="utf-8")
