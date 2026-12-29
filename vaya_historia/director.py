@@ -6,7 +6,8 @@ import re
 import unicodedata
 
 TIPOS = ["avenida", "heroe", "casas", "telefonos", "miran", "correr", "solo",
-         "autobus", "portal", "reloj", "fuente", "noche", "fiesta"]
+         "autobus", "portal", "reloj", "fuente", "noche", "fiesta",
+         "cara", "arriba", "cuarto", "hospital", "cancha"]
 EXPRESIONES = ["neutral", "smile", "happy", "shock", "wow", "worried", "sad", "angry", "scream", "sly", "sleep", "cold"]
 
 DIRECTOR_SYSTEM = f"""Eres director de un video vertical de TikTok. Recibes una narracion y eliges las escenas.
@@ -17,7 +18,10 @@ Devuelve SOLO JSON: {{"escenas": [{{"tipo": "...", "palabra": "...", "expresion"
   avenida=plano general del pueblo; heroe=primer plano del protagonista; casas=vecinos junto a las casas;
   telefonos=todos con celular; miran=todos quietos mirando a camara; correr=todos huyen;
   solo=el protagonista solo en la calle vacia; autobus=llega un autobus; portal=puerta brillante;
-  reloj=torre del reloj; fuente=fuente de la plaza; noche=calle de noche; fiesta=todos celebran.
+  reloj=torre del reloj; fuente=fuente de la plaza; noche=calle de noche; fiesta=todos celebran;
+  cara=rostro del protagonista muy cerca (emocion fuerte); arriba=pueblo visto desde el cielo;
+  cuarto=dormitorio; hospital=sala de hospital; cancha=estadio o campo de juego.
+- Cambia de lugar a menudo y usa "cara" en los momentos de sorpresa o miedo.
 - "expresion": {", ".join(EXPRESIONES)}.
 - La escena debe mostrar lo que se dice en ese momento. No repitas el mismo tipo dos veces seguidas."""
 
@@ -26,7 +30,9 @@ CLAVES = [("autobus bus", "autobus"), ("puerta portal", "portal"), ("reloj hora 
           ("corren correr huyen huir", "correr"), ("mira miran miraron ojos observan", "miran"),
           ("solo nadie vacio desaparece desaparecen", "solo"), ("celular telefono pantalla senal", "telefonos"),
           ("rie rien feliz fiesta celebran", "fiesta"), ("casa casas ventana vecinos", "casas"),
-          ("yo mi me", "heroe")]
+          ("cuarto cama dormir dormi casa habitacion desperte", "cuarto"), ("hospital medico doctor enfermo", "hospital"),
+          ("estadio cancha pelota partido jugar", "cancha"), ("cielo arriba alto desde", "arriba"),
+          ("miedo cara grito vi senti entendi", "cara"), ("yo mi me", "heroe")]
 
 
 def normal(w: str) -> str:
@@ -37,7 +43,7 @@ def normal(w: str) -> str:
 def plan_automatico(narracion: str) -> list[dict]:
     """Sin IA: corta cada ~7 palabras y elige la escena por las palabras dichas."""
     palabras = narracion.split()
-    plan, relleno = [], ["avenida", "heroe", "casas", "miran"]
+    plan, relleno = [], ["avenida", "cara", "casas", "arriba"]
     for i in range(0, len(palabras), 7):
         trozo = [normal(p) for p in palabras[i:i + 7]]
         tipo = next((t for claves, t in CLAVES if set(claves.split()) & set(trozo)), None)
@@ -125,13 +131,18 @@ const CAMS = {
   reloj:     [[T - 2.0, 5.0, -18], [T - 13.5, 8.2, -34], [T - 4.5, 5.6, -22], 36],
   fuente:    [[T + 2.5, 3.4, -4.0], [T, 1.0, -14], [T - 1.0, 2.6, -7.0], 46],
   noche:     [[T, 2.4, 5.0], [T, 2.0, -16], [T, 1.9, 2.0], 48],
+  cara:      [[T + 0.25, 1.5, -0.55], [T, 1.27, -3], [T + 0.08, 1.47, -1.05], 34],
+  arriba:    [[T + 9, 17, 9], [T, 0, -13], [T + 5, 14, 5], 48],
+  cuarto:    [[1.1, 1.9, 3.9], [0, 1.05, -0.8], [0.4, 1.7, 3.2], 46],
+  hospital:  [[401.0, 1.9, 3.9], [400, 1.05, -0.8], [400.3, 1.7, 3.2], 46],
+  cancha:    [[302.5, 2.4, 5.5], [300, 1.3, -2], [300.5, 1.9, 4.2], 48],
   fiesta:    [[T - 2.0, 2.6, 3.8], [T, 1.6, -6.0], [T + 2.0, 2.2, 2.6], 46],
 };
 const LUZ = { noche: "townNight", portal: "townSunset", autobus: "townSunset", solo: "townSunset", reloj: "townSunset" };
 
 const mundo = (f, W, s) => {
-  for (const k of ["bd", "sr", "fr", "sd", "hp"]) W[k].g.visible = false;
-  W.tw.g.visible = true;
+  const set = { cuarto: ["bd", 0], hospital: ["hp", 400], cancha: ["sd", 300] }[s.tipo];
+  for (const k of ["bd", "sr", "fr", "sd", "hp", "tw"]) W[k].g.visible = k === (set ? set[0] : "tw");
   const tipo = s.tipo, t = ramp(f, s.a, s.b);
   for (const [k, on] of [["bus", "autobus"], ["door", "portal"], ["fountain", "fuente"]])
     if (W.tw[k]) W.tw[k].visible = tipo === on;
@@ -140,6 +151,16 @@ const mundo = (f, W, s) => {
   if (tipo === "reloj") { W.tw.mG.rotation.z = -f * 0.3; W.tw.hG.rotation.z = -f * 0.03; }
   (W.tw.cars || []).forEach((car, i) => { car.position.z = -24 - 9 * i + ((f * 0.05) % 16); });
   cast().forEach((p, i) => {
+    if (set) {
+      // interiores: solo el protagonista y, si caben, dos personajes mas
+      if (i > 2) return;
+      p.tel.visible = false;
+      const x = [0, -1.2, 1.3][i], z = [0.2, -0.5, -0.4][i];
+      const pose = i === 0 && tipo === "cancha" ? P.run(f) : i === 0 ? P.idle(f) : P.idle(f + 40 * i);
+      p.ch.set(f + i * 11, { pos: [set[1] + x, 0, z], rot: [0, 0.5, -0.5][i], pose, expr: s.expresion });
+      return;
+    }
+    if (tipo === "cara" && i > 0 && p.z > -6) return;
     if (tipo === "solo" && i > 0) return;
     const ph = f + i * 11;
     let x = p.x, z = p.z, rot = 0, pose = P.idle(ph);
@@ -150,7 +171,7 @@ const mundo = (f, W, s) => {
     if (tipo === "autobus" || tipo === "portal") { x = p.x < 0 ? -3.3 + (i % 3) * 0.4 : 3.0 + (i % 2) * 0.4; rot = x < 0 ? 0.7 : -0.7; }
     if (tipo === "fuente") { x = (i % 2 ? 2.6 : -2.6) + p.x * 0.3; }
     if (tipo === "solo") { x = 0; z = -5; pose = P.headScratch(); }
-    if (tipo === "heroe" && i === 0) pose = P.shrug();
+    if (tipo === "cara" && i === 0) { x = 0; z = -3; }
     p.tel.visible = tipo === "telefonos";
     p.ch.set(ph, { pos: [T + x, 0, z], rot, pose, expr: s.expresion });
   });
