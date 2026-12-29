@@ -22,6 +22,7 @@ if str(SCRIPT_DIR) not in sys.path:
 
 from ai_router import FreeAIRouter  # noqa: E402
 from director import DIRECTOR_SYSTEM, construir_story_js, limpiar_plan, plan_automatico  # noqa: E402
+from temas import idea_al_azar  # noqa: E402
 
 TEMA = sys.argv[1].strip() if len(sys.argv) > 1 else ""
 APP_DIR = sys.argv[2] if len(sys.argv) > 2 else str(SCRIPT_DIR / "template")
@@ -36,14 +37,14 @@ Devuelve SOLO un objeto JSON válido con estas claves exactas:
 - title: título viral en español (<80 chars, una palabra en MAYÚSCULAS, un emoji, termina en #shorts)
 - description: 2-3 frases con intriga sin revelar el giro + pregunta para comentarios
 - hashtags: lista de 5 hashtags simples en ASCII sin tildes ni espacios
-- mood: uno de "mystery", "suspense", "epic", "upbeat" (para «En este pueblo…» usa "mystery" o "suspense")
+- mood: uno de "mystery", "suspense", "epic", "upbeat" (elige el que vaya con el genero; no todo es misterio)
 - narration: guion hablado en español natural, 95 a 125 palabras (objetivo 35-45 segundos a velocidad +6%).
   REGLAS DEL GUION:
   0. Frases cortas (máximo 10 palabras). Sin saludos ni introducción. Algo nuevo pasa en cada frase. La última frase conecta con la primera para que se vea en bucle.
-  1. Gancho brutal en la PRIMERA frase (primeros 2 segundos): empieza con «En este pueblo…» o la premisa del tema con una regla surrealista/misteriosa.
-  2. Estructura de retención: Regla del pueblo → prueba/consecuencia → escalada → giro inesperado («Pero aquí viene lo raro…» o «Excepto yo…») → cierre redondo o bucle.
+  1. Gancho brutal en la PRIMERA frase (primeros 2 segundos): empieza con «En este pueblo…» o la premisa del tema con una regla surrealista y clara. No todo es terror: respeta el genero pedido.
+  2. Estructura de retención: Regla del pueblo → prueba/consecuencia → escalada → giro inesperado (dicho de una forma distinta cada vez) → cierre redondo o bucle.
   3. Escribe números en letras para TTS («tres de la mañana», «mil novecientos noventa»). Usa «…» para pausas dramáticas.
-  4. Acciones muy visuales (caminar por la plaza, mirar el reloj de la torre, llegar el autobús, abrirse una puerta misteriosa, vecinos mirando).
+  4. Acciones muy visuales (correr, abrir regalos, celebrar, discutir, usar objetos) en varios lugares distintos.
 - sfx_beats: lista de 8 a 14 objetos {"word": "palabra_clave_sin_tildes", "after": 0, "sfx": "sting|whoosh|pop|thunk|ting|tick|rumble|magic|crickets|cheer|plop|creak|clank|bigbang", "gain": 0.5}
 - braam_words: lista de 2 a 4 palabras clave (minúsculas, sin tildes) para golpes dramáticos (hook y giro).
 - dialogue: opcional, lista de 0 o 1 frase muy corta {"speaker": "vecino", "voice": "joven|mujer|grave", "text": "..."} si un personaje reacciona. Si no hace falta, [].
@@ -154,7 +155,7 @@ def main() -> None:
     topic_prompt = (
         f"Tema pedido por el usuario: {TEMA}"
         if TEMA
-        else "Inventa una historia viral y original del formato «En este pueblo…» con una regla misteriosa o surrealista que enganche en los primeros 2 segundos (ej. autobús de medianoche, reloj de la plaza que se detiene, puertas prohibidas, sombras que desaparecen, etc.)."
+        else idea_al_azar()
     )
     user_writer = f"{topic_prompt}\nEstilo visual objetivo: {ESTILO}"
 

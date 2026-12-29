@@ -21,7 +21,8 @@ Valores permitidos:
 {_lista}
 Reglas: cada escena muestra lo que se dice en ese momento. No repitas la misma toma dos veces seguidas.
 Alterna planos cercanos y generales. Cambia de lugar cuando la historia avance. Usa toma "pantalla" con "texto"
-para alertas o mensajes. Usa accesorios y efectos, pero no en todas las escenas."""
+para alertas o mensajes. Usa "sombra" o "misterioso" SOLO si la narracion los menciona.
+Usa accesorios y efectos, pero no en todas las escenas."""
 
 
 def normal(w: str) -> str:

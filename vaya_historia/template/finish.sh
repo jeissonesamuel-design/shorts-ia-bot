@@ -25,7 +25,13 @@ if [[ -f scripts/make_subtitles.py && -s work/words_out.json ]]; then
   fi
 fi
 
-ffmpeg -hide_banner -v error -y -i audio/music.wav -af "highpass=f=110,equalizer=f=2500:t=q:w=1:g=4" audio/music_hp.wav
+# Musica: solo la tuya. Sube un archivo vaya_historia/template/musica.mp3; si no existe, sale sin musica.
+DV=$(ffprobe -v error -show_entries format=duration -of csv=p=0 voice.wav)
+if [[ -s musica.mp3 ]]; then
+  ffmpeg -hide_banner -v error -y -stream_loop -1 -i musica.mp3 -t "$DV" -ac 1 -ar 48000 audio/music_hp.wav
+else
+  ffmpeg -hide_banner -v error -y -f lavfi -i anullsrc=r=48000:cl=mono -t "$DV" audio/music_hp.wav
+fi
 python3 scripts/mix.py voice.wav audio/music_hp.wav audio/sfx.wav
 L=$(ffmpeg -i audio/mix.wav -af ebur128 -f null - 2>&1 | grep "I:" | tail -1 | awk '{print $2}')
 [[ -n "$L" ]] || { echo "No se pudo medir loudness del audio" >&2; exit 1; }
