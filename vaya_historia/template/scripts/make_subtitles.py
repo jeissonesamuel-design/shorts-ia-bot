@@ -102,15 +102,15 @@ def chunk_words(words: list[dict], max_words: int = 4, max_chars: int = 24) -> l
 
 def build_ass(words: list[dict], width: int, height: int) -> str:
     import os
-    style_mode = os.environ.get("SUBTITLE_STYLE", "word").strip().lower()
+    style_mode = os.environ.get("SUBTITLE_STYLE", "chunk").strip().lower()
     scale = width / 720.0
 
     if style_mode == "chunk":
         # Optional legacy lower-third karaoke chunk mode
-        font_size = max(32, int(round(52 * scale)))
+        font_size = max(32, int(round(62 * scale)))
         outline = max(3, int(round(5 * scale)))
         shadow = max(1, int(round(3 * scale)))
-        margin_v = int(round(235 * (height / 1280.0)))
+        margin_v = int(round(300 * (height / 1280.0)))
         margin_lr = int(round(48 * scale))
         header = f"""[Script Info]
 ScriptType: v4.00+
@@ -136,9 +136,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                     end_t = start_t + 0.08
                 parts = []
                 for j, w in enumerate(ch):
-                    txt = esc_ass(w["disp"].upper())
+                    txt = esc_ass(w["disp"])
                     if j == active_idx:
-                        parts.append(r"{\c&H004CC8F6&\fscx108\fscy108}" + txt + r"{\c&H00FFFFFF&\fscx100\fscy100}")
+                        parts.append(r"{\c&H0000D7FF&}" + txt + r"{\c&H00FFFFFF&}")
                     else:
                         parts.append(txt)
                 lines.append(f"Dialogue: 0,{ass_time(start_t)},{ass_time(end_t)},Default,,0,0,0,,{' '.join(parts)}")
