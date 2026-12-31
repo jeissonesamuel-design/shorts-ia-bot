@@ -40,7 +40,7 @@ Devuelve SOLO un objeto JSON válido con estas claves exactas:
 - mood: uno de "mystery", "suspense", "epic", "upbeat" (elige el que vaya con el genero; no todo es misterio)
 - narration: guion hablado en español natural, 260 a 300 palabras OBLIGATORIO (video de 1:30 a 2 minutos).
   REGLAS DEL GUION:
-  0. Frases cortas (máximo 10 palabras). Sin saludos ni introducción. Algo nuevo pasa en cada frase. Divide la historia en 4 partes: regla, primer problema, complicacion mayor y desenlace con giro. La última frase conecta con la primera para que se vea en bucle.
+  0. Frases cortas (máximo 10 palabras). Sin saludos ni introducción. Algo nuevo pasa en cada frase. Divide la historia en 4 partes: regla, primer problema, complicacion mayor y desenlace con giro. Cada parte ocurre en un lugar distinto y aparece alguien nuevo. La última frase conecta con la primera para que se vea en bucle.
   1. Gancho brutal en la PRIMERA frase (primeros 2 segundos): empieza con «En este pueblo…» o la premisa del tema con una regla surrealista y clara. No todo es terror: respeta el genero pedido.
   2. Estructura de retención: Regla del pueblo → prueba/consecuencia → escalada → giro inesperado (dicho de una forma distinta cada vez) → cierre redondo o bucle.
   3. Escribe números en letras para TTS («tres de la mañana», «mil novecientos noventa»). Usa «…» para pausas dramáticas.

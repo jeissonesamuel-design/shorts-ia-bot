@@ -21,7 +21,7 @@ medidas entre 0.03 y 0.6, pos relativa a la mano).
 Valores permitidos:
 {_lista}
 Reglas: cada escena muestra lo que se dice en ese momento. No repitas la misma toma dos veces seguidas.
-Alterna planos cercanos y generales. Cambia de lugar cuando la historia avance. Usa toma "pantalla" con "texto"
+Alterna planos cercanos y generales. Usa al menos 5 lugares y 4 personajes distintos en el video. Usa toma "pantalla" con "texto"
 para alertas o mensajes. Usa "sombra" o "misterioso" SOLO si la narracion los menciona.
 Usa accesorios y efectos, pero no en todas las escenas."""
 
@@ -66,6 +66,46 @@ def limpiar_plan(respuesta: dict) -> list[dict]:
     plan = [_escena(e) for e in (respuesta.get("escenas") or [])[:60] if isinstance(e, dict)]
     if len(plan) < 20:
         raise ValueError(f"La IA devolvio solo {len(plan)} escenas validas")
+    return variar(plan)
+
+
+# Lugares cercanos a cada uno, para no quedarse todo el video en el mismo cuarto
+VECINOS = {"hospital": ["pasillo", "calle", "sala"], "cuarto": ["sala", "cocina", "calle"], "sala": ["cocina", "calle", "cuarto"],
+           "cocina": ["sala", "parque", "calle"], "aula": ["pasillo", "cancha", "biblioteca"], "pasillo": ["aula", "calle", "biblioteca"],
+           "calle": ["plaza", "tienda", "parque"], "plaza": ["calle", "tienda", "parque"], "parque": ["plaza", "bosque", "calle"],
+           "bosque": ["cueva", "parque", "cementerio"], "tienda": ["calle", "plaza", "sala"], "policia": ["calle", "pasillo", "plaza"]}
+PLANOS = ["general", "medio", "cara", "lado", "bajo", "medio", "arriba", "general", "ojos", "lado", "espalda", "seguir"]
+REPARTO = ["amiga", "mama", "abuelo", "maestra", "amigo", "doctor", "hermana", "policia", "abuela", "hermano"]
+
+
+def variar(plan: list[dict]) -> list[dict]:
+    anterior, racha, salidas, turno = None, 0, 0, 0
+    for i, e in enumerate(plan):
+        # 1) nunca mas de 3 escenas seguidas en el mismo sitio
+        base = e["lugar"]
+        racha = racha + 1 if base == anterior else 1
+        anterior = base
+        if racha > 3 and (racha - 4) % 5 < 2:
+            otros = VECINOS.get(base, ["calle", "plaza", "parque"])
+            e["lugar"] = otros[salidas % len(otros)]
+            salidas += (racha - 4) % 5 == 1
+        # 2) planos siempre distintos (la pantalla se respeta, pero no dos seguidas)
+        if e["toma"] != "pantalla" or (i and plan[i - 1]["toma"] == "pantalla"):
+            e["toma"] = PLANOS[i % len(PLANOS)]
+        # 3) cada pocas escenas, plano de reaccion de otra persona
+        if i % 4 == 2 and e["toma"] != "pantalla":
+            principal = e["personajes"][0]
+            otro = next((p for p in e["personajes"][1:] if p != "todos"), None)
+            if not otro:
+                otro = REPARTO[turno % len(REPARTO)]
+                turno += 1
+            if otro != principal:
+                e["personajes"] = [otro, principal]
+                e.pop("accesorio", None)
+                e.pop("objeto", None)
+        # 4) acompanante para conversar en vez de un solo muneco parado
+        elif len(e["personajes"]) == 1 and i % 2 and e["toma"] in ("medio", "lado", "general"):
+            e["personajes"].append(REPARTO[(i // 6) % len(REPARTO)])
     return plan
 
 
@@ -100,7 +140,7 @@ def plan_automatico(narracion: str) -> list[dict]:
              "accesorio": _buscar(COSAS, trozo),
              "personajes": ["protagonista", "todos"] if trozo & {"todos", "nadie", "pueblo"} else ["protagonista"]}
         plan.append(_escena(e))
-    return plan
+    return variar(plan)
 
 
 def construir_story_js(plan: list[dict]) -> str:

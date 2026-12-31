@@ -271,6 +271,28 @@ const LUGAR = {
   policia: (s) => { cuartoBase(s, "#a8b8cc", bricks("#8a8e98", "#60646c", 14, 14)); box(s, 2.8, 1.1, 0.9, M("#2a3a5a"), 2.4, 0.55, -3.2, 0.06); plano(s, 2.6, 0.8, label("POLICÍA", "#1a2a5a", "#ffd21f"), 0, 3.4, -4.45); for (let x = -4.4; x < -1.4; x += 0.4) cyl(s, 0.04, 0.04, 3, metal("#444c58"), x, 1.5, -3.6); },
   faro: (s, e) => { suelo(s, noise("#5a6a50", ["#6a7a5c", "#48563e"], 20, 20)); const g = grp(s, 0, 0, -8); for (let i = 0; i < 6; i++) cyl(g, 1.38 - i * 0.12, 1.5 - i * 0.12, 1.3, M(i % 2 ? "#e8e4da" : "#c83c34"), 0, 0.65 + i * 1.3, 0, 24); cyl(g, 0.62, 0.62, 0.8, G("#ffe9a0", 3), 0, 8.2, 0); cone(g, 1, 0.9, M("#7a2420"), 0, 9.05, 0); box(g, 1.1, 1.8, 0.2, M("#5a3424"), 0, 0.9, 1.45, 0.04); },
 };
+// --- relleno de cada lugar: muebles y detalles para que nunca se vea una pared vacia ---
+const cuadro = (s, x, y, c) => { box(s, 1, 0.75, 0.08, M("#5a3a22"), x, y, -4.44); box(s, 0.86, 0.61, 0.1, M(c), x, y, -4.43); ball(s, 0.13, M("#ffd860"), x - 0.2, y + 0.1, -4.37).scale.z = 0.2; };
+const planta = (s, x, z) => { cyl(s, 0.28, 0.2, 0.5, M("#c0603a"), x, 0.25, z); for (let i = 0; i < 7; i++) ball(s, 0.22, M("#3a8a44", { flatShading: true }), x + Math.cos(i) * 0.2, 0.75 + (i % 3) * 0.2, z + Math.sin(i) * 0.2); };
+const lampara = (s, x) => { cyl(s, 0.02, 0.02, 0.7, M("#333"), x, 4.4, -2.5); cone(s, 0.4, 0.3, M("#e8a030"), x, 4, -2.5); ball(s, 0.12, G("#fff0b0", 2), x, 3.86, -2.5); };
+const puertaPared = (s, x, c) => { box(s, 1.5, 3, 0.1, M("#f4efe4"), x, 1.5, -4.45); box(s, 1.3, 2.85, 0.14, M(c), x, 1.43, -4.43, 0.02); ball(s, 0.07, metal("#e8b030"), x + 0.45, 1.4, -4.32); };
+const RELLENO = {
+  hospital: (s) => { cama(s, 2.7, -2.8, "#f0a0b0"); for (const x of [-4, 1]) { box(s, 0.9, 2.6, 0.08, M("#58b0b8"), x, 1.6, -3.2, 0.03); box(s, 1, 0.07, 0.1, metal("#aaa"), x, 2.95, -3.2); }
+    cyl(s, 0.03, 0.03, 2.2, metal("#b8c0cc"), -1.1, 1.1, -3); box(s, 0.3, 0.42, 0.12, M("#d8f0ff"), -1.1, 2.1, -3, 0.06); puertaPared(s, -3.2, "#7aa8c8"); ventana(s, 2.6, false); cuadro(s, -0.6, 2.9, "#e86a70"); planta(s, 4.3, -3.6); lampara(s, 0); },
+  cuarto: (s) => { cuadro(s, -1.2, 2.8, "#e8806a"); cuadro(s, -2.6, 3.2, "#58b888"); planta(s, 0.2, -3.8); puertaPared(s, -0.2, "#a86a3a"); box(s, 0.6, 0.6, 0.5, M("#8a5a38"), -1.1, 0.3, -3.9, 0.04); ball(s, 0.2, G("#ffd880", 1.5), -1.1, 0.85, -3.9); lampara(s, 1); },
+  sala: (s) => { cuadro(s, -1.4, 2.7, "#6a8ad8"); cuadro(s, 0.1, 2.9, "#e8b848"); planta(s, 1.9, -3.8); planta(s, -4.3, -3); puertaPared(s, 4.3, "#8a4a2a"); box(s, 1.4, 0.35, 0.8, M("#8a5a38"), -0.6, 0.3, -1.9, 0.05); lampara(s, -1); },
+  cocina: (s) => { box(s, 2, 0.12, 1.2, M("#a86a3a"), 2, 0.95, -2.2, 0.03); for (const x of [1.2, 2.8]) cyl(s, 0.06, 0.06, 0.95, M("#7a4a26"), x, 0.47, -2.2); ball(s, 0.16, M("#e8402c"), 1.7, 1.17, -2.2); ball(s, 0.14, M("#f0b820"), 2.1, 1.15, -2.1); cyl(s, 0.22, 0.18, 0.3, metal("#c8ced8"), -2.8, 1.25, -4.1); cuadro(s, 1.4, 3.1, "#58a860"); lampara(s, 2); },
+  aula: (s) => { cuadro(s, -4, 2.8, "#e8806a"); planta(s, 4.4, -3.8); lampara(s, -2); lampara(s, 2); },
+  pasillo: (s) => { planta(s, -1.9, -3); planta(s, 1.9, -6); },
+  biblioteca: (s) => { box(s, 2.2, 0.12, 1, M("#8a5a38"), 2.4, 0.9, -2, 0.03); for (let i = 0; i < 4; i++) box(s, 0.5, 0.1, 0.36, M(["#8a2a2a", "#2a5a8a", "#2a7a4a", "#c89a30"][i]), 2.4, 1.02 + i * 0.1, -2); lampara(s, -2); lampara(s, 2); },
+  tienda: (s) => { for (const x of [-4, -3]) box(s, 0.8, 0.8, 0.8, M("#b88a50"), x, 0.4, -2.4, 0.04); box(s, 0.5, 0.35, 0.4, M("#333a48"), 2.8, 1.25, -1.8, 0.04); plano(s, 3, 0.7, label("LA TIENDA", "#c0302a", "#fff"), 0, 3.6, -4.4); lampara(s, -2); lampara(s, 2); },
+  policia: (s) => { cuadro(s, -0.4, 2.3, "#88a0c0"); puertaPared(s, 4.2, "#3a4a6a"); planta(s, 0.6, -3.8); lampara(s, 0); },
+  calle: (s) => { for (const x of [-2.6, 2.7]) { box(s, 1.3, 0.1, 0.5, M("#a06a38"), x, 0.5, -3.5); box(s, 1.3, 0.5, 0.08, M("#a06a38"), x, 0.85, -3.75); } cyl(s, 0.2, 0.2, 0.6, M("#d8342c"), -3.2, 0.3, -1.8); planta(s, 3.3, -2); },
+  plaza: (s) => { for (const x of [-3, 3]) { cyl(s, 0.05, 0.05, 1.6, M("#eee"), x, 0.8, -2.6); cone(s, 0.9, 0.4, M(x < 0 ? "#e8403c" : "#38a0e8"), x, 1.8, -2.6, 10); box(s, 1.2, 0.7, 0.7, M("#c8904a"), x, 0.35, -2.6, 0.04); for (let i = 0; i < 6; i++) ball(s, 0.11, M(["#f0b820", "#e8402c", "#60b840"][i % 3]), x - 0.4 + i * 0.16, 0.8, -2.5); } },
+};
+// gente al fondo, para que el pueblo se vea vivo
+const FONDO = { hospital: ["doctor", "abuela"], calle: ["amigo", "abuela"], plaza: ["mama", "hermano", "abuelo"], parque: ["amiga", "hermano"], aula: ["amigo", "amiga", "hermana"], pasillo: ["maestra", "amigo"], tienda: ["abuelo"], biblioteca: ["anciano"], policia: ["policia"], cancha: ["amigo", "hermano"], playa: ["amiga"] };
+
 const INTERIOR = ["aula", "pasillo", "cuarto", "sala", "cocina", "hospital", "biblioteca", "tienda", "refugio", "policia", "cueva"];
 
 // --- personajes ---
@@ -326,6 +348,7 @@ function armar(i) {
   const s = newScene(interior && e.hora !== "noche" ? { top: "#2a2430", bot: "#4a3c48", hemi: "#fff0e0", sun: "#ffe4c0", sunI: 1.7, hemiI: 1.05 } : { ...hora, fog: [28, 110] });
   if (e.hora === "noche" && !interior) stars(s);
   (LUGAR[e.lugar] || LUGAR.calle)(s, e);
+  if (RELLENO[e.lugar]) RELLENO[e.lugar](s);
   if (e.efecto === "apagon") s.children.filter((c) => c.isLight).forEach((c) => (c.intensity *= 0.25));
   const ticks = [];
   const fx = efecto(s, e.efecto); if (fx) ticks.push(fx);
@@ -336,6 +359,10 @@ function armar(i) {
   nombres.forEach((n, k) => {
     if (n === "todos") { for (let j = 0; j < 7; j++) actores.push({ c: person(s, GENTE[j]), at: [(j % 4 - 1.5) * 1.3 + (j > 3 ? 0.6 : 0), 0, -1.6 - Math.floor(j / 4) * 1.3], extra: true }); return; }
     actores.push({ c: person(s, ELENCO[n] || ELENCO.protagonista), at: POS[k], n });
+  });
+  const fondo = [];
+  if (e.toma !== "pantalla" && !nombres.includes("todos")) (FONDO[e.lugar] || []).filter((n) => !nombres.includes(n)).forEach((n, k) => {
+    fondo.push({ c: person(s, ELENCO[n]), x: [-2.7, 2.6, -0.9][k], z: [-1.9, -2.3, -2.9][k], fase: k * 2 + i });
   });
   const lider = actores.find((a) => !a.extra) || actores[0];
   if (lider.extra) lider.at = [0, 0, 0];
@@ -350,20 +377,22 @@ function armar(i) {
     else plano(s, 3, 0.9, label(e.texto, "#1c3a30", "#ffffff", 768, 230), 0, 3.0, interior ? -4.3 : -3);
   }
   const l = new THREE.PointLight("#fff0e0", e.hora === "noche" ? 3 : 1.5, 6); l.position.set(1, 2, 2); s.add(l);
-  return { s, e, actores, lider, ticks, enMano };
+  ticks.push((t) => fondo.forEach((f, k) => { const anda = k === 0; const x = anda ? f.x + ((t * 0.7 + i) % 3) - 1 : f.x;
+    f.c.set({ at: [x, 0, f.z], ry: anda ? 1.3 : -f.x * 0.3, expr: e.expresion === "scream" ? "shock" : "neutral", pose: anda ? "run" : "idle", t: anda ? t * 0.45 : t + f.fase }); }));
+  return { s, e, actores, lider, ticks, enMano, dos: actores.length > 1 && !actores[1].extra && !actores[0].extra, i };
 }
 
 // camara: [posicion inicial, posicion final, mirada, fov]
 function camara(e, h, interior) {
   const y = 1.55 * h;
   const C = {
-    general: [[1.6, 2.7, 7], [0.7, 2.3, 5.6], [0, 1.4, -0.8], 46],
-    medio: [[-0.8, 1.8, 4.2], [-0.3, 1.75, 3.5], [0, 1.35 * h, 0], 40],
+    general: [[3, 3.2, 7.4], [1, 2.4, 5.6], [0, 1.3, -1.2], 48],
+    medio: [[-2.3, 2.3, 5], [-1.2, 2, 4], [-0.3, 1.25 * h, -0.3], 42],
     cara: [[0.45, y + 0.1, 3], [0.15, y + 0.05, 2.5], [0, y - 0.1, 0], 37],
     ojos: [[0.05, y + 0.06, 2.2], [0, y + 0.05, 1.85], [0, y, 0], 34],
     bajo: [[-1.4, 0.45, 3.4], [-0.6, 0.55, 3], [0, 1.6 * h, 0], 52],
     arriba: [[4, interior ? 4.2 : 9, 6], [2.4, interior ? 3.9 : 7.5, 4.6], [0, 0.6, -1], 48],
-    lado: [[4.3, 1.7, 1.4], [3.8, 1.65, 0.2], [0, 1.25, -0.2], 42],
+    lado: [[4.4, 1.9, 3.2], [3.6, 1.75, 2], [-0.4, 1.25, -0.6], 44],
     espalda: [[0.9, 2.3, -2.7], [0.6, 2.2, -2.2], [-0.2, 1.4, 2], 52],
     seguir: [[0.6, 2.1, 5.2], [0.3, 1.9, 4.2], [0, 1.2, 0], 48],
     pantalla: [[0, 1.6, 4], [0, 1.55, 3.6], [0, 1.45, 0], 40],
@@ -395,7 +424,7 @@ window.renderFrame = (f) => {
     if (actual) actual.s.traverse((o) => { o.geometry?.dispose(); for (const m of [].concat(o.material || [])) { m.map?.dispose(); m.dispose(); } o.shadow?.map?.dispose(); });
     actual = armar(i); actualI = i;
   }
-  const { s, e, actores, lider, ticks, enMano } = actual;
+  const { s, e, actores, lider, ticks, enMano, dos } = actual;
   const dur = (i + 1 < inicios.length ? inicios[i + 1] : TOTAL) - inicios[i];
   const t = (f - inicios[i]) / 30, u = (f - inicios[i]) / dur;
   const avanza = e.accion === "correr" ? -2.6 : e.accion === "caminar" ? -1 : 0;
@@ -405,7 +434,9 @@ window.renderFrame = (f) => {
     if (a.n === "sombra" || a.n === "misterioso") pose = "menace";
     else if (!soy && ["muneca", "dar_mano"].includes(pose.replace("wrist", "muneca").replace("reach", "dar_mano"))) pose = "idle";
     const z = a.at[2] - avanza * u * (e.toma === "espalda" ? -1 : 1) - (avanza ? 1 : 0);
-    const ry = e.toma === "espalda" && avanza ? Math.PI : a.at[0] * -0.2;
+    let ry = e.toma === "espalda" && avanza ? Math.PI : a.at[0] * -0.2;
+    // conversacion: los dos primeros se miran
+    if (dos && !avanza && k < 2 && ["lado", "medio", "general", "arriba"].includes(e.toma)) ry = k === 0 ? -0.75 : 0.95;
     a.c.set({ at: [a.at[0], pose === "sit" ? -0.3 : 0, avanza ? z : a.at[2]], ry, expr: a.extra ? (["shock", "scream"].includes(e.expresion) ? "shock" : "neutral") : e.expresion, pose, t: t + k * 0.4 });
     if (soy && enMano && !["run", "up", "scared"].includes(pose)) { const br = a.c.arms[1]; br.p.rotation.set(-0.55, 0, 0.12); br.e.rotation.set(-1.1, 0, 0); if (a.mano) a.mano.rotation.x = 1.65; }
   });
@@ -413,7 +444,10 @@ window.renderFrame = (f) => {
   const [p0, p1, look, fov] = camara(e, lider.c.root.scale.y, INTERIOR.includes(e.lugar));
   camera.position.set(p0[0] + (p1[0] - p0[0]) * u, p0[1] + (p1[1] - p0[1]) * u, p0[2] + (p1[2] - p0[2]) * u + (avanza && e.toma !== "espalda" ? -avanza * u - 1 : 0));
   if (e.efecto === "temblor") camera.position.x += Math.sin(t * 47) * 0.06;
-  camera.fov = fov; camera.updateProjectionMatrix(); camera.lookAt(look[0], look[1], look[2] + (avanza && e.toma !== "espalda" ? -avanza * u - 1 : 0));
+  // golpe de zoom al entrar y lado alterno para que no todo sea de frente
+  const lado = actual.i % 2 && INTERIOR.includes(e.lugar) ? -1 : 1;
+  camera.position.x = look[0] + (camera.position.x - look[0]) * lado;
+  camera.fov = fov * (1 + 0.14 * Math.max(0, 1 - t * 5)); camera.updateProjectionMatrix(); camera.lookAt(look[0], look[1], look[2] + (avanza && e.toma !== "espalda" ? -avanza * u - 1 : 0));
   pass.scene = s; comp.render();
   return true;
 };
