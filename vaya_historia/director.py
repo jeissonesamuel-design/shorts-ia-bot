@@ -10,7 +10,8 @@ CAT = json.loads((Path(__file__).parent / "catalogo.json").read_text(encoding="u
 _lista = "\n".join(f"- {k}: {', '.join(v)}" for k, v in CAT.items())
 
 DIRECTOR_SYSTEM = f"""Eres director de un video vertical de TikTok estilo «En este pueblo…». Recibes la narracion.
-Devuelve SOLO JSON: {{"escenas": [ {{...}} ]}} con 12 a 18 escenas en orden, una cada 2 o 3 segundos.
+Devuelve SOLO JSON: {{"escenas": [ {{...}} ]}} con 35 a 45 escenas en orden, una cada 2 o 3 segundos,
+repartidas por TODA la narracion hasta la ultima frase.
 Cada escena: "palabra" (palabra EXACTA de la narracion donde empieza), "lugar", "hora", "toma", "accion",
 "expresion", "personajes" (lista de 1 a 3; el primero es el que se ve de cerca),
 y opcionales "accesorio", "grande", "efecto", "texto" (maximo 5 palabras, para pizarra, cartel o pantalla),
@@ -62,8 +63,8 @@ def _escena(e: dict) -> dict:
 
 
 def limpiar_plan(respuesta: dict) -> list[dict]:
-    plan = [_escena(e) for e in (respuesta.get("escenas") or [])[:22] if isinstance(e, dict)]
-    if len(plan) < 8:
+    plan = [_escena(e) for e in (respuesta.get("escenas") or [])[:60] if isinstance(e, dict)]
+    if len(plan) < 20:
         raise ValueError(f"La IA devolvio solo {len(plan)} escenas validas")
     return plan
 

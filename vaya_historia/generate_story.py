@@ -38,14 +38,14 @@ Devuelve SOLO un objeto JSON válido con estas claves exactas:
 - description: 2-3 frases con intriga sin revelar el giro + pregunta para comentarios
 - hashtags: lista de 5 hashtags simples en ASCII sin tildes ni espacios
 - mood: uno de "mystery", "suspense", "epic", "upbeat" (elige el que vaya con el genero; no todo es misterio)
-- narration: guion hablado en español natural, 95 a 125 palabras (objetivo 35-45 segundos a velocidad +6%).
+- narration: guion hablado en español natural, 260 a 300 palabras OBLIGATORIO (video de 1:30 a 2 minutos).
   REGLAS DEL GUION:
-  0. Frases cortas (máximo 10 palabras). Sin saludos ni introducción. Algo nuevo pasa en cada frase. La última frase conecta con la primera para que se vea en bucle.
+  0. Frases cortas (máximo 10 palabras). Sin saludos ni introducción. Algo nuevo pasa en cada frase. Divide la historia en 4 partes: regla, primer problema, complicacion mayor y desenlace con giro. La última frase conecta con la primera para que se vea en bucle.
   1. Gancho brutal en la PRIMERA frase (primeros 2 segundos): empieza con «En este pueblo…» o la premisa del tema con una regla surrealista y clara. No todo es terror: respeta el genero pedido.
   2. Estructura de retención: Regla del pueblo → prueba/consecuencia → escalada → giro inesperado (dicho de una forma distinta cada vez) → cierre redondo o bucle.
   3. Escribe números en letras para TTS («tres de la mañana», «mil novecientos noventa»). Usa «…» para pausas dramáticas.
   4. Acciones muy visuales (correr, abrir regalos, celebrar, discutir, usar objetos) en varios lugares distintos.
-- sfx_beats: lista de 8 a 14 objetos {"word": "palabra_clave_sin_tildes", "after": 0, "sfx": "sting|whoosh|pop|thunk|ting|tick|rumble|magic|crickets|cheer|plop|creak|clank|bigbang", "gain": 0.5}
+- sfx_beats: lista de 20 a 30 objetos {"word": "palabra_clave_sin_tildes", "after": 0, "sfx": "sting|whoosh|pop|thunk|ting|tick|rumble|magic|crickets|cheer|plop|creak|clank|bigbang", "gain": 0.5}
 - braam_words: lista de 2 a 4 palabras clave (minúsculas, sin tildes) para golpes dramáticos (hook y giro).
 - dialogue: opcional, lista de 0 o 1 frase muy corta {"speaker": "vecino", "voice": "joven|mujer|grave", "text": "..."} si un personaje reacciona. Si no hace falta, [].
 No incluyas markdown ni texto fuera del JSON."""
@@ -74,7 +74,7 @@ def build_safe_cues(script_pkg: dict[str, Any]) -> str:
     sfx_raw = script_pkg.get("sfx_beats") or []
     clean_beats: list[tuple[str, float, str, float]] = []
     if isinstance(sfx_raw, list):
-        for item in sfx_raw[:18]:
+        for item in sfx_raw[:40]:
             if not isinstance(item, dict):
                 continue
             w = norm_word(item.get("word", ""))
@@ -118,8 +118,9 @@ SFX_BEATS = {clean_beats!r}
 def sfx_cues():
     out = [(0.02, sting(), 0.55)]
     # Whoosh suave en cambios de escena distribuidos
-    for i in range(1, 10):
-        t = DUR * i / 10.0
+    n = max(10, int(DUR / 5))
+    for i in range(1, n):
+        t = DUR * i / n
         if 1.0 < t < DUR - 1.0:
             out.append((t - 0.18, whoosh(0.35, i % 2 == 0), 0.28))
     fns = {{
@@ -162,17 +163,27 @@ def main() -> None:
     # Stage 1: Script, viral metadata, music mood & SFX beats
     script_pkg, writer_used = router.call_json(WRITER_SYSTEM, user_writer, role="writer", temperature=0.8)
     narration = as_text(script_pkg.get("narration"), "narration").strip()
-    if len(narration.split()) < 80:
-        print("Narración corta; reintentando guionista...")
-        script_pkg, writer_used = router.call_json(
-            WRITER_SYSTEM,
-            user_writer + "\nIMPORTANTE: la narración debe tener entre 95 y 125 palabras.",
-            role="writer",
-            temperature=0.8,
-        )
-        narration = as_text(script_pkg.get("narration"), "narration").strip()
-    if len(narration.split()) < 60:
-        raise ValueError("La narración generada es demasiado corta (<60 palabras).")
+    # Las IA gratis suelen quedarse cortas: se les pide alargar hasta llegar a 1:30-2:00
+    for intento in range(2):
+        n = len(narration.split())
+        if n >= 230:
+            break
+        print(f"Narracion de {n} palabras; pidiendo alargarla (intento {intento + 1})...")
+        try:
+            nuevo, quien = router.call_json(
+                WRITER_SYSTEM,
+                f"{user_writer}\nEsta historia quedo corta ({n} palabras). Reescribela completa con 260 a 300 palabras, "
+                f"agregando mas situaciones, un segundo problema y un giro extra:\n{narration}",
+                role="writer",
+                temperature=0.8,
+            )
+            texto = as_text(nuevo.get("narration"), "narration").strip()
+            if len(texto.split()) > n:
+                script_pkg, writer_used, narration = nuevo, quien, texto
+        except Exception as exc:
+            print(f"WARNING: no se pudo alargar ({exc})")
+    if len(narration.split()) < 150:
+        raise ValueError("La narracion generada es demasiado corta (<150 palabras).")
 
     slug = re.sub(r"[^a-zA-Z0-9_]", "_", str(script_pkg.get("slug") or "en_este_pueblo")).strip("_")[:40] or "en_este_pueblo"
     title = str(script_pkg.get("title") or TEMA or "En este pueblo… #shorts").strip()
