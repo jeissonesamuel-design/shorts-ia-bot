@@ -107,7 +107,7 @@ def build_ass(words: list[dict], width: int, height: int) -> str:
 
     if style_mode == "chunk":
         # Optional legacy lower-third karaoke chunk mode
-        font_size = max(32, int(round(62 * scale)))
+        font_size = max(32, int(round(68 * scale)))
         outline = max(3, int(round(5 * scale)))
         shadow = max(1, int(round(3 * scale)))
         margin_v = int(round(300 * (height / 1280.0)))
@@ -130,10 +130,11 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         # titulos propios: entran con rebote al principio y al final
         rebote = r"{\frz4\fscx20\fscy20\t(0,160,\fscx112\fscy112)\t(160,260,\fscx100\fscy100)}"
         fin = words[-1]["e"] if words else 0
+        colores = ["&H0000E0FF&", "&H00F0E020&", "&H008C4CFF&", "&H0050F060&"]
         lines = [f"Dialogue: 1,{ass_time(0.05)},{ass_time(2.6)},Titulo,,0,0,0,,{rebote}EN ESTE PUEBLO…"]
         if fin > 20:
             lines.append(f"Dialogue: 1,{ass_time(fin - 3)},{ass_time(fin + 1)},Titulo,,0,0,0,,{rebote}¿QUÉ HARÍAS TÚ?")
-        for ch in chunk_words(words):
+        for num, ch in enumerate(chunk_words(words)):
             chunk_end = ch[-1]["e"]
             for active_idx, active_w in enumerate(ch):
                 start_t = active_w["s"]
@@ -144,7 +145,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 for j, w in enumerate(ch):
                     txt = esc_ass(w["disp"])
                     if j == active_idx:
-                        parts.append(r"{\c&H0000D7FF&}" + txt + r"{\c&H00FFFFFF&}")
+                        parts.append(r"{\c" + colores[num % 4] + r"\fscx112\fscy112}" + txt + r"{\c&H00FFFFFF&\fscx100\fscy100}")
                     else:
                         parts.append(txt)
                 lines.append(f"Dialogue: 0,{ass_time(start_t)},{ass_time(end_t)},Default,,0,0,0,,{' '.join(parts)}")

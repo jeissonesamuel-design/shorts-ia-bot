@@ -4,6 +4,7 @@ import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 
 import { PLAN } from "./story.js";
 import { WO } from "./data.js";
@@ -12,7 +13,7 @@ const qs = new URLSearchParams(location.search);
 const W = +(qs.get("w") || 720), H = +(qs.get("h") || 1280);
 const R = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
 R.setSize(W, H); R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap;
-R.toneMapping = THREE.ACESFilmicToneMapping; document.body.appendChild(R.domElement);
+R.toneMapping = THREE.NoToneMapping; document.body.appendChild(R.domElement);
 
 let seed = 5; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
 const M = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.65, ...o });
@@ -138,16 +139,22 @@ function tree(p, x, z, s = 1) { mesh(p, new THREE.CylinderGeometry(0.14 * s, 0.2
 function lamp(p, x, z, on) { mesh(p, new THREE.CylinderGeometry(0.05, 0.08, 3, 8), M("#20232e"), x, 1.5, z); mesh(p, new THREE.SphereGeometry(0.2, 16, 12), on ? G("#ffd27a", 4) : M("#eef"), x, 3.1, z); if (on) { const l = new THREE.PointLight("#ffb860", 8, 7); l.position.set(x, 2.9, z); p.add(l); } }
 function stars(s) { const m = new THREE.MeshBasicMaterial({ color: "#dfe8ff", fog: false }); for (let i = 0; i < 160; i++) { const q = new THREE.Mesh(new THREE.SphereGeometry(0.09, 4, 3), m); q.position.set((rnd() - 0.5) * 90, 6 + rnd() * 45, -60 - rnd() * 10); s.add(q); } }
 function town(s, night) {
-  box(s, 120, 0.2, 120, M("#fff", { map: noise("#4f8a3c", ["#5da045", "#42762f", "#6fb252"], 40, 40) }), 0, -0.11, 0);
-  box(s, 5, 0.04, 80, M("#fff", { map: noise("#3b3d48", ["#454754", "#32343e"], 3, 40) }), 0, 0.02, -20);
-  for (const x of [-3.2, 3.2]) box(s, 1.4, 0.14, 80, M("#fff", { map: bricks("#b9bcc6", "#8b8e99", 1, 40) }), x, 0.07, -20);
+  box(s, 120, 0.2, 120, M("#fff", { map: noise("#3ccc3a", ["#55e046", "#2cb038", "#70ec50"], 40, 40) }), 0, -0.11, 0);
+  box(s, 5, 0.04, 80, M("#fff", { map: noise("#5a48c0", ["#6856d0", "#4c3cac"], 3, 40) }), 0, 0.02, -20);
+  for (const x of [-3.2, 3.2]) box(s, 1.4, 0.14, 80, M("#fff", { map: bricks("#ffb0d0", "#e0709c", 1, 40) }), x, 0.07, -20);
   for (let z = 16; z > -55; z -= 2.6) box(s, 0.14, 0.02, 1.2, M("#f4c430"), 0, 0.05, z);
-  const C = ["#d8705a", "#e0a84e", "#6f9ec8", "#b884c0", "#78b08a", "#d98aa0"], RF = ["#8c3430", "#35507e", "#5a3a72", "#2f6658"];
+  const C = ["#ff6040", "#ffb818", "#28a8ff", "#b050f0", "#30cc78", "#ff5898"], RF = ["#8c3430", "#35507e", "#5a3a72", "#2f6658"];
   for (let i = 0; i < 9; i++) for (const d of [-1, 1]) { house(s, d * 7.4, -i * 4.6 + 2, -d * Math.PI / 2, C[(i * 2 + (d > 0)) % 6], RF[(i + (d > 0)) % 4], night && (i + (d > 0)) % 3 > 0); if (i < 8) { tree(s, d * 4.8, -i * 4.6 - 0.3, 0.75); lamp(s, d * 3.6, -i * 4.6 + 2, night && i < 3); } }
 }
+const PAREDES = { hospital: ["#18c8c0", "#4ee0d4"], cuarto: ["#3a78ff", "#62a0ff"], sala: ["#ff7a1c", "#ff9c3c"], cocina: ["#ffc414", "#ffda4a"], aula: ["#28c060", "#4cd87c"], pasillo: ["#a040e8", "#bc68f8"],
+  biblioteca: ["#d82c48", "#f04c64"], tienda: ["#ff3c94", "#ff68b0"], refugio: ["#3c54c8", "#5874e4"], policia: ["#1c88e0", "#40a8f8"] };
+let PARED = PAREDES.sala;
+// rayas o lunares, segun la escena
+const pintura = () => M("#ffffff", { map: tex(256, 256, (g) => { g.fillStyle = PARED[0]; g.fillRect(0, 0, 256, 256); g.fillStyle = PARED[1];
+  if (PARED[0] < "#9") for (let i = 0; i < 4; i++) g.fillRect(i * 64, 0, 30, 256); else for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { g.beginPath(); g.arc(i * 64 + (j % 2) * 32 + 16, j * 64 + 32, 13, 0, 7); g.fill(); } }, 5, 2), roughness: 0.9 });
 function classroom(s) {
   box(s, 12, 0.2, 12, M("#fff", { map: planks(3, 3) }), 0, -0.1, 0);
-  const wall = M("#f3e2bd"); box(s, 12, 5, 0.2, wall, 0, 2.5, -4.6); for (const d of [-1, 1]) box(s, 0.2, 5, 12, wall, d * 5, 2.5, 0);
+  const wall = pintura(); box(s, 12, 5, 0.2, wall, 0, 2.5, -4.6); for (const d of [-1, 1]) box(s, 0.2, 5, 12, wall, d * 5, 2.5, 0);
   for (const x of [-5, 0, 5]) box(s, 0.1, 1.1, 0.2, M("#8a5a38"), x, 0.55, -4.45);
   box(s, 12, 0.14, 0.14, M("#8a5a38"), 0, 1.1, -4.46);
   box(s, 4.6, 2, 0.1, M("#8a5a38"), 0, 2.6, -4.45); box(s, 4.4, 1.8, 0.1, M("#fff", { map: tex(512, 220, (g) => { g.fillStyle = "#24503e"; g.fillRect(0, 0, 512, 220); g.fillStyle = "#eef"; g.font = "bold 44px DejaVu Sans"; g.fillText("REGLA N.º 1:", 40, 70); g.fillText("no apagues tu luz", 40, 140); }) }), 0, 2.6, -4.4);
@@ -156,7 +163,7 @@ function classroom(s) {
 }
 function corridor(s) {
   box(s, 5, 0.2, 40, M("#fff", { map: tex(128, 128, (g) => { g.fillStyle = "#d8d2c4"; g.fillRect(0, 0, 128, 128); g.fillStyle = "#9a3f3a"; g.fillRect(0, 0, 64, 64); g.fillRect(64, 64, 64, 64); }, 4, 32) }), 0, -0.1, -12);
-  for (const d of [-1, 1]) { box(s, 0.2, 4.4, 40, M("#e8d9b8"), d * 2.6, 2.2, -12); for (let z = 6; z > -30; z -= 0.72) { box(s, 0.12, 2.1, 0.66, M(["#2e66c4", "#3878da"][Math.round(Math.abs(z)) % 2], { metalness: 0.4, roughness: 0.35 }), d * 2.48, 1.05, z, 0.02); box(s, 0.05, 0.2, 0.04, M("#ddd", { metalness: 0.9 }), d * 2.4, 1.15, z); } }
+  for (const d of [-1, 1]) { box(s, 0.2, 4.4, 40, M(PARED[1]), d * 2.6, 2.2, -12); for (let z = 6; z > -30; z -= 0.72) { box(s, 0.12, 2.1, 0.66, M(["#2e66c4", "#3878da"][Math.round(Math.abs(z)) % 2], { metalness: 0.4, roughness: 0.35 }), d * 2.48, 1.05, z, 0.02); box(s, 0.05, 0.2, 0.04, M("#ddd", { metalness: 0.9 }), d * 2.4, 1.15, z); } }
   box(s, 5.4, 0.2, 40, M("#6a5c52"), 0, 4.5, -12);
   for (let z = 3; z > -28; z -= 4) { box(s, 1.6, 0.06, 0.5, G("#ffedc8", 2), 0, 4.37, z); const l = new THREE.PointLight("#ffe0b0", 7, 8); l.position.set(0, 3.8, z); s.add(l); }
   box(s, 5, 4.4, 0.2, M("#2a2030"), 0, 2.2, -32);
@@ -260,14 +267,14 @@ function objetoLibre(parent, partes) {
 
 // --- lugares (los actores estan en el origen mirando a +z) ---
 const HORA = {
-  dia: { top: "#5aaef8", bot: "#e4f3ff", hemi: "#ffffff", sun: "#fff0d8", sunI: 2.2, hemiI: 1.1 },
-  tarde: { top: "#4a3a80", bot: "#ff9a68", hemi: "#ffd0c0", sun: "#ffa868", sunI: 2.0, hemiI: 0.9 },
-  noche: { top: "#070b2a", bot: "#2c2f6e", hemi: "#8f9cff", sun: "#9fb4ff", sunI: 1.3, hemiI: 1.0 },
+  dia: { top: "#0f8cff", bot: "#b8f0ff", hemi: "#ffffff", sun: "#fff2d0", sunI: 1.6, hemiI: 1.35 },
+  tarde: { top: "#7a2cff", bot: "#ff8a3c", hemi: "#ffe0d0", sun: "#ffb060", sunI: 1.5, hemiI: 1.25 },
+  noche: { top: "#1c1480", bot: "#8a4cf0", hemi: "#b8b0ff", sun: "#c0c8ff", sunI: 1.1, hemiI: 1.35 },
 };
 const suelo = (s, map) => box(s, 60, 0.2, 60, M("#fff", { map }), 0, -0.11, 0);
 function cuartoBase(s, pared, piso) {
   suelo(s, piso);
-  const m = M(pared); box(s, 12, 5, 0.2, m, 0, 2.5, -4.6); for (const d of [-1, 1]) box(s, 0.2, 5, 12, m, d * 5, 2.5, 0);
+  const m = pintura(); box(s, 12, 5, 0.2, m, 0, 2.5, -4.6); for (const d of [-1, 1]) box(s, 0.2, 5, 12, m, d * 5, 2.5, 0);
   box(s, 10, 0.25, 0.1, M("#8a5a38"), 0, 0.12, -4.46);
 }
 const ventana = (s, x, noche) => { box(s, 1.5, 1.7, 0.1, M("#fbf7ee"), x, 2.6, -4.45); box(s, 1.3, 1.5, 0.12, G(noche ? "#1c2a6a" : "#9fd0ff", 0.9), x, 2.6, -4.44); box(s, 0.07, 1.5, 0.16, M("#fbf7ee"), x, 2.6, -4.42); };
@@ -276,8 +283,8 @@ const estante = (s, x, z, cols) => { box(s, 2.4, 2.6, 0.5, M("#9a6a40"), x, 1.3,
 
 const LUGAR = {
   calle: (s, e) => town(s, e.hora !== "dia"),
-  plaza: (s, e) => { suelo(s, bricks("#c8b8a8", "#8a7c70", 24, 24)); cyl(s, 2, 2.2, 0.5, M("#cfd4de"), 0, 0.25, -4, 28); cyl(s, 1.75, 1.75, 0.1, G("#3aa8ff", 0.5), 0, 0.52, -4, 28); cyl(s, 0.2, 0.3, 1.8, M("#cfd4de"), 0, 1.2, -4); cyl(s, 0.8, 0.3, 0.2, M("#cfd4de"), 0, 2.1, -4); for (let i = -3; i <= 3; i++) house(s, i * 4.3, -11 - Math.abs(i) * 0.4, 0, ["#d8705a", "#e0a84e", "#6f9ec8", "#b884c0"][(i + 3) % 4], "#8c3430", e.hora !== "dia"); for (const x of [-4.5, 4.5]) { tree(s, x, -5); lamp(s, x * 0.7, -1.5, e.hora === "noche"); } },
-  parque: (s, e) => { suelo(s, noise("#5a9a42", ["#6db04c", "#4a8436"], 20, 20)); box(s, 2.4, 0.03, 40, M("#d8c49a"), 0, 0.01, -8); for (let i = 0; i < 16; i++) tree(s, (i % 2 ? 1 : -1) * (3.4 + rnd() * 5), 1 - i * 1.1, 0.8 + rnd() * 0.5); for (const x of [-2.2, 2.2]) { box(s, 0.6, 0.1, 1.6, M("#a06a38"), x, 0.55, -2.5); box(s, 0.1, 0.6, 1.6, M("#a06a38"), x * 1.13, 0.9, -2.5); lamp(s, x, -5, e.hora === "noche"); } },
+  plaza: (s, e) => { suelo(s, bricks("#ffc04a", "#f07a38", 24, 24)); cyl(s, 2, 2.2, 0.5, M("#cfd4de"), 0, 0.25, -4, 28); cyl(s, 1.75, 1.75, 0.1, G("#3aa8ff", 0.5), 0, 0.52, -4, 28); cyl(s, 0.2, 0.3, 1.8, M("#cfd4de"), 0, 1.2, -4); cyl(s, 0.8, 0.3, 0.2, M("#cfd4de"), 0, 2.1, -4); for (let i = -3; i <= 3; i++) house(s, i * 4.3, -11 - Math.abs(i) * 0.4, 0, ["#d8705a", "#e0a84e", "#6f9ec8", "#b884c0"][(i + 3) % 4], "#8c3430", e.hora !== "dia"); for (const x of [-4.5, 4.5]) { tree(s, x, -5); lamp(s, x * 0.7, -1.5, e.hora === "noche"); } },
+  parque: (s, e) => { suelo(s, noise("#44cc38", ["#60e448", "#34b030"], 20, 20)); box(s, 2.4, 0.03, 40, M("#d8c49a"), 0, 0.01, -8); for (let i = 0; i < 16; i++) tree(s, (i % 2 ? 1 : -1) * (3.4 + rnd() * 5), 1 - i * 1.1, 0.8 + rnd() * 0.5); for (const x of [-2.2, 2.2]) { box(s, 0.6, 0.1, 1.6, M("#a06a38"), x, 0.55, -2.5); box(s, 0.1, 0.6, 1.6, M("#a06a38"), x * 1.13, 0.9, -2.5); lamp(s, x, -5, e.hora === "noche"); } },
   bosque: (s) => { suelo(s, noise("#35602e", ["#47783a", "#284a24", "#6a5030"], 20, 20)); for (let i = 0; i < 70; i++) { const x = (rnd() - 0.5) * 26, z = -2.5 - rnd() * 16; const h = 2.5 + rnd() * 2.5; cyl(s, 0.14, 0.22, h * 0.5, M("#5a3a24"), x, h * 0.25, z, 8); for (let k = 0; k < 3; k++) cone(s, 1.1 - k * 0.25, h * 0.4, M("#245a30", { flatShading: true }), x, h * (0.5 + k * 0.22), z, 8); } },
   cementerio: (s) => { suelo(s, noise("#3c4a34", ["#4a5a40", "#2e3a2a"], 20, 20)); for (let i = 0; i < 24; i++) { const x = ((i % 6) - 2.5) * 1.8, z = -2.6 - Math.floor(i / 6) * 2; box(s, 0.7, 0.95, 0.18, M("#8a8e98"), x, 0.45, z, 0.09).rotation.z = (rnd() - 0.5) * 0.15; box(s, 0.34, 0.06, 0.02, M("#3a3e48"), x, 0.65, z + 0.1); } for (const x of [-6, 6]) { cyl(s, 0.2, 0.35, 3, M("#2a1e18"), x, 1.5, -6); for (const d of [-1, 1]) cyl(s, 0.06, 0.1, 1.6, M("#2a1e18"), x + d * 0.5, 3.1, -6).rotation.z = -d * 0.8; } },
   playa: (s) => { suelo(s, noise("#e8cc8c", ["#f4dca0", "#d4b470"], 20, 20)); box(s, 60, 0.05, 26, M("#2a90d8", { roughness: 0.15, metalness: 0.3 }), 0, 0.01, -17); for (let i = 0; i < 6; i++) box(s, 5 + rnd() * 5, 0.03, 0.14, G("#ffffff", 0.5), (rnd() - 0.5) * 16, 0.05, -4.5 - i * 1.8); for (const x of [-4.5, 5]) { cyl(s, 0.14, 0.22, 3.4, M("#8a6034"), x, 1.7, -2.5).rotation.z = x > 0 ? 0.14 : -0.14; for (let i = 0; i < 6; i++) { const l = box(s, 1.7, 0.06, 0.45, M("#2f9a48"), x * 1.05 + Math.cos(i) * 0.7, 3.4, -2.5 + Math.sin(i) * 0.7, 0.03); l.rotation.y = -i; l.rotation.z = -0.3 * Math.sign(Math.cos(i)); } } },
@@ -376,24 +383,41 @@ const rayos = (() => {
   q.renderOrder = 99; return q;
 })();
 
+const FIESTA = ["#ff2d6f", "#ffd21f", "#21d0ff", "#5ee04a", "#b45cff", "#ff8a1c"];
+function adornos(s, lugar, interior, ticks) {
+  if (["cueva", "cementerio", "bosque"].includes(lugar)) return;
+  const y = interior ? 4.0 : 4.6, z = interior ? -3.6 : -4.5, ancho = interior ? 9 : 14, bombillos = [];
+  for (let i = 0; i <= 26; i++) { const k = i / 26, x = (k - 0.5) * ancho, cuelga = y - Math.sin(k * Math.PI * 3) ** 2 * 0.45;
+    if (interior || i % 2) bombillos.push(ball(s, 0.08, G(FIESTA[i % 6], 1.6), x, cuelga, z));
+    else { const b = cone(s, 0.22, 0.44, M(FIESTA[i % 6], { side: THREE.DoubleSide }), x, cuelga - 0.2, z, 3); b.rotation.x = Math.PI; b.scale.z = 0.12; } }
+  const brillo = grp(s), geo = new THREE.OctahedronGeometry(0.045, 0);
+  for (let i = 0; i < 26; i++) { const q = new THREE.Mesh(geo, G(FIESTA[i % 6], 1.3)); q.userData.p = [(rnd() - 0.5) * 7, 0.4 + rnd() * 3.6, -0.8 - rnd() * 2.6]; brillo.add(q); }
+  ticks.push((t) => { bombillos.forEach((b, i) => b.scale.setScalar(1 + 0.3 * Math.sin(t * 7 + i * 2))); brillo.children.forEach((q, i) => { const [x, yy, zz] = q.userData.p; q.position.set(x, yy + Math.sin(t * 1.5 + i) * 0.2, zz); q.rotation.y = t * 3 + i; q.scale.setScalar(0.5 + Math.abs(Math.sin(t * 3 + i))); }); });
+}
+
 // ================= MOTOR DE ESCENAS =================
 const camera = new THREE.PerspectiveCamera(45, W / H, 0.1, 300);
 const comp = new EffectComposer(R);
 const pass = new RenderPass(new THREE.Scene(), camera);
 comp.addPass(pass); comp.addPass(new UnrealBloomPass(new THREE.Vector2(W, H), 0.6, 0.45, 0.93)); comp.addPass(new OutputPass());
+comp.addPass(new ShaderPass({ uniforms: { tDiffuse: { value: null } },
+  vertexShader: "varying vec2 v; void main(){ v = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+  fragmentShader: "uniform sampler2D tDiffuse; varying vec2 v; void main(){ vec3 c = texture2D(tDiffuse, v).rgb; float g = dot(c, vec3(0.299, 0.587, 0.114)); c = mix(vec3(g), c, 1.32); c = (c - 0.5) * 1.06 + 0.515; gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0); }" }));
 
 function armar(i) {
   const e = PLAN[i]; seed = 31 + i * 97;
   const interior = INTERIOR.includes(e.lugar);
   const hora = HORA[e.hora] || HORA.dia;
-  const s = newScene(interior && e.hora !== "noche" ? { top: "#2a2430", bot: "#4a3c48", hemi: "#fff0e0", sun: "#ffe4c0", sunI: 1.7, hemiI: 1.05 } : { ...hora, fog: [28, 110] });
+  const s = newScene(interior && e.hora !== "noche" ? { top: "#3a1c70", bot: "#6a34b0", hemi: "#ffffff", sun: "#fff0d8", sunI: 1.3, hemiI: 1.35 } : { ...hora, fog: [28, 110] });
   if (e.hora === "noche" && !interior) stars(s);
+  const ticks = [];
+  PARED = PAREDES[e.lugar] || PAREDES.sala;
   (LUGAR[e.lugar] || LUGAR.calle)(s, e);
+  adornos(s, e.lugar, interior, ticks);
   if (RELLENO[e.lugar]) RELLENO[e.lugar](s);
   if (e.efecto === "apagon") s.children.filter((c) => c.isLight).forEach((c) => (c.intensity *= 0.25));
-  const ticks = [];
   if (!interior && e.hora !== "noche") nubes(s, e.hora);
-  const fx = efecto(s, e.efecto); if (fx) ticks.push(fx);
+  const fx = efecto(s, e.efecto || (e.accion === "celebrar" ? "confeti" : "")); if (fx) ticks.push(fx);
   if (e.grande && GRANDE[e.grande]) { const anima = GRANDE[e.grande](s); if (typeof anima === "function") ticks.push(anima); }
   const POS = [[0, 0, 0], [-1.05, 0, -0.5], [1.1, 0, -0.7], [-1.9, 0, -1.5]];
   const nombres = (e.personajes && e.personajes.length ? e.personajes : ["protagonista"]).slice(0, 4);
