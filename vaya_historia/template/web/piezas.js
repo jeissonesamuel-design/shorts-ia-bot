@@ -55,32 +55,47 @@ function person(parent, o) {
   const root = grp(parent); root.scale.setScalar(L.h);
   const shadow = !!L.shadow, sm = M("#05030a", { roughness: 1 });
   const m = (c) => (shadow ? sm : M(c));
-  const legs = [-1, 1].map((s) => { const p = grp(root, s * 0.15, 0.78, 0); box(p, 0.27, 0.66, 0.29, m(L.pants), 0, -0.33, 0, 0.035); box(p, 0.29, 0.13, 0.37, m("#e9e9ef"), 0, -0.71, 0.04, 0.03); return p; });
+  const cap = (p, r, len, mat, x, y, z) => mesh(p, new THREE.CapsuleGeometry(r, len, 6, 16), mat, x, y, z);
+  const bola = (p, r, mat, x, y, z, sx = 1, sy = 1, sz = 1) => { const q = mesh(p, new THREE.SphereGeometry(r, 28, 20), mat, x, y, z); q.scale.set(sx, sy, sz); return q; };
+  const legs = [-1, 1].map((s) => { const p = grp(root, s * 0.15, 0.78, 0); cap(p, 0.125, 0.4, m(L.pants), 0, -0.33, 0); bola(p, 0.15, m("#f4f4f8"), 0, -0.68, 0.06, 1, 0.72, 1.35); bola(p, 0.152, m(L.shirt), 0, -0.715, 0.06, 1.02, 0.28, 1.37); return p; });
   const torso = grp(root, 0, 0.76, 0);
-  box(torso, 0.62, 0.66, 0.34, m(L.shirt), 0, 0.33, 0, 0.05);
-  if (!shadow) { box(torso, 0.18, 0.22, 0.02, M("#fff"), 0, 0.54, 0.175); box(torso, 0.025, 0.42, 0.02, M("#cfd6e6"), 0, 0.22, 0.176); box(torso, 0.64, 0.08, 0.36, M("#1b2038"), 0, 0.02, 0, 0.02); }
-  if (L.overall) { box(torso, 0.46, 0.36, 0.04, M(L.pants), 0, 0.18, 0.18, 0.015); for (const s of [-1, 1]) box(torso, 0.08, 0.34, 0.03, M(L.pants), s * 0.18, 0.49, 0.185); }
-  const arms = [-1, 1].map((s) => { const p = grp(torso, s * 0.45, 0.6, 0); box(p, 0.25, 0.42, 0.28, m(L.shirt), 0, -0.16, 0, 0.045); const e = grp(p, 0, -0.36, 0); box(e, 0.22, 0.3, 0.25, m(L.skin), 0, -0.13, 0, 0.05); return { p, e }; });
-  const head = grp(torso, 0, 0.98, 0);
-  box(head, 0.6, 0.56, 0.52, m(L.skin), 0, 0, 0, 0.14);
-  const face = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.4375), new THREE.MeshStandardMaterial({ transparent: true, roughness: 0.5, depthWrite: false }));
-  face.position.set(0, -0.015, 0.262); if (!shadow) head.add(face);
-  if (shadow) for (const s of [-1, 1]) box(head, 0.11, 0.05, 0.02, G("#ff1830", 9), s * 0.13, 0.02, 0.265).rotation.z = s * 0.35;
+  cap(torso, 0.27, 0.22, m(L.shirt), 0, 0.33, 0).scale.set(1.13, 1, 0.82);
+  bola(torso, 0.27, m(L.pants), 0, 0.09, 0, 1.12, 0.62, 0.84);
+  if (!shadow) { // sudadera: bolsillo, capucha y cordones
+    bola(torso, 0.16, M(L.shirt), 0, 0.24, 0.17, 1.35, 0.7, 0.45); mesh(torso, new THREE.TorusGeometry(0.17, 0.065, 12, 28), M(L.shirt), 0, 0.66, -0.01).rotation.x = 1.45;
+    for (const s of [-1, 1]) { cap(torso, 0.012, 0.16, M("#fff"), s * 0.06, 0.47, 0.232); bola(torso, 0.025, M("#fff"), s * 0.06, 0.37, 0.235); } }
+  if (L.overall) { box(torso, 0.4, 0.3, 0.05, M(L.pants), 0, 0.22, 0.22, 0.02); for (const s of [-1, 1]) cap(torso, 0.035, 0.3, M(L.pants), s * 0.16, 0.5, 0.2); }
+  const arms = [-1, 1].map((s) => { const p = grp(torso, s * 0.4, 0.57, 0); cap(p, 0.105, 0.22, m(L.shirt), 0, -0.16, 0); const e = grp(p, 0, -0.36, 0); cap(e, 0.08, 0.13, m(L.skin), 0, -0.09, 0); bola(e, 0.125, m(L.skin), 0, -0.25, 0); return { p, e }; });
+  const head = grp(torso, 0, 0.99, 0);
+  const HS = [1.06, 0.97, 0.96];
+  bola(head, 0.34, m(L.skin), 0, 0, 0, ...HS);
+  // la cara va curvada sobre la cabeza
+  const face = new THREE.Mesh(new THREE.SphereGeometry(0.344, 32, 24, Math.PI / 2 - 0.82, 1.64, 0.82, 1.5), new THREE.MeshStandardMaterial({ transparent: true, roughness: 0.5, depthWrite: false }));
+  face.scale.set(...HS); if (!shadow) head.add(face);
+  for (const s of [-1, 1]) bola(head, 0.07, m(L.skin), s * 0.36, -0.03, 0, 0.6, 1, 0.9);
+  if (!shadow) bola(head, 0.035, M(L.skin), 0, -0.045, 0.335, 1, 0.8, 0.8);
+  if (shadow) for (const s of [-1, 1]) box(head, 0.11, 0.05, 0.02, G("#ff1830", 9), s * 0.12, 0.02, 0.335).rotation.z = s * 0.35;
   const hm = m(L.hair);
-  box(head, 0.66, 0.2, 0.58, hm, 0, 0.27, -0.015, 0.09); box(head, 0.64, 0.42, 0.18, hm, 0, 0.05, -0.23, 0.07);
-  if (L.style === "spiky") for (let i = 0; i < 9; i++) { const c = mesh(head, new THREE.ConeGeometry(0.11, 0.26, 5), hm, -0.24 + (i % 5) * 0.12 + (i > 4 ? 0.06 : 0), 0.4, i > 4 ? -0.1 : 0.12); c.rotation.set(i > 4 ? -0.4 : 0.6, 0, -(c.position.x) * 1.4); }
-  if (L.style === "tails") { for (const s of [-1, 1]) { box(head, 0.2, 0.44, 0.22, hm, s * 0.42, -0.03, -0.1, 0.09); box(head, 0.08, 0.09, 0.12, M("#ffd21f"), s * 0.34, 0.17, -0.08, 0.02); } box(head, 0.6, 0.12, 0.1, hm, 0, 0.2, 0.26, 0.04); }
-  if (L.style === "side") { const b = box(head, 0.5, 0.15, 0.13, hm, -0.06, 0.22, 0.26, 0.06); b.rotation.z = 0.22; }
-  if (L.style === "cap") { box(head, 0.68, 0.19, 0.6, M("#d8342c"), 0, 0.31, 0, 0.09); box(head, 0.46, 0.04, 0.3, M("#d8342c"), 0, 0.23, 0.4, 0.015); }
-  if (L.style === "long") { box(head, 0.7, 0.8, 0.16, hm, 0, -0.14, -0.27, 0.07); for (const s of [-1, 1]) box(head, 0.11, 0.62, 0.3, hm, s * 0.32, -0.04, -0.06, 0.05); }
+  const casquete = (r, hasta, mat, y, tilt) => { const q = mesh(head, new THREE.SphereGeometry(r, 28, 18, 0, Math.PI * 2, 0, hasta), mat, 0, y, -0.012); q.scale.set(...HS); q.rotation.x = tilt; return q; };
+  casquete(0.362, 1.5, hm, 0.012, -0.5);
+  const mechon = (x, y, z, r, h, rx, rz) => { const c = mesh(head, new THREE.ConeGeometry(r, h, 10), hm, x, y, z); c.rotation.set(rx, 0, rz); return c; };
+  if (L.style === "spiky") { mechon(0.02, 0.42, 0.06, 0.13, 0.3, 0.5, -0.5); mechon(-0.14, 0.38, 0.03, 0.11, 0.24, 0.3, 0.6); mechon(0.17, 0.36, 0, 0.1, 0.22, 0.2, -0.9); }
+  if (L.style === "tails") { for (const s of [-1, 1]) { bola(head, 0.16, hm, s * 0.43, 0.06, -0.08, 0.9, 1.25, 0.9); bola(head, 0.06, M("#ffd21f"), s * 0.34, 0.17, -0.05); } bola(head, 0.2, hm, 0, 0.27, 0.17, 1.35, 0.42, 0.75); }
+  if (L.style === "side") bola(head, 0.2, hm, -0.09, 0.28, 0.16, 1.35, 0.55, 0.9).rotation.z = 0.28;
+  if (L.style === "cap") { casquete(0.38, 1.35, M("#d8342c"), 0.03, -0.22); bola(head, 0.17, M("#d8342c"), 0, 0.22, 0.34, 1.3, 0.18, 1); bola(head, 0.04, M("#fff"), 0, 0.42, -0.04); }
+  if (L.style === "long") { cap(head, 0.24, 0.36, hm, 0, -0.14, -0.17).scale.set(1.35, 1, 0.65); for (const s of [-1, 1]) cap(head, 0.07, 0.4, hm, s * 0.33, -0.1, -0.02); bola(head, 0.2, hm, 0.1, 0.28, 0.15, 1.25, 0.45, 0.85); }
+  const lids = [-1, 1].map((s) => { const q = mesh(head, new THREE.SphereGeometry(0.083, 16, 12), m(L.skin), s * 0.125, 0.015, 0.305); q.scale.set(1, 1.1, 0.5); q.visible = false; return q; });
   let last = "";
-  const c = { root, head, torso, arms, legs,
-    set({ at = [0, 0, 0], ry = 0, expr = "neutral", pose = "idle", t = 0 }) {
-      root.visible = true; root.position.set(...at); root.rotation.set(0, ry, 0);
+  const c = { root, head, torso, arms, legs, h: L.h,
+    set({ at = [0, 0, 0], ry = 0, expr = "neutral", pose = "idle", t = 0, jump = 0, sq = 1, nod = 0, gesto = 0 }) {
+      root.visible = true; root.position.set(at[0], at[1] + jump, at[2]); root.rotation.set(0, ry, 0);
+      // estirar y aplastar conservando el volumen
+      root.scale.set(L.h / Math.sqrt(sq), L.h * sq, L.h / Math.sqrt(sq));
+      const parpadeo = !shadow && (t + L.h * 7) % 2.7 < 0.11; lids.forEach((q) => (q.visible = parpadeo));
       if (!shadow && expr !== last) { face.material.map = faceTex(expr, L.iris, L.skin); face.material.needsUpdate = true; last = expr; }
       const w = Math.sin(t * 11), b = Math.sin(t * 2.4);
       torso.rotation.set(pose === "run" ? 0.28 : 0, 0, 0); torso.position.y = 0.76 + (pose === "run" ? Math.abs(w) * 0.08 : b * 0.008);
-      head.rotation.set(pose === "scared" ? -0.06 : 0, b * 0.05, 0);
+      head.rotation.set((pose === "scared" ? -0.06 : 0) + nod, b * 0.05, gesto * 0.06);
       legs.forEach((l, i) => l.rotation.set(pose === "run" ? (i ? -w : w) * 0.9 : pose === "sit" ? -1.55 : 0, 0, 0));
       arms.forEach((a, i) => { const s = i ? 1 : -1; let x = b * 0.04, z = s * 0.06, el = -0.1;
         if (pose === "run") { x = (i ? w : -w) * 1.1; el = -1.1; }
@@ -90,6 +105,7 @@ function person(parent, o) {
         if (pose === "wrist" && !i) { x = -1.25; z = 0.35; el = -1.25; }
         if (pose === "reach" && i) { x = -1.5; z = 0.05; el = -0.05; }
         if (pose === "menace") { x = -0.5; z = s * (0.9 + b * 0.1); el = -0.7; }
+        if (pose === "idle" && gesto && i === (gesto > 0 ? 1 : 0)) { const g = Math.abs(gesto); x -= 0.9 * g; el -= 1.0 * g; z += s * 0.25 * g; }
         a.p.rotation.set(x, 0, z); a.e.rotation.set(el, 0, 0); });
     } };
   return c;
@@ -199,9 +215,9 @@ const MANO = {
 // --- accesorios que se llevan puestos ---
 const PUESTO = {
   corona: (c) => { const m = metal("#ffc820"); cyl(c.head, 0.3, 0.3, 0.14, m, 0, 0.43, 0, 24); for (let i = 0; i < 8; i++) cone(c.head, 0.06, 0.16, m, Math.cos(i * 0.785) * 0.27, 0.57, Math.sin(i * 0.785) * 0.27, 6); ball(c.head, 0.05, G("#ff2a50", 2), 0, 0.44, 0.31); },
-  mascara: (c) => { box(c.head, 0.54, 0.42, 0.05, M("#f4f1e8"), 0, -0.02, 0.285, 0.1); for (const s of [-1, 1]) ball(c.head, 0.07, M("#0a0a0f"), s * 0.12, 0.04, 0.29).scale.z = 0.4; box(c.head, 0.2, 0.025, 0.02, M("#a0202c"), 0, -0.13, 0.32); },
-  antifaz: (c) => { box(c.head, 0.56, 0.16, 0.03, M("#15151d"), 0, 0.04, 0.285, 0.05); for (const s of [-1, 1]) box(c.head, 0.12, 0.05, 0.02, M("#fff"), s * 0.12, 0.04, 0.305); },
-  lentes: (c) => { const m = M("#111"); for (const s of [-1, 1]) mesh(c.head, new THREE.TorusGeometry(0.095, 0.017, 8, 24), m, s * 0.12, 0.01, 0.3); box(c.head, 0.06, 0.018, 0.02, m, 0, 0.02, 0.3); },
+  mascara: (c) => { box(c.head, 0.54, 0.42, 0.05, M("#f4f1e8"), 0, -0.02, 0.35, 0.1); for (const s of [-1, 1]) ball(c.head, 0.07, M("#0a0a0f"), s * 0.12, 0.04, 0.37).scale.z = 0.4; box(c.head, 0.2, 0.025, 0.02, M("#a0202c"), 0, -0.13, 0.385); },
+  antifaz: (c) => { box(c.head, 0.56, 0.16, 0.03, M("#15151d"), 0, 0.04, 0.345, 0.05); for (const s of [-1, 1]) box(c.head, 0.12, 0.05, 0.02, M("#fff"), s * 0.12, 0.04, 0.365); },
+  lentes: (c) => { const m = M("#111"); for (const s of [-1, 1]) mesh(c.head, new THREE.TorusGeometry(0.095, 0.017, 8, 24), m, s * 0.12, 0.01, 0.36); box(c.head, 0.06, 0.018, 0.02, m, 0, 0.02, 0.37); },
   audifonos: (c) => { const m = M("#d8342c"); mesh(c.head, new THREE.TorusGeometry(0.36, 0.035, 10, 30, Math.PI), M("#222"), 0, 0.06, 0); for (const s of [-1, 1]) box(c.head, 0.1, 0.22, 0.2, m, s * 0.35, 0, 0, 0.05); },
   casco: (c) => { const h = mesh(c.head, new THREE.SphereGeometry(0.42, 24, 14, 0, 6.3, 0, 1.6), M("#f2c230"), 0, 0.16, 0); h.scale.y = 0.85; box(c.head, 0.7, 0.04, 0.72, M("#f2c230"), 0, 0.17, 0.05, 0.02); },
   gorro_mago: (c) => { cone(c.head, 0.38, 0.8, M("#4a2aa0"), 0, 0.74, 0); cyl(c.head, 0.52, 0.52, 0.04, M("#4a2aa0"), 0, 0.34, 0, 24); ball(c.head, 0.06, G("#ffe040", 4), 0, 0.72, 0.21); },
@@ -220,8 +236,16 @@ const GRANDE = {
   reloj_gigante: (s) => { const g = grp(s, -2.2, 0, -4); box(g, 1.5, 4.6, 1.2, M("#d8cfc0"), 0, 2.3, 0, 0.08); cone(g, 1.2, 1.3, M("#35507e"), 0, 5.25, 0, 4).rotation.y = 0.785; const f = new THREE.Mesh(new THREE.CircleGeometry(0.6, 32), new THREE.MeshStandardMaterial({ map: tex(256, 256, (q) => { q.fillStyle = "#fffdf4"; q.fillRect(0, 0, 256, 256); q.strokeStyle = "#1b1b22"; q.lineWidth = 12; q.beginPath(); q.moveTo(128, 30); q.lineTo(128, 128); q.lineTo(196, 150); q.stroke(); for (let i = 0; i < 12; i++) { q.fillStyle = "#1b1b22"; q.beginPath(); q.arc(128 + 108 * Math.cos(i * 0.5236), 128 + 108 * Math.sin(i * 0.5236), 7, 0, 7); q.fill(); } }) })); f.position.set(0, 3.7, 0.62); g.add(f); },
   agujero_negro: (s) => { const g = grp(s, 0, 4.6, -9); ball(g, 1.6, new THREE.MeshBasicMaterial({ color: "#000", fog: false }), 0, 0, 0); for (const [r, c] of [[1.9, "#ff9a30"], [2.4, "#c050ff"], [3, "#5060ff"]]) mesh(g, new THREE.TorusGeometry(r, 0.09, 10, 64), G(c, 4), 0, 0, 0).rotation.x = 0.35; },
   ovni: (s) => { const g = grp(s, 0.4, 4.4, -3); ball(g, 1.5, metal("#aab4c8"), 0, 0, 0).scale.y = 0.25; ball(g, 0.6, G("#80ffb0", 1.6), 0, 0.3, 0); const b = cone(g, 1.3, 4.2, new THREE.MeshBasicMaterial({ color: "#80ffb0", transparent: true, opacity: 0.18, depthWrite: false }), 0, -2.3, 0, 24); b.castShadow = false; },
+  vecino_gigante: (s) => gigante(s, ELENCO.amigo),
+  abuela_gigante: (s) => gigante(s, ELENCO.abuela),
   luna_roja: (s) => { ball(s, 2.2, new THREE.MeshBasicMaterial({ color: "#ff3a2a", fog: false }), 4, 14, -30); },
 };
+
+function gigante(s, quien) {
+  const c = person(s, quien);
+  return (t) => { const sube = Math.min(1, t / 0.7); c.set({ at: [1.5, -4 * (1 - sube * sube * (3 - 2 * sube)), -9.5], ry: -0.15, expr: "happy", pose: "idle", t: t * 0.6, gesto: 0.8 + 0.2 * Math.sin(t * 5) });
+    c.root.scale.multiplyScalar(3.1); };
+}
 
 // --- objeto nuevo descrito por la IA con formas simples ---
 function objetoLibre(parent, partes) {
@@ -335,6 +359,23 @@ function efecto(s, nombre) {
   return null;
 }
 
+function nubes(s, hora) {
+  const m = new THREE.MeshStandardMaterial({ color: hora === "tarde" ? "#ffb8c8" : "#ffffff", emissive: hora === "tarde" ? "#6a2a40" : "#8a96b0", emissiveIntensity: 0.45, flatShading: false, fog: false });
+  for (let i = 0; i < 9; i++) { const g = grp(s, (i - 4) * 9 + rnd() * 5, 9 + rnd() * 12, -48 - rnd() * 8); for (let k = 0; k < 7; k++) ball(g, 1.3 + rnd() * 1.4, m, (k - 3) * 1.4, rnd() * 1.2, rnd()).castShadow = false; }
+}
+// polvo al caer, para que se note el peso
+function polvo(s) {
+  const m = new THREE.MeshBasicMaterial({ color: "#f4ead8", transparent: true, depthWrite: false }), g = grp(s);
+  for (let i = 0; i < 12; i++) ball(g, 0.11, m, 0, 0, 0).castShadow = false;
+  return (x, z, k) => { g.visible = k > 0 && k < 1; m.opacity = 0.75 * (1 - k); g.children.forEach((q, i) => { const a = i * 0.524; q.position.set(x + Math.cos(a) * (0.3 + k * 0.8), 0.08 + k * 0.2, z + Math.sin(a) * (0.3 + k * 0.8)); q.scale.setScalar(1 - k * 0.5); }); };
+}
+// destello de rayos al cambiar de lugar
+const rayos = (() => {
+  const t = tex(512, 512, (g) => { g.translate(256, 256); g.rotate(-0.5); ["#7a3cff", "#ffd21f", "#21d0b2"].forEach((c, i) => { g.fillStyle = c; g.fillRect(-400, -150 + i * 100, 800, 104); }); });
+  const q = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 1.2), new THREE.MeshBasicMaterial({ map: t, transparent: true, depthTest: false, depthWrite: false, fog: false }));
+  q.renderOrder = 99; return q;
+})();
+
 // ================= MOTOR DE ESCENAS =================
 const camera = new THREE.PerspectiveCamera(45, W / H, 0.1, 300);
 const comp = new EffectComposer(R);
@@ -351,8 +392,9 @@ function armar(i) {
   if (RELLENO[e.lugar]) RELLENO[e.lugar](s);
   if (e.efecto === "apagon") s.children.filter((c) => c.isLight).forEach((c) => (c.intensity *= 0.25));
   const ticks = [];
+  if (!interior && e.hora !== "noche") nubes(s, e.hora);
   const fx = efecto(s, e.efecto); if (fx) ticks.push(fx);
-  if (e.grande && GRANDE[e.grande]) GRANDE[e.grande](s);
+  if (e.grande && GRANDE[e.grande]) { const anima = GRANDE[e.grande](s); if (typeof anima === "function") ticks.push(anima); }
   const POS = [[0, 0, 0], [-1.05, 0, -0.5], [1.1, 0, -0.7], [-1.9, 0, -1.5]];
   const nombres = (e.personajes && e.personajes.length ? e.personajes : ["protagonista"]).slice(0, 4);
   const actores = [];
@@ -379,7 +421,8 @@ function armar(i) {
   const l = new THREE.PointLight("#fff0e0", e.hora === "noche" ? 3 : 1.5, 6); l.position.set(1, 2, 2); s.add(l);
   ticks.push((t) => fondo.forEach((f, k) => { const anda = k === 0; const x = anda ? f.x + ((t * 0.7 + i) % 3) - 1 : f.x;
     f.c.set({ at: [x, 0, f.z], ry: anda ? 1.3 : -f.x * 0.3, expr: e.expresion === "scream" ? "shock" : "neutral", pose: anda ? "run" : "idle", t: anda ? t * 0.45 : t + f.fase }); }));
-  return { s, e, actores, lider, ticks, enMano, dos: actores.length > 1 && !actores[1].extra && !actores[0].extra, i };
+  const cambio = i > 0 && PLAN[i - 1].lugar !== e.lugar;
+  return { polvo: polvo(s), cambio, s, e, actores, lider, ticks, enMano, dos: actores.length > 1 && !actores[1].extra && !actores[0].extra, i };
 }
 
 // camara: [posicion inicial, posicion final, mirada, fov]
@@ -399,6 +442,7 @@ function camara(e, h, interior) {
   };
   const c = C[e.toma] || C.medio;
   if (e.lugar === "pasillo" && ["lado", "arriba", "espalda"].includes(e.toma)) return C.medio;
+  if (e.toma === "espalda" && !["correr", "caminar"].includes(e.accion)) return C.medio;
   if (e.toma === "espalda" && interior) return C.lado;
   return c;
 }
@@ -421,33 +465,60 @@ window.TOTAL = TOTAL;
 window.renderFrame = (f) => {
   let i = inicios.length - 1; while (i > 0 && f < inicios[i]) i--;
   if (i !== actualI) {
+    rayos.parent?.remove(rayos);
     if (actual) actual.s.traverse((o) => { o.geometry?.dispose(); for (const m of [].concat(o.material || [])) { m.map?.dispose(); m.dispose(); } o.shadow?.map?.dispose(); });
     actual = armar(i); actualI = i;
   }
-  const { s, e, actores, lider, ticks, enMano, dos } = actual;
+  const { s, e, actores, lider, ticks, enMano, dos, cambio: cambioDe, polvo: puff } = actual;
   const dur = (i + 1 < inicios.length ? inicios[i + 1] : TOTAL) - inicios[i];
   const t = (f - inicios[i]) / 30, u = (f - inicios[i]) / dur;
+  // cada palabra de la voz mueve a los personajes
+  let pw = 0, n = 0; for (let j = 0; j < WO.length && WO[j][1] <= f / 30; j++) { pw = WO[j][1]; n = j; }
+  const voz = WO.length ? Math.exp(-Math.max(0, f / 30 - pw) * 9) : 0;
+  const susto = ["shock", "scream"].includes(e.expresion);
+  let golpe = 0, caida = -1;
   const avanza = e.accion === "correr" ? -2.6 : e.accion === "caminar" ? -1 : 0;
   actores.forEach((a, k) => {
     const soy = a === lider;
-    let pose = { quieto: "idle", correr: "run", caminar: "run", asustado: "scared", celebrar: "up", sentado: "sit", muneca: "wrist", dar_mano: "reach", pelear: "menace" }[e.accion] || "idle";
+    let pose = { quieto: "idle", correr: "run", caminar: "run", asustado: "scared", celebrar: "up", sentado: "sit", muneca: "wrist", dar_mano: "reach", pelear: "menace", caer: "idle" }[e.accion] || "idle";
     if (a.n === "sombra" || a.n === "misterioso") pose = "menace";
     else if (!soy && ["muneca", "dar_mano"].includes(pose.replace("wrist", "muneca").replace("reach", "dar_mano"))) pose = "idle";
     const z = a.at[2] - avanza * u * (e.toma === "espalda" ? -1 : 1) - (avanza ? 1 : 0);
     let ry = e.toma === "espalda" && avanza ? Math.PI : a.at[0] * -0.2;
     // conversacion: los dos primeros se miran
     if (dos && !avanza && k < 2 && ["lado", "medio", "general", "arriba"].includes(e.toma)) ry = k === 0 ? -0.75 : 0.95;
-    a.c.set({ at: [a.at[0], pose === "sit" ? -0.3 : 0, avanza ? z : a.at[2]], ry, expr: a.extra ? (["shock", "scream"].includes(e.expresion) ? "shock" : "neutral") : e.expresion, pose, t: t + k * 0.4 });
+    // impulso, salto y golpe al caer
+    let jump = 0, sq = 1, giro = 0, manotea = 0;
+    const salto = (x, alto) => { // x en segundos desde que empieza el impulso
+      if (x < 0) return; if (x < 0.14) sq = 1 - 0.2 * (x / 0.14);
+      else if (x < 0.56) { const q = (x - 0.14) / 0.42; jump = alto * 4 * q * (1 - q); sq = 1 + 0.16 * (1 - q); }
+      else if (x < 0.86) { const q = (x - 0.56) / 0.3; sq = 1 - 0.26 * (1 - q) * Math.cos(q * 7); if (soy) { golpe = Math.max(golpe, 1 - q); caida = q; } } };
+    if (e.accion === "celebrar") salto((t + k * 0.13) % 1.1, 0.55);
+    else if (e.accion === "caer" && soy) { const q = Math.max(0, t - 0.35); if (q < 0.55) { giro = Math.sin(q * 38) * 0.22 * (q / 0.55); manotea = t > 0.35 ? 1 : 0; } else { const z = Math.min(1, (q - 0.55) / 0.3); giro = 1.45 * z * z; manotea = 1 - z; if (z >= 1) { const w = Math.min(1, (q - 0.85) / 0.4); caida = w; golpe = Math.max(golpe, 1 - w); } } }
+    else if (susto && pose !== "sit") salto(t - 0.08 - k * 0.17, a.n === "sombra" ? 0 : 0.35); // los demas reaccionan despues
+    else if (soy && cambioDe && t < 0.9) salto(t + 0.3, 0.9);
+    const gesto = soy && pose === "idle" && !enMano && n % 7 < 3 ? (n % 14 < 7 ? 1 : -1) * (0.35 + 0.65 * voz) : 0;
+    a.c.set({ at: [a.at[0], pose === "sit" ? -0.3 : 0, avanza ? z : a.at[2]], ry, expr: a.extra ? (susto ? "shock" : "neutral") : e.expresion, pose, t: t + k * 0.4,
+      jump, sq: sq * (1 + (soy ? 0.025 : 0) * voz), nod: soy ? voz * 0.12 : 0, gesto });
+    if (giro || manotea) { a.c.root.rotation.z = giro; a.c.root.position.x += giro * 0.6; if (manotea) a.c.arms.forEach((br, j) => br.p.rotation.set(Math.sin(t * 22 + j * 3) * 1.2, 0, (j ? 1 : -1) * 1.9)); }
     if (soy && enMano && !["run", "up", "scared"].includes(pose)) { const br = a.c.arms[1]; br.p.rotation.set(-0.55, 0, 0.12); br.e.rotation.set(-1.1, 0, 0); if (a.mano) a.mano.rotation.x = 1.65; }
   });
   ticks.forEach((fn) => fn(t));
-  const [p0, p1, look, fov] = camara(e, lider.c.root.scale.y, INTERIOR.includes(e.lugar));
+  puff(lider.at[0], lider.at[2], caida);
+  let [p0, p1, look, fov] = camara(e, lider.c.h, INTERIOR.includes(e.lugar));
+  // con un gigante la camara mira hacia arriba; en una caida, hacia abajo
+  if (/_gigante$/.test(e.grande || "")) { p0 = [1.2, 1.3, 7.5]; p1 = [0.5, 1.2, 6.2]; look = [0.3, 2.7, -2]; fov = 55; }
+  else if (e.accion === "caer") { const q = Math.min(1, Math.max(0, t - 0.8) * 2.5); look = [look[0], look[1] - 0.8 * q, look[2]]; }
   camera.position.set(p0[0] + (p1[0] - p0[0]) * u, p0[1] + (p1[1] - p0[1]) * u, p0[2] + (p1[2] - p0[2]) * u + (avanza && e.toma !== "espalda" ? -avanza * u - 1 : 0));
   if (e.efecto === "temblor") camera.position.x += Math.sin(t * 47) * 0.06;
+  camera.position.y += Math.sin(t * 40) * 0.07 * golpe;
   // golpe de zoom al entrar y lado alterno para que no todo sea de frente
   const lado = actual.i % 2 && INTERIOR.includes(e.lugar) ? -1 : 1;
   camera.position.x = look[0] + (camera.position.x - look[0]) * lado;
   camera.fov = fov * (1 + 0.14 * Math.max(0, 1 - t * 5)); camera.updateProjectionMatrix(); camera.lookAt(look[0], look[1], look[2] + (avanza && e.toma !== "espalda" ? -avanza * u - 1 : 0));
+  const k = (f - inicios[i]) / 9;
+  if (cambioDe && k < 1) { s.add(rayos); camera.getWorldDirection(rayos.position).multiplyScalar(0.5).add(camera.position); rayos.quaternion.copy(camera.quaternion); rayos.translateY((k * 1.6 - 0.35) * 0.5); }
+  else if (rayos.parent) rayos.parent.remove(rayos);
   pass.scene = s; comp.render();
   return true;
 };

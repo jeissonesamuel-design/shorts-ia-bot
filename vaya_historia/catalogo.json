@@ -70,7 +70,9 @@
   "reloj_gigante",
   "agujero_negro",
   "ovni",
-  "luna_roja"
+  "luna_roja",
+  "vecino_gigante",
+  "abuela_gigante"
  ],
  "personajes": [
   "protagonista",
@@ -112,7 +114,8 @@
   "sentado",
   "muneca",
   "dar_mano",
-  "pelear"
+  "pelear",
+  "caer"
  ],
  "expresion": [
   "neutral",

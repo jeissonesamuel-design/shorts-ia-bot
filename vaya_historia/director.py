@@ -23,7 +23,9 @@ Valores permitidos:
 Reglas: cada escena muestra lo que se dice en ese momento. No repitas la misma toma dos veces seguidas.
 Alterna planos cercanos y generales. Usa al menos 5 lugares y 4 personajes distintos en el video. Usa toma "pantalla" con "texto"
 para alertas o mensajes. Usa "sombra" o "misterioso" SOLO si la narracion los menciona.
-Usa accesorios y efectos, pero no en todas las escenas."""
+Usa accesorios y efectos, pero no en todas las escenas.
+Cuando algo sea enorme usa "grande". Cuando pase algo sorprendente usa expresion "shock" (todos reaccionan)
+cuando ganen algo usa accion "celebrar" y cuando alguien falle, pierda o se equivoque usa accion "caer". En la primera escena pon algo impactante en "grande"."""
 
 
 def normal(w: str) -> str:
@@ -72,7 +74,7 @@ def limpiar_plan(respuesta: dict) -> list[dict]:
 # Lugares cercanos a cada uno, para no quedarse todo el video en el mismo cuarto
 VECINOS = {"hospital": ["pasillo", "calle", "sala"], "cuarto": ["sala", "cocina", "calle"], "sala": ["cocina", "calle", "cuarto"],
            "cocina": ["sala", "parque", "calle"], "aula": ["pasillo", "cancha", "biblioteca"], "pasillo": ["aula", "calle", "biblioteca"],
-           "calle": ["plaza", "tienda", "parque"], "plaza": ["calle", "tienda", "parque"], "parque": ["plaza", "bosque", "calle"],
+           "calle": ["plaza", "parque"], "plaza": ["calle", "parque"], "parque": ["plaza", "bosque", "calle"],
            "bosque": ["cueva", "parque", "cementerio"], "tienda": ["calle", "plaza", "sala"], "policia": ["calle", "pasillo", "plaza"]}
 PLANOS = ["general", "medio", "cara", "lado", "bajo", "medio", "arriba", "general", "ojos", "lado", "espalda", "seguir"]
 REPARTO = ["amiga", "mama", "abuelo", "maestra", "amigo", "doctor", "hermana", "policia", "abuela", "hermano"]
@@ -85,7 +87,7 @@ def variar(plan: list[dict]) -> list[dict]:
         base = e["lugar"]
         racha = racha + 1 if base == anterior else 1
         anterior = base
-        if racha > 3 and (racha - 4) % 5 < 2:
+        if racha > 3 and (racha - 4) % 5 < 2 and not e.get("grande"):
             otros = VECINOS.get(base, ["calle", "plaza", "parque"])
             e["lugar"] = otros[salidas % len(otros)]
             salidas += (racha - 4) % 5 == 1

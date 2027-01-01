@@ -122,11 +122,17 @@ ScaledBorderAndShadow: yes
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: Default,DejaVu Sans,{font_size},&H00FFFFFF,&H004CC8F6,&H00120E18,&H80000000,-1,0,0,0,100,100,1,0,1,{outline},{shadow},2,{margin_lr},{margin_lr},{margin_v},1
+Style: Titulo,DejaVu Sans,{int(font_size * 1.35)},&H00FFFFFF,&H00FFFFFF,&H00FF3C7A,&H00000000,-1,0,0,0,100,100,0,0,3,{outline * 3},0,8,{margin_lr},{margin_lr},{int(110 * scale)},1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
-        lines = []
+        # titulos propios: entran con rebote al principio y al final
+        rebote = r"{\frz4\fscx20\fscy20\t(0,160,\fscx112\fscy112)\t(160,260,\fscx100\fscy100)}"
+        fin = words[-1]["e"] if words else 0
+        lines = [f"Dialogue: 1,{ass_time(0.05)},{ass_time(2.6)},Titulo,,0,0,0,,{rebote}EN ESTE PUEBLO…"]
+        if fin > 20:
+            lines.append(f"Dialogue: 1,{ass_time(fin - 3)},{ass_time(fin + 1)},Titulo,,0,0,0,,{rebote}¿QUÉ HARÍAS TÚ?")
         for ch in chunk_words(words):
             chunk_end = ch[-1]["e"]
             for active_idx, active_w in enumerate(ch):
