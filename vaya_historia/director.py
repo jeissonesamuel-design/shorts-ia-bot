@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import random
 import re
 import unicodedata
 from pathlib import Path
@@ -20,7 +21,7 @@ y opcionales "accesorio", "grande", "efecto", "texto" (maximo 5 palabras, para p
 medidas entre 0.03 y 0.6, pos relativa a la mano).
 Valores permitidos:
 {_lista}
-Reglas: cada escena muestra lo que se dice en ese momento. No repitas la misma toma dos veces seguidas.
+Reglas: cada escena muestra lo que se dice en ese momento. Usa "correr" SOLO si la narracion dice que alguien corre. No repitas la misma toma dos veces seguidas.
 Alterna planos cercanos y generales. Usa al menos 5 lugares y 4 personajes distintos en el video. Usa toma "pantalla" con "texto"
 para alertas o mensajes. Usa "sombra" o "misterioso" SOLO si la narracion los menciona.
 Usa accesorios y efectos, pero no en todas las escenas.
@@ -76,38 +77,34 @@ VECINOS = {"hospital": ["pasillo", "calle", "sala"], "cuarto": ["sala", "cocina"
            "cocina": ["sala", "parque", "calle"], "aula": ["pasillo", "cancha", "biblioteca"], "pasillo": ["aula", "calle", "biblioteca"],
            "calle": ["plaza", "parque"], "plaza": ["calle", "parque"], "parque": ["plaza", "bosque", "calle"],
            "bosque": ["cueva", "parque", "cementerio"], "tienda": ["calle", "plaza", "sala"], "policia": ["calle", "pasillo", "plaza"]}
-PLANOS = ["general", "medio", "cara", "lado", "bajo", "medio", "arriba", "general", "ojos", "lado", "espalda", "seguir"]
+PLANOS = ["general", "medio", "cara", "lado", "bajo", "arriba", "ojos"]
 REPARTO = ["amiga", "mama", "abuelo", "maestra", "amigo", "doctor", "hermana", "policia", "abuela", "hermano"]
 
 
 def variar(plan: list[dict]) -> list[dict]:
-    anterior, racha, salidas, turno = None, 0, 0, 0
+    r = random.Random()
+    anterior, racha, correr, proxima = None, 0, 0, r.randint(3, 6)
     for i, e in enumerate(plan):
-        # 1) nunca mas de 3 escenas seguidas en el mismo sitio
         base = e["lugar"]
         racha = racha + 1 if base == anterior else 1
         anterior = base
-        if racha > 3 and (racha - 4) % 5 < 2 and not e.get("grande"):
-            otros = VECINOS.get(base, ["calle", "plaza", "parque"])
-            e["lugar"] = otros[salidas % len(otros)]
-            salidas += (racha - 4) % 5 == 1
-        # 2) planos siempre distintos (la pantalla se respeta, pero no dos seguidas)
-        if e["toma"] != "pantalla" or (i and plan[i - 1]["toma"] == "pantalla"):
-            e["toma"] = PLANOS[i % len(PLANOS)]
-        # 3) cada pocas escenas, plano de reaccion de otra persona
-        if i % 4 == 2 and e["toma"] != "pantalla":
-            principal = e["personajes"][0]
-            otro = next((p for p in e["personajes"][1:] if p != "todos"), None)
-            if not otro:
-                otro = REPARTO[turno % len(REPARTO)]
-                turno += 1
-            if otro != principal:
+        if racha > 4 and not e.get("grande") and r.random() < 0.6:
+            e["lugar"] = r.choice(VECINOS.get(base, ["calle", "plaza", "parque"]))
+        if e["accion"] in ("correr", "caminar"):  # como mucho dos veces por video
+            correr += 1
+            if correr > 2:
+                e["accion"] = "quieto"
+        if i and e["toma"] == plan[i - 1]["toma"]:
+            e["toma"] = r.choice([t for t in PLANOS if t != e["toma"]])
+        # de vez en cuando, la reaccion de otra persona
+        if i == proxima:
+            proxima += r.randint(3, 7)
+            if e["toma"] != "pantalla":
+                principal = e["personajes"][0]
+                otro = r.choice([p for p in REPARTO if p != principal])
                 e["personajes"] = [otro, principal]
                 e.pop("accesorio", None)
                 e.pop("objeto", None)
-        # 4) acompanante para conversar en vez de un solo muneco parado
-        elif len(e["personajes"]) == 1 and i % 2 and e["toma"] in ("medio", "lado", "general"):
-            e["personajes"].append(REPARTO[(i // 6) % len(REPARTO)])
     return plan
 
 

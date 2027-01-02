@@ -359,7 +359,7 @@ function efecto(s, nombre) {
   if (nombre === "chispas") { const sp = sparks(s, "#ffd860", 90, 4, 3.5, 3); return (t) => sp.userData.tick(t); }
   if (nombre === "lluvia") return lluvia(s, "#a8c8ff", 420, 0.28, 7);
   if (nombre === "nieve") return lluvia(s, "#ffffff", 260, 0.01, 0.8);
-  if (nombre === "niebla") { s.fog = new THREE.Fog("#8a90a8", 4.5, 24); }
+  if (nombre === "niebla") { s.fog = new THREE.Fog("#a878f0", 8, 34); }
   if (nombre === "fuego") { const g = grp(s); for (let i = 0; i < 36; i++) { const x = (i % 2 ? 1 : -1) * (1.2 + rnd() * 2.6), z = -0.6 - rnd() * 3; const c = cone(g, 0.16 + rnd() * 0.18, 0.6 + rnd(), G(["#ff5a10", "#ffb020"][i % 2], 2.2), x, 0.4, z, 7); c.castShadow = false; } const l = new THREE.PointLight("#ff7020", 14, 9); l.position.set(0, 1.5, -0.5); s.add(l); return (t) => g.children.forEach((c, i) => c.scale.set(1, 0.8 + 0.35 * Math.abs(Math.sin(t * 9 + i)), 1)); }
   if (nombre === "corazones") { const g = grp(s); for (let i = 0; i < 26; i++) { const h = grp(g, (rnd() - 0.5) * 3, rnd() * 2.6, (rnd() - 0.5) * 1.5); for (const d of [-1, 1]) ball(h, 0.06, G("#ff3870", 2), d * 0.045, 0.03, 0); cone(h, 0.093, 0.12, G("#ff3870", 2), 0, -0.045, 0).rotation.z = Math.PI; } return (t) => g.children.forEach((h, i) => (h.position.y = (i * 0.37 + t * 0.6) % 2.8)); }
   if (nombre === "confeti") return confeti(s);
@@ -413,9 +413,9 @@ function armar(i) {
   const ticks = [];
   PARED = PAREDES[e.lugar] || PAREDES.sala;
   (LUGAR[e.lugar] || LUGAR.calle)(s, e);
-  adornos(s, e.lugar, interior, ticks);
+  if (e.accion === "celebrar" || ["plaza", "tienda"].includes(e.lugar)) adornos(s, e.lugar, interior, ticks);
   if (RELLENO[e.lugar]) RELLENO[e.lugar](s);
-  if (e.efecto === "apagon") s.children.filter((c) => c.isLight).forEach((c) => (c.intensity *= 0.25));
+  if (e.efecto === "apagon") s.children.filter((c) => c.isLight).forEach((c) => (c.intensity *= 0.6));
   if (!interior && e.hora !== "noche") nubes(s, e.hora);
   const fx = efecto(s, e.efecto || (e.accion === "celebrar" ? "confeti" : "")); if (fx) ticks.push(fx);
   if (e.grande && GRANDE[e.grande]) { const anima = GRANDE[e.grande](s); if (typeof anima === "function") ticks.push(anima); }
@@ -427,7 +427,7 @@ function armar(i) {
     actores.push({ c: person(s, ELENCO[n] || ELENCO.protagonista), at: POS[k], n });
   });
   const fondo = [];
-  if (e.toma !== "pantalla" && !nombres.includes("todos")) (FONDO[e.lugar] || []).filter((n) => !nombres.includes(n)).forEach((n, k) => {
+  if (e.toma !== "pantalla" && !nombres.includes("todos") && rnd() < 0.35) (FONDO[e.lugar] || []).filter((n) => !nombres.includes(n)).forEach((n, k) => {
     fondo.push({ c: person(s, ELENCO[n]), x: [-2.7, 2.6, -0.9][k], z: [-1.9, -2.3, -2.9][k], fase: k * 2 + i });
   });
   const lider = actores.find((a) => !a.extra) || actores[0];
@@ -443,8 +443,7 @@ function armar(i) {
     else plano(s, 3, 0.9, label(e.texto, "#1c3a30", "#ffffff", 768, 230), 0, 3.0, interior ? -4.3 : -3);
   }
   const l = new THREE.PointLight("#fff0e0", e.hora === "noche" ? 3 : 1.5, 6); l.position.set(1, 2, 2); s.add(l);
-  ticks.push((t) => fondo.forEach((f, k) => { const anda = k === 0; const x = anda ? f.x + ((t * 0.7 + i) % 3) - 1 : f.x;
-    f.c.set({ at: [x, 0, f.z], ry: anda ? 1.3 : -f.x * 0.3, expr: e.expresion === "scream" ? "shock" : "neutral", pose: anda ? "run" : "idle", t: anda ? t * 0.45 : t + f.fase }); }));
+  ticks.push((t) => fondo.forEach((f, k) => { f.c.set({ at: [f.x, 0, f.z], ry: -f.x * 0.3 + Math.sin(f.fase) * 0.5, expr: e.expresion === "scream" ? "shock" : "neutral", pose: "idle", t: t + f.fase }); }));
   const cambio = i > 0 && PLAN[i - 1].lugar !== e.lugar;
   return { polvo: polvo(s), cambio, s, e, actores, lider, ticks, enMano, dos: actores.length > 1 && !actores[1].extra && !actores[0].extra, i };
 }
@@ -520,7 +519,6 @@ window.renderFrame = (f) => {
     if (e.accion === "celebrar") salto((t + k * 0.13) % 1.1, 0.55);
     else if (e.accion === "caer" && soy) { const q = Math.max(0, t - 0.35); if (q < 0.55) { giro = Math.sin(q * 38) * 0.22 * (q / 0.55); manotea = t > 0.35 ? 1 : 0; } else { const z = Math.min(1, (q - 0.55) / 0.3); giro = 1.45 * z * z; manotea = 1 - z; if (z >= 1) { const w = Math.min(1, (q - 0.85) / 0.4); caida = w; golpe = Math.max(golpe, 1 - w); } } }
     else if (susto && pose !== "sit") salto(t - 0.08 - k * 0.17, a.n === "sombra" ? 0 : 0.35); // los demas reaccionan despues
-    else if (soy && cambioDe && t < 0.9) salto(t + 0.3, 0.9);
     const gesto = soy && pose === "idle" && !enMano && n % 7 < 3 ? (n % 14 < 7 ? 1 : -1) * (0.35 + 0.65 * voz) : 0;
     a.c.set({ at: [a.at[0], pose === "sit" ? -0.3 : 0, avanza ? z : a.at[2]], ry, expr: a.extra ? (susto ? "shock" : "neutral") : e.expresion, pose, t: t + k * 0.4,
       jump, sq: sq * (1 + (soy ? 0.025 : 0) * voz), nod: soy ? voz * 0.12 : 0, gesto });

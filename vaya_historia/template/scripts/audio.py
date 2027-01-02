@@ -121,6 +121,14 @@ def gtr(fs, d):  # distorted power chord
     t = np.arange(int(d * SR)) / SR; x = sum(tone(f * (1 + 0.004 * q), d, "saw") for q, f in enumerate(fs))
     x = np.tanh(x * 3.0) * 0.5; return lpf(x, 3000, 1) * np.minimum(1, t * 200) * np.exp(-t * 1.6)
 BRAAMS = []
+import unicodedata, re as _re
+_nm = lambda s: _re.sub(r"[^a-z0-9]", "", "".join(c for c in unicodedata.normalize("NFD", s.lower()) if unicodedata.category(c) != "Mn"))
+words_path = "work/words_out.json"
+W = json.load(open(words_path, encoding="utf-8")) if os.path.exists(words_path) else []
+def ws(w, after=0):
+    for x in W:
+        if x["s"] >= after - 0.01 and _nm(x["w"]).startswith(w): return x["s"]
+    print("MISS", w, after); return after
 # Load optional generated cues defensively. A bad/missing cues file must not
 # prevent the soundtrack from being produced.
 MOOD = "mystery"
@@ -247,14 +255,6 @@ def steps(d, rate=2.2, g=1.0):
 
 def kaching(): x = coin(); n = int(0.05 * SR); c = hpf(noise(n), 2500) * np.exp(-np.arange(n) / SR * 60); x[:n] += c * 0.6; return x
 sfx = np.zeros(N)
-import unicodedata, re as _re
-_nm = lambda s: _re.sub(r"[^a-z0-9]", "", "".join(c for c in unicodedata.normalize("NFD", s.lower()) if unicodedata.category(c) != "Mn"))
-words_path = "work/words_out.json"
-W = json.load(open(words_path, encoding="utf-8")) if os.path.exists(words_path) else []
-def ws(w, after=0):
-    for x in W:
-        if x["s"] >= after - 0.01 and _nm(x["w"]).startswith(w): return x["s"]
-    print("MISS", w, after); return after
 def crack():
     n = int(1.2 * SR); t = np.arange(n) / SR; x = noise(n) * np.exp(-t * 6) * (0.5 + 0.5 * (rng.random(n) > 0.85)); x = lpf(x, 3500, 1)
     return x + np.sin(2 * np.pi * (40 + 30 * np.exp(-t * 4)) * t) * np.exp(-t * 2.5) * 0.9
